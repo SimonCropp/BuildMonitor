@@ -12,7 +12,7 @@ public class FormScrollBenchmarks
     OffscreenForm form = null!;
     FormPanel source = null!;
     Panel autoPanel = null!;
-    ThemedScrollBar bar = null!;
+    PaletteScrollBar bar = null!;
     bool down;
 
     [Params(false, true)]
@@ -28,7 +28,7 @@ public class FormScrollBenchmarks
         var panel = Fields(page);
         form.Controls.Add(panel);
         form.ShowPainting(panel);
-        bar = panel.Controls.OfType<ThemedScrollBar>().Single();
+        bar = panel.Controls.OfType<PaletteScrollBar>().Single();
 
         // The same fields, taken out of a panel of their own. It is kept to be disposed with them.
         source = Fields(page);

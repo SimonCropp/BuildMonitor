@@ -46,6 +46,8 @@ static class Palette
     public static Color ChipText => Pick(Color.FromArgb(180, 200, 255), Color.FromArgb(0, 90, 180));
     public static Color RetryChip => Pick(Color.FromArgb(48, 82, 52), Color.FromArgb(200, 230, 204));
     public static Color CancelChip => Pick(Color.FromArgb(96, 52, 52), Color.FromArgb(244, 208, 208));
+    public static ScrollBarPalette ScrollBar() =>
+        new(Track: Surface, Part: Dim, Hot: Text);
     public static Color Error => Pick(Color.FromArgb(233, 129, 129), Color.FromArgb(196, 43, 28));
 
     public static Color Status(BuildStatus status) =>

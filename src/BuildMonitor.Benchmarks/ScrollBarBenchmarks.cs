@@ -15,7 +15,7 @@ public class ScrollBarBenchmarks
 
     OffscreenForm form = null!;
     VScrollBar native = null!;
-    ThemedScrollBar themed = null!;
+    PaletteScrollBar themed = null!;
     int position;
 
     [GlobalSetup]
@@ -28,7 +28,7 @@ public class ScrollBarBenchmarks
             Maximum = total - 1,
             LargeChange = page
         };
-        themed = new()
+        themed = new(Palette.ScrollBar)
         {
             Left = 100,
             Height = 900

@@ -95,6 +95,67 @@ public class FormPanelTests
         await Assert.That(rebuilt).IsNotSameReferenceAs(before);
     }
 
+    [Test]
+    public async Task AFormTallerThanItsPanelScrolls()
+    {
+        using var panel = new FormPanel();
+        panel.Size = new(900, 200);
+        panel.Apply(ScreenBuilder.Build(Fixtures.Options(), Fixtures.Now).Form!);
+        var bar = panel.Controls.OfType<PaletteScrollBar>().Single();
+        var content = panel.Controls.OfType<Panel>().Single();
+        var top = content.Top;
+        await Assert.That(content.Right).IsLessThanOrEqualTo(bar.Left);
+
+        bar.Wheel(-120);
+        await Assert.That(content.Top).IsEqualTo(top - bar.Value);
+
+        // The end of the page, with the same space under it as over it
+        bar.Wheel(-120_000);
+        await Assert.That(content.Bottom).IsEqualTo(panel.Height - top);
+
+        // Another page opens at its top
+        panel.Apply(ScreenBuilder.Build(Fixtures.ConnectionEdit(), Fixtures.Now).Form!);
+        await Assert.That(content.Top).IsEqualTo(top);
+    }
+
+    // Sizing every field again for each step of the wheel made a step nineteen times AutoScroll's.
+    [Test]
+    public async Task ScrollingLaysOutNoFields()
+    {
+        using var panel = new FormPanel();
+        panel.Size = new(900, 200);
+        panel.Apply(ScreenBuilder.Build(Fixtures.Options(), Fixtures.Now).Form!);
+        var content = panel.Controls.OfType<Panel>().Single();
+        var top = content.Top;
+        var layouts = 0;
+        content.Controls[0].Layout += (_, _) => layouts++;
+        panel.Controls.OfType<PaletteScrollBar>().Single().Wheel(-120);
+        await Assert.That(content.Top).IsLessThan(top);
+        await Assert.That(layouts).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task TheFocusedFieldIsScrolledTo()
+    {
+        using var form = new Form();
+        form.ClientSize = new(900, 200);
+        form.StartPosition = FormStartPosition.Manual;
+        form.Location = new(-20000, -20000);
+        var panel = new FormPanel
+        {
+            Dock = DockStyle.Fill
+        };
+        form.Controls.Add(panel);
+        form.Show();
+        panel.Apply(ScreenBuilder.Build(Fixtures.Options(), Fixtures.Now).Form!);
+        var content = panel.Controls.OfType<Panel>().Single();
+        var last = Descendants(panel).Last(_ => _ is { CanSelect: true, Controls.Count: 0, TabStop: true });
+        last.Select();
+        var shown = panel.RectangleToClient(last.RectangleToScreen(last.ClientRectangle));
+        await Assert.That(content.Top).IsLessThan(0);
+        await Assert.That(panel.ClientRectangle.Contains(shown)).IsTrue();
+    }
+
     static IEnumerable<Control> Descendants(Control control)
     {
         foreach (Control child in control.Controls)

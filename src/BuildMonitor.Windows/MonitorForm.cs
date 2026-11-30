@@ -7,7 +7,7 @@ sealed class MonitorForm : HeadForm
 {
     readonly HeaderPanel header;
     readonly RowsCanvas canvas;
-    readonly ThemedScrollBar scrollBar;
+    readonly PaletteScrollBar scrollBar;
     readonly FormPanel formPanel;
     readonly FooterPanel footer;
     Screen? last;
@@ -36,7 +36,7 @@ sealed class MonitorForm : HeadForm
         {
             Dock = DockStyle.Fill
         };
-        scrollBar = new()
+        scrollBar = new(Palette.ScrollBar)
         {
             Dock = DockStyle.Right,
             Visible = false

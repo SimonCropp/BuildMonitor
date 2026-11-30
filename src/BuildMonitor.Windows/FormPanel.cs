@@ -8,7 +8,7 @@
 /// Keyed by id, each of those lines but the last was left empty and still held its row.
 /// </para>
 /// <para>
-/// It scrolls itself, by moving <see cref="content"/> under its own <see cref="ThemedScrollBar"/>:
+/// It scrolls itself, by moving <see cref="content"/> under its own <see cref="PaletteScrollBar"/>:
 /// the bar AutoScroll gives a panel is part of the panel's frame, so cannot be drawn by hand.
 /// </para>
 /// </summary>
@@ -16,7 +16,7 @@ sealed class FormPanel : Panel
 {
     Panel content;
     TableLayoutPanel table;
-    ThemedScrollBar scrollBar;
+    PaletteScrollBar scrollBar;
     string? title;
     bool arranging;
     List<Control> controls = [];
@@ -28,7 +28,7 @@ sealed class FormPanel : Panel
     public FormPanel()
     {
         BackColor = Palette.Background;
-        scrollBar = new()
+        scrollBar = new(Palette.ScrollBar)
         {
             Visible = false
         };
