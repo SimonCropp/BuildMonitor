@@ -7,10 +7,18 @@
 /// is not unique on a page, and the update page gives one to every line about the MCP servers.
 /// Keyed by id, each of those lines but the last was left empty and still held its row.
 /// </para>
+/// <para>
+/// It scrolls itself, by moving <see cref="content"/> under its own <see cref="ThemedScrollBar"/>:
+/// the bar AutoScroll gives a panel is part of the panel's frame, so cannot be drawn by hand.
+/// </para>
 /// </summary>
 sealed class FormPanel : Panel
 {
+    Panel content;
     TableLayoutPanel table;
+    ThemedScrollBar scrollBar;
+    string? title;
+    bool arranging;
     List<Control> controls = [];
     List<FieldChange> changes = [];
     string? clickedField;
@@ -20,8 +28,15 @@ sealed class FormPanel : Panel
     public FormPanel()
     {
         BackColor = Palette.Background;
-        AutoScroll = true;
-        Padding = DpiScale.Spacing(this, 12);
+        scrollBar = new()
+        {
+            Visible = false
+        };
+        scrollBar.Scrolled += _ => ScrollContent();
+        content = new()
+        {
+            BackColor = Palette.Background
+        };
         table = new()
         {
             Dock = DockStyle.Top,
@@ -32,7 +47,149 @@ sealed class FormPanel : Panel
         };
         table.ColumnStyles.Add(new(SizeType.AutoSize));
         table.ColumnStyles.Add(new(SizeType.Percent, 100));
-        Controls.Add(table);
+        table.SizeChanged += (_, _) => Arrange();
+        content.Controls.Add(table);
+        Controls.Add(content);
+        Controls.Add(scrollBar);
+    }
+
+    int Inset => LogicalToDeviceUnits(12);
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        Arrange();
+    }
+
+    /// <summary>
+    /// The fields over the whole width, or beside the bar where they are taller than the panel. Not
+    /// while a page is being applied: its labels have yet to be given their text, and the height
+    /// they add up to until then would pull the page back towards its top.
+    /// </summary>
+    void Arrange()
+    {
+        // Laying out the base class, before the constructor has made them
+        if (scrollBar is null ||
+            content is null ||
+            table is null ||
+            arranging ||
+            applying)
+        {
+            return;
+        }
+
+        arranging = true;
+        try
+        {
+            var inset = Inset;
+            var room = Math.Max(0, Width - 2 * inset);
+            SizeContent(room);
+            var overflows = table.Height + 2 * inset > Height;
+            if (overflows)
+            {
+                // Narrower, its labels may wrap and make it taller still
+                SizeContent(Math.Max(0, room - scrollBar.Width));
+            }
+
+            scrollBar.SmallChange = LogicalToDeviceUnits(40);
+            scrollBar.Apply(table.Height + 2 * inset, Height, scrollBar.Value);
+            scrollBar.SetBounds(Width - scrollBar.Width, 0, scrollBar.Width, Height);
+            scrollBar.Visible = overflows;
+            content.Location = new(inset, inset - scrollBar.Value);
+        }
+        finally
+        {
+            arranging = false;
+        }
+    }
+
+    /// <summary>
+    /// Moves the fields to where the bar is, and nothing else. A move lays the panel out, which would
+    /// size every field again for each step of the wheel, when none of them has changed.
+    /// </summary>
+    void ScrollContent()
+    {
+        arranging = true;
+        try
+        {
+            content.Location = new(Inset, Inset - scrollBar.Value);
+        }
+        finally
+        {
+            arranging = false;
+        }
+    }
+
+    void SizeContent(int width)
+    {
+        content.Width = width;
+        content.PerformLayout();
+        content.Height = table.Height;
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        // From any field: one with no use for the wheel passes it to what it sits on.
+        if (scrollBar.Visible)
+        {
+            scrollBar.Wheel(e.Delta);
+            if (e is HandledMouseEventArgs handled)
+            {
+                handled.Handled = true;
+            }
+        }
+
+        base.OnMouseWheel(e);
+    }
+
+    /// <summary>
+    /// Scrolls to a field the focus moves to, so tabbing never leaves it on one that is out of
+    /// sight.
+    /// </summary>
+    void Reveal(Control control)
+    {
+        if (applying ||
+            !scrollBar.Visible)
+        {
+            return;
+        }
+
+        var top = 0;
+        for (var current = control; current is not null && current != this; current = current.Parent)
+        {
+            top += current.Top;
+        }
+
+        var bottom = top + control.Height;
+        var value = scrollBar.Value;
+        if (top < 0)
+        {
+            value += top - Inset;
+        }
+        else if (bottom > Height)
+        {
+            value += bottom - Height + Inset;
+        }
+        else
+        {
+            return;
+        }
+
+        scrollBar.Apply(table.Height + 2 * Inset, Height, value);
+        ScrollContent();
+    }
+
+    void RevealOnEnter(Control control)
+    {
+        if (control.Controls.Count == 0)
+        {
+            control.Enter += (_, _) => Reveal(control);
+        }
+
+        foreach (Control child in control.Controls)
+        {
+            RevealOnEnter(child);
+        }
     }
 
     public void Apply(FormPage form)
@@ -56,6 +213,15 @@ sealed class FormPanel : Panel
         {
             applying = false;
         }
+
+        // Another page starts at its top, where one that only gained or lost a field stays put
+        if (title != form.Title)
+        {
+            title = form.Title;
+            scrollBar.Apply(0, 1, 0);
+        }
+
+        Arrange();
     }
 
     /// <summary>
@@ -64,6 +230,7 @@ sealed class FormPanel : Panel
     public void Retheme()
     {
         BackColor = Palette.Background;
+        content.BackColor = Palette.Background;
         table.BackColor = Palette.Background;
         signature = "";
     }
@@ -97,6 +264,7 @@ sealed class FormPanel : Panel
                 table.Controls.Add(control, 1, row);
             }
 
+            RevealOnEnter(control);
             controls.Add(control);
             row++;
         }

@@ -7,11 +7,10 @@ sealed class MonitorForm : HeadForm
 {
     readonly HeaderPanel header;
     readonly RowsCanvas canvas;
-    readonly VScrollBar scrollBar;
+    readonly ThemedScrollBar scrollBar;
     readonly FormPanel formPanel;
     readonly FooterPanel footer;
     Screen? last;
-    bool suppressScroll;
 
     public MonitorForm(string title, int width, int height, WindowPlacement? placement = null) :
         base(title, new(width, height), placement)
@@ -40,29 +39,9 @@ sealed class MonitorForm : HeadForm
         scrollBar = new()
         {
             Dock = DockStyle.Right,
-            TabStop = false,
             Visible = false
         };
-        scrollBar.Scroll += (_, e) =>
-        {
-            // NewValue rather than Value, which the bar sets only once this has been raised, so
-            // every move reported the position before it
-            if (!suppressScroll)
-            {
-                canvas.ScrollTo = e.NewValue;
-            }
-
-            // Every part of the bar is tracked in a modal loop of its own, from the press until the
-            // release: the thumb dragged, and an arrow or the trough held down. EndScroll is what
-            // the bar sends as that loop ends, whichever part it was, and ThumbPosition just ahead.
-            if (e.Type is ScrollEventType.ThumbPosition or ScrollEventType.EndScroll)
-            {
-                ExitModal();
-                return;
-            }
-
-            EnterModal();
-        };
+        scrollBar.Scrolled += _ => canvas.ScrollTo = _;
         formPanel = new()
         {
             Dock = DockStyle.Fill,
@@ -206,13 +185,7 @@ sealed class MonitorForm : HeadForm
             scrollBar.Visible = builds.TotalRows > visible;
             if (scrollBar.Visible)
             {
-                suppressScroll = true;
-                scrollBar.Minimum = 0;
-                scrollBar.Maximum = Math.Max(0, builds.TotalRows - 1);
-                scrollBar.LargeChange = visible;
-                scrollBar.SmallChange = 1;
-                scrollBar.Value = Math.Clamp(builds.ScrollTop, 0, Math.Max(0, builds.TotalRows - visible));
-                suppressScroll = false;
+                scrollBar.Apply(builds.TotalRows, visible, builds.ScrollTop);
             }
         }
         else if (screen.Form is { } form)

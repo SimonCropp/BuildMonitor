@@ -7,7 +7,7 @@ static class TrayApp
     public static void Configure()
     {
         // Decided once, here: SetColorMode after windows exist hangs, so a theme change on save
-        // repaints the palette immediately but native parts (check boxes, scroll bars) follow on
+        // repaints the palette immediately but native parts (check boxes) follow on
         // the next start.
         var theme = StartupTheme();
         Palette.Use(theme);
