@@ -85,7 +85,7 @@ public class TriageTests
     {
         var state = Fixtures.Triaging();
         var build = state.Triaging.Single();
-        const string status = "Opened a triage prompt for test.yml #77 in Claude, and copied it: the log only, in /triage";
+        const string status = "Opened a triage prompt for test.yml #77 in Claude: the log only, in /triage";
         var landed = MonitorSession.Triaged(state, build, "the prompt", status, Assistants.ById("claude"));
         await Assert.That(landed.Triaging).IsEmpty();
         await Assert.That(landed.Status).IsEqualTo(status);

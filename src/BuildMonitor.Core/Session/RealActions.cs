@@ -175,7 +175,7 @@ static class RealActions
     /// <summary>
     /// What the status line says once a triage lands. It names the directory because this is the
     /// only place the user, as opposed to the assistant reading the prompt, finds out where the
-    /// files went.
+    /// files went, and shortens it because the line is cut off where the window ends.
     /// </summary>
     /// <param name="copied">What became of the prompt, from <see cref="TriageHandoff.Hand"/>.</param>
     static string Collected(string copied, TriageFilesDto triage)
@@ -188,10 +188,10 @@ static class RealActions
 
         if (files is [ArtifactCollector.LogName])
         {
-            return $"{copied}: the log only, in {triage.Directory}";
+            return $"{copied}: the log only, in {ShortPath.Of(triage.Directory)}";
         }
 
-        return $"{copied}: {files.Count} files in {triage.Directory}";
+        return $"{copied}: {files.Count} files in {ShortPath.Of(triage.Directory)}";
     }
 
     static void Background(Func<Task> work, SessionHost host, string what, string? done = null, string? connectionId = null, Func<SessionState, string?, string, Exception, string>? describe = null) =>

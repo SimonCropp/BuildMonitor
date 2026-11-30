@@ -2,7 +2,8 @@
 /// Hands a triage prompt to the app the options pick, where it fits that app's link, and says what
 /// became of it. The prompt is copied whichever way this goes, so the status line only has to say
 /// whether an app has it too, and if not, why: someone who expected the app to come forward and
-/// finds nothing happened needs to hear the prompt is on the clipboard instead.
+/// finds nothing happened needs to hear the prompt is on the clipboard instead. Where an app has
+/// it, the line leaves the copy out: there is nothing to paste.
 /// </summary>
 static class TriageHandoff
 {
@@ -27,6 +28,6 @@ static class TriageHandoff
             return (null, $"{copied}, since {assistant.Name} would not open");
         }
 
-        return (assistant, $"Opened a triage prompt for {name} in {assistant.Name}, and copied it");
+        return (assistant, $"Opened a triage prompt for {name} in {assistant.Name}");
     }
 }

@@ -1,6 +1,6 @@
 /// <summary>
-/// What the status line says became of a triage prompt. It is copied whichever way this goes, so
-/// each line says the copy happened, and where no app has it, why not.
+/// What the status line says became of a triage prompt. It is copied whichever way this goes, and
+/// where no app has it, the line says so, and why not.
 /// </summary>
 public class TriageHandoffTests
 {
@@ -16,7 +16,7 @@ public class TriageHandoffTests
             return true;
         });
         await Assert.That(assistant).IsEqualTo(claude);
-        await Assert.That(lead).IsEqualTo("Opened a triage prompt for test.yml #77 in Claude, and copied it");
+        await Assert.That(lead).IsEqualTo("Opened a triage prompt for test.yml #77 in Claude");
         await Assert.That(opened).IsEquivalentTo(["claude://code/new?folder=%2Fcode%2FVerify&q=Fix%20it"]);
     }
 
