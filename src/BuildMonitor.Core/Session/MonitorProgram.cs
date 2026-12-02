@@ -178,7 +178,13 @@ static class MonitorProgram
             Log.Information("GitHub Desktop {Found}", desktop ? "found" : "not found");
             host.Mutate(_ => MonitorSession.FoundGitHubDesktop(_, desktop));
         });
-        var listening = server.Listen(new MessageHandler(host, poller, LinkLauncher.OpenUrl, Command, artifacts).Handle, cancel.Token);
+        // Started on the thread pool, not this thread. The tray and the window are controls, and
+        // creating one installs WinForms' synchronization context here, so an accept awaited on
+        // this thread would resume on it. At exit this thread stops pumping and blocks in the
+        // finally on `listening`, so the cancelled accept's continuation sat in the queue until
+        // that wait timed out: every exit stalled 2 s with the window and the tray menu frozen.
+        var messages = new MessageHandler(host, poller, LinkLauncher.OpenUrl, Command, artifacts);
+        var listening = Task.Run(() => server.Listen(messages.Handle, cancel.Token), Cancel.None);
 
         try
         {
@@ -193,7 +199,10 @@ static class MonitorProgram
             cancel.Cancel();
             try
             {
-                poller.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3));
+                // Off the loop's thread for the same reason as Listen: DisposeAsync awaits the
+                // cancellation and each connection's loop, and a poll still in flight leaves those
+                // to finish after the await, so its continuation would be posted to this thread.
+                Task.Run(() => poller.DisposeAsync().AsTask(), Cancel.None).Wait(TimeSpan.FromSeconds(3));
                 listening.Wait(TimeSpan.FromSeconds(2));
             }
             catch (AggregateException)
