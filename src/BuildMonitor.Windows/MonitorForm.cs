@@ -41,7 +41,7 @@ sealed class MonitorForm : HeadForm
             Dock = DockStyle.Right,
             Visible = false
         };
-        scrollBar.Scrolled += _ => canvas.ScrollTo = _;
+        scrollBar.Scrolled += _ => canvas.ScrollTo = _.Value;
         formPanel = new()
         {
             Dock = DockStyle.Fill,
