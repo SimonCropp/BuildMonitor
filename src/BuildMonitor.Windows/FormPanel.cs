@@ -32,7 +32,7 @@ sealed class FormPanel : Panel
         {
             Visible = false
         };
-        scrollBar.Scrolled += _ => ScrollContent();
+        scrollBar.Scrolled += Scrolled;
         content = new()
         {
             BackColor = Palette.Background
@@ -101,6 +101,22 @@ sealed class FormPanel : Panel
         {
             arranging = false;
         }
+    }
+
+    /// <summary>
+    /// A line or a page as a field or a run of whole fields, through <see cref="FormScroll"/>, rather
+    /// than the bar's own pixels, which cut a field in half at the edge.
+    /// </summary>
+    void Scrolled(ScrollMove move)
+    {
+        if (move.Kind != ScrollKind.Position)
+        {
+            var inset = Inset;
+            var target = FormScroll.Target(move, inset - content.Top, table.GetRowHeights(), Height - 2 * inset);
+            scrollBar.Apply(table.Height + 2 * inset, Height, target);
+        }
+
+        ScrollContent();
     }
 
     /// <summary>

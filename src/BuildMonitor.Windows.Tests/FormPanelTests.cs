@@ -134,6 +134,47 @@ public class FormPanelTests
         await Assert.That(layouts).IsEqualTo(0);
     }
 
+    // A line and a page leave a field at the top, where the bar's own pixels cut one in half.
+    [Test]
+    public async Task ALineOrAPageStopsAtAField()
+    {
+        using var panel = new FormPanel();
+        panel.Size = new(900, 200);
+        panel.Apply(ScreenBuilder.Build(Fixtures.Options(), Fixtures.Now).Form!);
+        var bar = panel.Controls.OfType<PaletteScrollBar>().Single();
+        var content = panel.Controls.OfType<Panel>().Single();
+        var table = (TableLayoutPanel) content.Controls[0];
+        var inset = content.Top;
+        List<int> tops = [];
+        var top = 0;
+        foreach (var height in table.GetRowHeights())
+        {
+            tops.Add(top);
+            top += height;
+        }
+
+        void Click(Point point)
+        {
+            Invoke(bar, "Press", point);
+            Invoke(bar, "Release");
+        }
+
+        Click(new(5, bar.Height - 3));
+        await Assert.That(bar.Value).IsEqualTo(tops.First(_ => _ > 0));
+        await Assert.That(content.Top).IsEqualTo(inset - bar.Value);
+
+        var before = bar.Value;
+        Click(new(5, bar.Height - bar.Width - 2));
+        await Assert.That(bar.Value).IsGreaterThan(before);
+        await Assert.That(tops.Contains(bar.Value) || bar.Value == bar.MaxValue).IsTrue();
+        await Assert.That(content.Top).IsEqualTo(inset - bar.Value);
+    }
+
+    static void Invoke(PaletteScrollBar bar, string name, params object[] arguments) =>
+        typeof(PaletteScrollBar)
+            .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(bar, arguments);
+
     [Test]
     public async Task TheFocusedFieldIsScrolledTo()
     {
