@@ -30,7 +30,7 @@ static class Program
         ("running", Lucide.LoaderCircle.Svg, new(0x3B, 0x82, 0xF6)),
         ("success", Lucide.Check.Svg, new(0x22, 0xA0, 0x5B)),
         ("failed", Lucide.X.Svg, new(0xD9, 0x3A, 0x3A)),
-        ("attention", WithoutCircle(Lucide.CircleAlert.Svg), new(0xE0, 0x8A, 0x1E))
+        ("attention", WithoutCircle(Lucide.CircleExclamationPoint.Svg), new(0xE0, 0x8A, 0x1E))
     ];
 
     static (string Name, Icon Icon)[] glyphs =
