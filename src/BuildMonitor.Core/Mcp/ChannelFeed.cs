@@ -62,20 +62,24 @@ sealed class ChannelFeed(MonitorTools tools, Func<ChannelEvent, Cancel, Task> se
     /// has been found, so a mistyped one fails the call rather than an event an hour later. The
     /// watch is <see cref="MonitorTools.WaitForBuild"/> with nobody waiting on it, and its answer is
     /// sent as an event.
+    /// <para>
+    /// The watch's token is taken here, before the call returns. Taken by the watch once it had
+    /// yielded, a feed disposed in between, as a server stopping just after a watch_build, threw
+    /// from a task nothing awaited, and the watch ended there rather than by being cancelled.
+    /// </para>
     /// </summary>
     public async Task<BuildDto> Watch(string key, bool nextRun, WaitScope scope, Cancel cancel)
     {
         var build = await tools.Current(key, cancel);
-        _ = Run(key, nextRun, scope);
+        _ = Run(key, nextRun, scope, stopping.Token);
         return build;
     }
 
-    async Task Run(string key, bool nextRun, WaitScope scope)
+    async Task Run(string key, bool nextRun, WaitScope scope, Cancel cancel)
     {
         // Off the caller's call before the first look: a tray that answers at once and a wait that
         // does not pause would otherwise keep the call from returning until the build finished.
         await Task.Yield();
-        var cancel = stopping.Token;
         ChannelEvent result;
         try
         {
