@@ -160,6 +160,24 @@
     }
 
     [Test]
+    public async Task AnErrorBecomingPartialIsAChange()
+    {
+        var settled = Settled();
+        var outcome = Refetch(settled, everyPipeline) with
+        {
+            Health = ConnectionHealth.Error,
+            Error = "1 of 3 failed: 500"
+        };
+        var state = MonitorSession.ApplyFetch(settled, Fixtures.GitHub.Id, outcome, Fixtures.Now);
+        var partial = outcome with
+        {
+            Partial = true
+        };
+        await Assert.That(MonitorSession.FetchChanges(state, Fixtures.GitHub.Id, outcome, Fixtures.Now)).IsFalse();
+        await Assert.That(MonitorSession.FetchChanges(state, Fixtures.GitHub.Id, partial, Fixtures.Now)).IsTrue();
+    }
+
+    [Test]
     public async Task ADeferralFallingDueIsAChange()
     {
         var settled = Settled();

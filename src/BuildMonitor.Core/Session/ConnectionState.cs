@@ -11,7 +11,11 @@ record ConnectionState(
     // How far the poll in progress has got, when the provider counts. Null between polls.
     PollProgress? Progress = null,
     // What the credential may do to builds, as the poller last asked.
-    BuildAccess Access = BuildAccess.Unknown)
+    BuildAccess Access = BuildAccess.Unknown,
+    // An Error from some of the connection's groups while the rest still poll, as one request's
+    // DNS lookup failing out of a hundred: the rows are mostly current, so it does not outrank a
+    // failing build on the tray icon.
+    bool Partial = false)
 {
     public static ConnectionState Start(Connection connection) =>
         new(connection, ConnectionHealth.Unpolled, null, null, [], null);

@@ -489,8 +489,8 @@ sealed class ConnectionPoller
         RecordDurations(builds);
         await SeedDurations(provider, quiet, builds, cancel);
         failures = 0;
-        var (health, error, retryAfter) = await Health(connection, groups, rateLimit, unauthorized, attempted, forbidden, fetched.Count, cancel);
-        var outcome = new FetchOutcome(pipelines, fetched.ToImmutable(), firstFetch.ToImmutable(), [..builds], health, error, retryAfter, access);
+        var (health, error, retryAfter, partial) = await Health(connection, groups, rateLimit, unauthorized, attempted, forbidden, fetched.Count, cancel);
+        var outcome = new FetchOutcome(pipelines, fetched.ToImmutable(), firstFetch.ToImmutable(), [..builds], health, error, retryAfter, access, partial);
         var current = host.State;
         // The same instance until a run is recorded, so a reference comparison finds a new median.
         var medians = history.Medians();
@@ -951,7 +951,12 @@ sealed class ConnectionPoller
             state.Locked is not null);
     }
 
-    async Task<(ConnectionHealth Health, string? Error, DateTimeOffset? RetryAfter)> Health(
+    /// <summary>
+    /// Some groups failing, while the rest polled, is an Error marked partial: one lookup failing
+    /// out of 184 otherwise raised Attention over a pipeline failing on main, and the icon said only
+    /// that the network had blinked.
+    /// </summary>
+    async Task<(ConnectionHealth Health, string? Error, DateTimeOffset? RetryAfter, bool Partial)> Health(
         Connection connection,
         ImmutableArray<PollGroup> groups,
         RateLimitException? rateLimit,
@@ -963,7 +968,7 @@ sealed class ConnectionPoller
     {
         if (rateLimit is not null)
         {
-            return (ConnectionHealth.RateLimited, rateLimit.Message, Limited(rateLimit, apply: false));
+            return (ConnectionHealth.RateLimited, rateLimit.Message, Limited(rateLimit, apply: false), false);
         }
 
         if (fetched > 0)
@@ -974,7 +979,7 @@ sealed class ConnectionPoller
         if (unauthorized is not null &&
             !(refresher is not null && await refresher.TryRefresh(connection, cancel)))
         {
-            return (ConnectionHealth.NeedsAuth, unauthorized.Message, null);
+            return (ConnectionHealth.NeedsAuth, unauthorized.Message, null, false);
         }
 
         var failing = groups
@@ -987,16 +992,16 @@ sealed class ConnectionPoller
             fetched == 0 &&
             failing.Count == groups.Length)
         {
-            return (ConnectionHealth.NeedsAuth, failing[0], null);
+            return (ConnectionHealth.NeedsAuth, failing[0], null, false);
         }
 
         if (failing.Count == 0)
         {
-            return (ConnectionHealth.Ok, null, null);
+            return (ConnectionHealth.Ok, null, null, false);
         }
 
         var error = groups.Length == 1 ? failing[0] : $"{failing.Count} of {groups.Length} failed: {failing[0]}";
-        return (ConnectionHealth.Error, error, null);
+        return (ConnectionHealth.Error, error, null, failing.Count < groups.Length);
     }
 
     /// <summary>

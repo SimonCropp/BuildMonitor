@@ -1705,7 +1705,8 @@ static class MonitorSession
             Health = health,
             Error = error,
             RetryAfter = retryAfter,
-            Progress = null
+            Progress = null,
+            Partial = false
         });
 
     public static SessionState SetProgress(SessionState state, string connectionId, PollProgress progress) =>
@@ -1738,7 +1739,8 @@ static class MonitorSession
                 RetryAfter = null,
                 LastPolled = now,
                 Pipelines = pipelines,
-                Progress = null
+                Progress = null,
+                Partial = false
             });
         var previous = state.Builds.Where(_ => _.ConnectionId == connectionId).ToImmutableArray();
         var notification = state.Notification;
@@ -1803,7 +1805,8 @@ static class MonitorSession
                 LastPolled = outcome.Fetched.Count > 0 ? now : _.LastPolled,
                 Pipelines = outcome.Pipelines,
                 Progress = null,
-                Access = outcome.Access
+                Access = outcome.Access,
+                Partial = outcome.Partial
             });
         var notification = state.Notification;
         if (state.Settings.NotifyOnFailure &&
@@ -1849,6 +1852,7 @@ static class MonitorSession
             connection.Error != outcome.Error ||
             connection.RetryAfter != outcome.RetryAfter ||
             connection.Access != outcome.Access ||
+            connection.Partial != outcome.Partial ||
             connection.Progress is not null ||
             !connection.Pipelines.SequenceEqual(outcome.Pipelines))
         {

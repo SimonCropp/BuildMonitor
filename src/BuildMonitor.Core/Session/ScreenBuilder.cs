@@ -1779,6 +1779,12 @@ static class ScreenBuilder
     /// never does, since the poller waits it out by itself, so it leaves the icon to the builds and
     /// is said only in the tooltip, where a hover asking why the rows have stopped changing finds it.
     /// <para>
+    /// An error from only some of a connection's groups ranks below a failing build. The rest of its
+    /// rows are current, and one lookup failing out of 184 had the icon say the network blinked
+    /// over a pipeline failing on main. The tooltip still leads with it, and it still outranks blue
+    /// and green, which would claim rows it could not fetch.
+    /// </para>
+    /// <para>
     /// Red and green go by each pipeline's own run, blue by any run with a row: a pull request
     /// failing leaves the tray as its pipeline's main has it, and one being built is still something
     /// running. A pipeline whose own run a deferral hid has none to judge, and says nothing to green.
@@ -1786,7 +1792,8 @@ static class ScreenBuilder
     /// </summary>
     static TrayIconKind Icon(SessionState state, ImmutableArray<PipelineBuilds> pipelines, BuildCounts counts)
     {
-        if (state.Connections.Any(_ => _.Health is ConnectionHealth.NeedsAuth or ConnectionHealth.Error))
+        if (state.Connections.Any(_ => _.Health is ConnectionHealth.NeedsAuth ||
+                                       _ is { Health: ConnectionHealth.Error, Partial: false }))
         {
             return TrayIconKind.Attention;
         }
@@ -1794,6 +1801,11 @@ static class ScreenBuilder
         if (counts.Failing > 0)
         {
             return TrayIconKind.Failed;
+        }
+
+        if (state.Connections.Any(_ => _.Health is ConnectionHealth.Error))
+        {
+            return TrayIconKind.Attention;
         }
 
         if (counts.Running > 0)

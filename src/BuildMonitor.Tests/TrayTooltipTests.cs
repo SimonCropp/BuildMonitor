@@ -90,6 +90,42 @@ public class TrayTooltipTests
         await Assert.That(tray.Tooltip).IsEqualTo(tooltip);
     }
 
+    static SessionState PartlyFailing(SessionState state) =>
+        state with
+        {
+            Connections =
+            [
+                .. state.Connections.Select(_ => _.Connection.Id == Fixtures.GitHub.Id
+                    ? _ with
+                    {
+                        Health = ConnectionHealth.Error,
+                        Error = "1 of 184 failed: No such host is known.",
+                        Partial = true
+                    }
+                    : _)
+            ]
+        };
+
+    /// <summary>
+    /// Some of a connection's groups failing, as one lookup out of 184, leaves a failure on main
+    /// red, since the rest of its rows are current. The hover still leads with the error.
+    /// </summary>
+    [Test]
+    public async Task APartialErrorLeavesAFailureRed()
+    {
+        var tray = ScreenBuilder.Tray(PartlyFailing(Fixtures.WithBuilds()));
+        await Assert.That(tray.Icon).IsEqualTo(TrayIconKind.Failed);
+        await Assert.That(tray.Tooltip).IsEqualTo("BuildMonitor: error polling GitHub. Verify failing, 4 running");
+    }
+
+    /// <summary>
+    /// With nothing failing it still raises Attention: blue or green would vouch for rows it could
+    /// not fetch.
+    /// </summary>
+    [Test]
+    public async Task APartialErrorOutranksRunning() =>
+        await Assert.That(ScreenBuilder.Tray(PartlyFailing(Fixtures.WithLanes())).Icon).IsEqualTo(TrayIconKind.Attention);
+
     /// <summary>
     /// GitHub sorts ahead of Jenkins, but only Jenkins raised the icon, so it is the one named.
     /// </summary>

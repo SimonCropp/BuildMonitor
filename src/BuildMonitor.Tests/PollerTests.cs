@@ -341,7 +341,29 @@
 
         await Assert.That(health).IsEqualTo(ConnectionHealth.Error);
         await Assert.That(host.State.Builds.Select(_ => _.RunNumber)).IsEquivalentTo(["5"]);
-        await Assert.That(host.State.Connection(Fixtures.GitHub.Id)!.Error).StartsWith("1 of 2 failed: 500");
+        var connection = host.State.Connection(Fixtures.GitHub.Id)!;
+        await Assert.That(connection.Error).StartsWith("1 of 2 failed: 500");
+        await Assert.That(connection.Partial).IsTrue();
+    }
+
+    /// <summary>
+    /// Every group failing is the whole connection failing, which the tray ranks above a failing build.
+    /// </summary>
+    [Test]
+    public async Task EveryRepositoryFailingIsNotPartial()
+    {
+        var (host, secrets, history) = Setup();
+        var handler = TwoRepositories()
+            .Map("GET", busyRuns, "boom", HttpStatusCode.InternalServerError)
+            .Map("GET", quietRuns, "boom", HttpStatusCode.InternalServerError);
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, history, handler, null, () => Fixtures.Now);
+
+        var health = await poller.PollOnce(Cancel.None);
+
+        await Assert.That(health).IsEqualTo(ConnectionHealth.Error);
+        var connection = host.State.Connection(Fixtures.GitHub.Id)!;
+        await Assert.That(connection.Error).StartsWith("2 of 2 failed: 500");
+        await Assert.That(connection.Partial).IsFalse();
     }
 
     [Test]
