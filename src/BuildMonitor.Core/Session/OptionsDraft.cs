@@ -70,7 +70,7 @@ static class OptionsDraft
     /// </summary>
     static ImmutableArray<string> Prefixes(string text) =>
     [
-        ..text
+        .. text
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase)
     ];

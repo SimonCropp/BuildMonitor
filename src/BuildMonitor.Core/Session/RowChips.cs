@@ -13,7 +13,18 @@ static class RowChips
     /// below and not here draws an empty button, which is what happened when Cancel stopped being
     /// a word.
     /// </summary>
-    public static readonly string[] Icons = ["pull-request", "retry", "cancel", "log", "folder", "triage", ..Enumerable.Range(0, BusyFrames).Select(_ => $"busy-{_}"), "run-next", "clone"];
+    public static readonly string[] Icons =
+    [
+        "pull-request",
+        "retry",
+        "cancel",
+        "log",
+        "folder",
+        "triage",
+        .. Enumerable.Range(0, BusyFrames).Select(_ => $"busy-{_}"),
+        "run-next",
+        "clone"
+    ];
 
     /// <summary>
     /// The pictures of a triage chip still collecting: a clock whose hand steps round once a second.

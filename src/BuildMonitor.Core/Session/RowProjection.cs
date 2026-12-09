@@ -277,10 +277,14 @@ static class RowProjection
     /// </summary>
     public static bool Matches(Build build, string search) =>
         search.Length == 0 ||
-        GroupKey.Org(build).Contains(search, StringComparison.OrdinalIgnoreCase) ||
-        BuildExtensions.ShortRepoName(build.RepoName.AsSpan()).Contains(search, StringComparison.OrdinalIgnoreCase) ||
-        build.PipelineName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-        build.ShortBranchName().Contains(search, StringComparison.OrdinalIgnoreCase);
+        GroupKey.Org(build)
+            .Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        BuildExtensions.ShortRepoName(build.RepoName.AsSpan())
+            .Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        build.PipelineName
+            .Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        build.ShortBranchName()
+            .Contains(search, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Every connection's builds that get a row, each sorted by its own status: running, queued,

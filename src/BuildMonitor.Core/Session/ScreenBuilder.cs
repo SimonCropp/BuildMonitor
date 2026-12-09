@@ -141,8 +141,9 @@ static class ScreenBuilder
     /// </summary>
     static bool Loading(SessionState state, int rows) =>
         rows == 0 &&
-        state.Connections.Any(_ => _.LastPolled is null &&
-                                   _.Health is ConnectionHealth.Unpolled or ConnectionHealth.Polling);
+        state.Connections
+            .Any(_ => _.LastPolled is null &&
+                      _.Health is ConnectionHealth.Unpolled or ConnectionHealth.Polling);
 
     /// <summary>
     /// What the body says with no rows. With no connections nothing could fill it, so it says what
@@ -793,7 +794,7 @@ static class ScreenBuilder
 
         return
         [
-            ..chips.Select(_ =>
+            .. chips.Select(_ =>
             {
                 if (_.Kind == ChipKind.Cancel)
                 {
@@ -938,7 +939,7 @@ static class ScreenBuilder
     /// What the filter box matches against. The box carries no label, so this is the only place
     /// that says the text is tried against four different parts of a row.
     /// </summary>
-    public const string SearchTooltip = "Filter by organisation, repository, pipeline or branch";
+    const string SearchTooltip = "Filter by organisation, repository, pipeline or branch";
 
     /// <summary>
     /// Whatever the footer had to shorten, for a hover on it. The footer is one line beside the
@@ -1793,7 +1794,7 @@ static class ScreenBuilder
     static TrayIconKind Icon(SessionState state, ImmutableArray<PipelineBuilds> pipelines, BuildCounts counts)
     {
         if (state.Connections.Any(_ => _.Health is ConnectionHealth.NeedsAuth ||
-                                       _ is { Health: ConnectionHealth.Error, Partial: false }))
+                                       _ is {Health: ConnectionHealth.Error, Partial: false}))
         {
             return TrayIconKind.Attention;
         }
