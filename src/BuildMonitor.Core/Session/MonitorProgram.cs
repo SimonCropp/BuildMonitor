@@ -178,7 +178,7 @@ static class MonitorProgram
             var desktop = GitHubDesktop.Installed();
             Log.Information("GitHub Desktop {Found}", desktop ? "found" : "not found");
             host.Mutate(_ => MonitorSession.FoundGitHubDesktop(_, desktop));
-        });
+        }, Cancel.None);
         // Started on the thread pool, not this thread. The tray and the window are controls, and
         // creating one installs WinForms' synchronization context here, so an accept awaited on
         // this thread would resume on it. At exit this thread stops pumping and blocks in the
@@ -329,7 +329,10 @@ static class MonitorProgram
                 }
             }
 
-            input = input with {At = DateTimeOffset.UtcNow};
+            input = input with
+            {
+                At = DateTimeOffset.UtcNow
+            };
             host.Mutate(_ => InputApplier.Apply(_, input, actions, window));
             if (!idled &&
                 host.State.Unseen)
@@ -359,7 +362,10 @@ static class MonitorProgram
     /// </summary>
     internal static Screen ModalFrame(SessionHost host, IMonitorWindow window, MonitorActions actions, ScreenCache screens)
     {
-        var input = window.Poll() with {At = DateTimeOffset.UtcNow};
+        var input = window.Poll() with
+        {
+            At = DateTimeOffset.UtcNow
+        };
         host.Mutate(_ => InputApplier.Apply(_, input, actions, window));
         return screens.Get(host.State, DateTimeOffset.UtcNow, out _);
     }
