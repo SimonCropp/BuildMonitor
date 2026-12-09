@@ -36,6 +36,7 @@ static class MonitorProgram
     public static int Run(string[] args, OpenWindow openWindow, OpenTray openTray, ISessionLock? sessionLock = null)
     {
         Logging.Init();
+        CrashLog.Register();
         Log.Information("BuildMonitor {Version} starting", VersionReader.VersionString);
         Settings settings;
         try
