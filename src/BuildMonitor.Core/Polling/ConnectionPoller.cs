@@ -475,7 +475,15 @@ sealed class ConnectionPoller
                         forbidden++;
                     }
 
-                    Log.Warning(exception, "Fetching {Group} of {Connection} failed", group.Key, connection.Name);
+                    // A connection-wide fetch (Octopus, GitLab) has an empty key, which read as "Fetching  of".
+                    if (group.Key.Length == 0)
+                    {
+                        Log.Warning(exception, "Fetching {Connection} failed", connection.Name);
+                    }
+                    else
+                    {
+                        Log.Warning(exception, "Fetching {Group} of {Connection} failed", group.Key, connection.Name);
+                    }
                     memory = memory.SetItem(group.Key, previous with
                     {
                         LastAttempt = now,
