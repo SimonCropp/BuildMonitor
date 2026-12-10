@@ -194,6 +194,28 @@ static class RealActions
         return $"{copied}: {files.Count} files in {ShortPath.Of(triage.Directory)}";
     }
 
+    /// <summary>
+    /// Whether the service answered and said no, such as retrying a run already running or
+    /// cancelling one that has finished. Logged as an error with its stack, each read as a bug in
+    /// this app on an issue. A 401 is not one: a dead token needs a sign-in, so it stays an error.
+    /// </summary>
+    internal static bool Refused(Exception exception)
+    {
+        if (exception is AuthException auth)
+        {
+            return auth.Status == HttpStatusCode.Forbidden;
+        }
+
+        if (exception is HttpRequestException { StatusCode: { } status })
+        {
+            var code = (int) status;
+            return code is >= 400 and < 500 &&
+                   status is not (HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests);
+        }
+
+        return false;
+    }
+
     static void Background(Func<Task> work, SessionHost host, string what, string? done = null, string? connectionId = null, Func<SessionState, string?, string, Exception, string>? describe = null) =>
         _ = Task.Run(async () =>
         {
@@ -207,7 +229,15 @@ static class RealActions
             }
             catch (Exception exception)
             {
-                Log.Error(exception, "{What} failed", what);
+                if (Refused(exception))
+                {
+                    Log.Warning("{What} was refused: {Reason}", what, exception.Message);
+                }
+                else
+                {
+                    Log.Error(exception, "{What} failed", what);
+                }
+
                 var failure = describe ?? ActionFailure.Describe;
                 host.Mutate(_ => MonitorSession.SetStatus(_, failure(_, connectionId, what, exception)));
             }
