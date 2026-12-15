@@ -14,7 +14,7 @@ public class LinkHandlersTests
     // Every Mac has an app for https links. A Launch Services call that failed to bind would be
     // caught and read as no app, so this is what tells the binding works.
     [Test]
-    [RunOn(TUnit.Core.Enums.OS.MacOs)]
+    [RunOn(TUnit.Core.Enums.OS.MacOS)]
     public async Task ABrowserIsFoundOnMac() =>
         await Assert.That(LinkHandlers.Exists("https")).IsTrue();
 }
