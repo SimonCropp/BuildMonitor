@@ -481,6 +481,262 @@ sealed class AzureDevOpsProvider : ProviderBase
         return BranchFate.Deleted;
     }
 
+    /// <summary>
+    /// As many as one search returns, which is what Azure DevOps hands back when none is asked
+    /// for. More open pull requests than that waiting on one person is a queue no list fixes.
+    /// </summary>
+    const int pullRequestsPerSearch = 100;
+
+    // The policy types https://learn.microsoft.com/en-us/rest/api/azure/devops/policy/types lists:
+    // build validation and required statuses are checks, the two reviewer policies a review.
+    static readonly HashSet<string> checkPolicies = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "0609b952-1397-4640-95ec-e00a01b2c241",
+        "cbdc66da-9728-4af8-aada-9a5a32e4a226"
+    };
+
+    static readonly HashSet<string> reviewPolicies = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd",
+        "fd2167ab-b0be-447a-8ec8-39368250530e"
+    };
+
+    /// <summary>
+    /// The active pull requests the user opened, and those they are a reviewer of and have not yet
+    /// voted on or declined, across the organization, or the one project a connection is scoped to.
+    /// Azure DevOps keeps a reviewer on the pull request once they have voted, where GitHub takes
+    /// the request away, so a vote is what ends one waiting on the user: listed until then, a pull
+    /// request they approved a week ago would sit in the review section until it was merged.
+    /// <para>
+    /// The list says nothing of checks or of when anything last happened, so each pull request
+    /// costs two requests more: its policy evaluations, which are its build validations, required
+    /// statuses and reviewer rules, and its threads, which hold its pushes and votes beside its
+    /// comments. A review requested of a team the user is in is not asked for: the search matches
+    /// only the reviewer named.
+    /// </para>
+    /// </summary>
+    public override async Task<IReadOnlyList<PullRequest>> FetchPullRequests(ProviderContext context, Cancel cancel)
+    {
+        var me = await Me(context, cancel);
+        var project = context.Scope("project");
+        var root = "";
+        if (project.Length > 0)
+        {
+            root = $"{Encode(project)}/";
+        }
+
+        var search = $"{root}_apis/git/pullrequests?searchCriteria.status=active&$top={pullRequestsPerSearch}&{apiVersion}";
+        var reviewTask = context.Http.Get($"{search}&searchCriteria.reviewerId={Encode(me)}", AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsPullRequest, cancel);
+        var authoredTask = context.Http.Get($"{search}&searchCriteria.creatorId={Encode(me)}", AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsPullRequest, cancel);
+        await Task.WhenAll(reviewTask, authoredTask);
+        var authored = (await authoredTask).Value;
+        var mine = authored.Select(_ => _.PullRequestId).ToHashSet();
+        var found = new List<(AzureDevOpsPullRequest Raw, PullRequestRole Role)>();
+        foreach (var pullRequest in (await reviewTask).Value)
+        {
+            if (!mine.Contains(pullRequest.PullRequestId) &&
+                pullRequest.Reviewers.FirstOrDefault(_ => string.Equals(_.Id, me, StringComparison.OrdinalIgnoreCase)) is {Vote: 0, HasDeclined: false})
+            {
+                found.Add((pullRequest, PullRequestRole.Review));
+            }
+        }
+
+        found.AddRange(authored.Select(_ => (_, PullRequestRole.Authored)));
+        found.RemoveAll(_ => _.Raw.Repository is not {Id.Length: > 0, Name.Length: > 0, Project.Name.Length: > 0});
+        return await Concurrently.Map(
+            found,
+            (_, token) => PullRequestOf(context, _.Raw, _.Role, token),
+            cancel);
+    }
+
+    /// <summary>
+    /// The id of whoever the credential is for, which the searches name as reviewer and creator.
+    /// Asked once per connection and remembered: it never changes while the credential does not,
+    /// and a new credential is a new poller with a new memory.
+    /// </summary>
+    static async Task<string> Me(ProviderContext context, Cancel cancel)
+    {
+        const string key = "pull-request-identity";
+        if (context.Memory.TryGet<string>(key, out var known))
+        {
+            return known;
+        }
+
+        var data = await context.Http.Get("_apis/connectionData", AzureDevOpsContext.Default.AzureDevOpsConnectionData, cancel);
+        if (data.AuthenticatedUser?.Id is not {Length: > 0} id)
+        {
+            throw new HttpRequestException("Azure DevOps did not say who the credential is for, so whose pull requests to list is unknown");
+        }
+
+        context.Memory.Set(key, id);
+        return id;
+    }
+
+    static async Task<PullRequest> PullRequestOf(ProviderContext context, AzureDevOpsPullRequest raw, PullRequestRole role, Cancel cancel)
+    {
+        var repository = raw.Repository!;
+        var project = repository.Project!;
+        var number = raw.PullRequestId.ToString(CultureInfo.InvariantCulture);
+        var artifact = $"vstfs:///CodeReview/CodeReviewId/{project.Id}/{number}";
+        // A 404 for either is a pull request gone since it was listed, or a project the token sees
+        // the repositories of and not the policies: the row still shows, without checks.
+        var evaluationsTask = GetOrNone(
+            context,
+            $"{Encode(project.Name)}/_apis/policy/evaluations?artifactId={Encode(artifact)}&api-version=7.1-preview.1",
+            AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsPolicyEvaluation,
+            cancel);
+        var threadsTask = GetOrNone(
+            context,
+            $"{Encode(project.Name)}/_apis/git/repositories/{Encode(repository.Id!)}/pullRequests/{number}/threads?{apiVersion}",
+            AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsThread,
+            cancel);
+        await Task.WhenAll(evaluationsTask, threadsTask);
+        var evaluations = (await evaluationsTask)?.Value ?? [];
+        var threads = (await threadsTask)?.Value ?? [];
+        var repoUrl = $"{context.Http.BaseAddress}{Encode(project.Name)}/_git/{Encode(repository.Name!)}";
+        var (updated, modified) = ActivityOf(raw.CreationDate, threads);
+        context.Identities.Add(raw.CreatedBy?.Id, raw.CreatedBy?.DisplayName);
+        return new(
+            context.Connection.Id,
+            role,
+            $"{project.Name}/{repository.Name}",
+            repoUrl,
+            number,
+            raw.Title ?? "",
+            $"{repoUrl}/pullrequest/{number}",
+            raw.CreatedBy?.DisplayName,
+            raw.IsDraft,
+            ChecksOf(evaluations),
+            ReviewOf(raw, evaluations),
+            raw.MergeStatus == "conflicts",
+            HeadName(raw.SourceRefName ?? ""),
+            ForkOf(raw, repository),
+            HeadName(raw.TargetRefName ?? ""),
+            raw.CreationDate,
+            updated,
+            modified);
+    }
+
+    /// <summary>
+    /// How the build validations and required statuses stand together: any failed is failing, then
+    /// any still to finish is pending. One queued and never run, as a build validation that waits
+    /// to be queued by hand or has expired since a push, counts as still to finish, since the pull
+    /// request cannot complete until it does.
+    /// </summary>
+    static PullRequestChecks ChecksOf(List<AzureDevOpsPolicyEvaluation> evaluations)
+    {
+        var statuses = evaluations
+            .Where(_ => _.Configuration?.Type?.Id is { } type && checkPolicies.Contains(type))
+            .Select(_ => _.Status)
+            .ToList();
+        if (statuses.Any(_ => _ is "rejected" or "broken"))
+        {
+            return PullRequestChecks.Failing;
+        }
+
+        if (statuses.Any(_ => _ is "queued" or "running"))
+        {
+            return PullRequestChecks.Pending;
+        }
+
+        if (statuses.Contains("approved"))
+        {
+            return PullRequestChecks.Passing;
+        }
+
+        return PullRequestChecks.None;
+    }
+
+    /// <summary>
+    /// Where the review stands. A vote of waiting for the author is as much sent back as a
+    /// rejection: either way the next move is the author's. Then a reviewer policy not yet met, or
+    /// a required reviewer who has not approved, is a review still required. Without a policy and
+    /// with nobody required, as GitHub says nothing of a repository that requires no review, an
+    /// approval is approved and anything else is nothing to say.
+    /// </summary>
+    static PullRequestReview ReviewOf(AzureDevOpsPullRequest raw, List<AzureDevOpsPolicyEvaluation> evaluations)
+    {
+        var reviewers = raw.Reviewers.Where(_ => !_.HasDeclined).ToList();
+        if (reviewers.Any(_ => _.Vote < 0))
+        {
+            return PullRequestReview.ChangesRequested;
+        }
+
+        var policies = evaluations
+            .Where(_ => _.Configuration?.Type?.Id is { } type && reviewPolicies.Contains(type))
+            .Select(_ => _.Status)
+            .ToList();
+        if (policies.Any(_ => _ is "queued" or "running" or "rejected") ||
+            reviewers.Any(_ => _ is {IsRequired: true, Vote: <= 0}))
+        {
+            return PullRequestReview.Required;
+        }
+
+        if (policies.Contains("approved") ||
+            reviewers.Any(_ => _.Vote > 0))
+        {
+            return PullRequestReview.Approved;
+        }
+
+        return PullRequestReview.None;
+    }
+
+    /// <summary>
+    /// When anything last happened to it, and when it last got a push, a comment or a vote: the
+    /// threads hold all three, beside the entries Azure DevOps writes for a reviewer added or a
+    /// policy rerun, which move only the first, as a label moves GitHub's updatedAt. Neither is
+    /// before it was opened.
+    /// </summary>
+    static (DateTimeOffset Updated, DateTimeOffset Modified) ActivityOf(DateTimeOffset created, List<AzureDevOpsThread> threads)
+    {
+        var updated = created;
+        var modified = created;
+        foreach (var thread in threads)
+        {
+            if ((thread.LastUpdatedDate ?? thread.PublishedDate) is not { } date)
+            {
+                continue;
+            }
+
+            if (date > updated)
+            {
+                updated = date;
+            }
+
+            if (date > modified &&
+                Modifies(thread))
+            {
+                modified = date;
+            }
+        }
+
+        return (updated, modified);
+    }
+
+    static bool Modifies(AzureDevOpsThread thread) =>
+        thread.Comments.Any(_ => _.CommentType == "text") ||
+        thread.Property("CodeReviewThreadType") is "RefUpdate" or "VoteUpdate";
+
+    /// <summary>
+    /// The fork the branch is in, as project/name, or null for a branch of the repository itself.
+    /// </summary>
+    static string? ForkOf(AzureDevOpsPullRequest raw, AzureDevOpsRepository repository)
+    {
+        if (raw.ForkSource?.Repository is not {Name.Length: > 0} fork ||
+            string.Equals(fork.Id, repository.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var project = fork.Project?.Name;
+        if (string.IsNullOrEmpty(project))
+        {
+            project = repository.Project!.Name;
+        }
+
+        return $"{project}/{fork.Name}";
+    }
+
     public override Task Retry(ProviderContext context, Build build, Cancel cancel)
     {
         var parts = Split(build);

@@ -5,5 +5,9 @@
 [JsonSerializable(typeof(AzureDevOpsList<AzureDevOpsArtifact>))]
 [JsonSerializable(typeof(AzureDevOpsTimeline))]
 [JsonSerializable(typeof(AzureDevOpsPullRequest))]
+[JsonSerializable(typeof(AzureDevOpsList<AzureDevOpsPullRequest>))]
+[JsonSerializable(typeof(AzureDevOpsList<AzureDevOpsPolicyEvaluation>))]
+[JsonSerializable(typeof(AzureDevOpsList<AzureDevOpsThread>))]
+[JsonSerializable(typeof(AzureDevOpsConnectionData))]
 [JsonSerializable(typeof(AzureDevOpsList<AzureDevOpsRef>))]
 partial class AzureDevOpsContext : JsonSerializerContext;

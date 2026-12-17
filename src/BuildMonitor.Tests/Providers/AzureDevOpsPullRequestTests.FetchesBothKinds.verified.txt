@@ -1,0 +1,71 @@
+﻿{
+  pullRequests: [
+    {
+      ConnectionId: azure-devops,
+      RepoName: Web/Web,
+      RepoUrl: https://dev.azure.com/contoso/Web/_git/Web,
+      Number: 12,
+      Title: Scrub inline guids,
+      Url: https://dev.azure.com/contoso/Web/_git/Web/pullrequest/12,
+      Author: Jane Doe,
+      Draft: false,
+      Checks: Failing,
+      Review: Required,
+      Conflicts: false,
+      HeadBranch: scrub-guids,
+      BaseBranch: main,
+      Created: DateTimeOffset_1,
+      Updated: DateTimeOffset_1,
+      Modified: DateTimeOffset_1
+    },
+    {
+      ConnectionId: azure-devops,
+      Role: Authored,
+      RepoName: Web/Web,
+      RepoUrl: https://dev.azure.com/contoso/Web/_git/Web,
+      Number: 20,
+      Title: Pull request pane,
+      Url: https://dev.azure.com/contoso/Web/_git/Web/pullrequest/20,
+      Author: Simon,
+      Draft: true,
+      Checks: Pending,
+      Review: Approved,
+      Conflicts: true,
+      HeadBranch: pr-pane,
+      HeadRepository: Forks/Web-fork,
+      BaseBranch: main,
+      Created: DateTimeOffset_2,
+      Updated: DateTimeOffset_3,
+      Modified: DateTimeOffset_4
+    },
+    {
+      ConnectionId: azure-devops,
+      Role: Authored,
+      RepoName: Web/Web,
+      RepoUrl: https://dev.azure.com/contoso/Web/_git/Web,
+      Number: 21,
+      Title: Add Lock polyfill,
+      Url: https://dev.azure.com/contoso/Web/_git/Web/pullrequest/21,
+      Author: Simon,
+      Draft: false,
+      Review: ChangesRequested,
+      Conflicts: false,
+      HeadBranch: lock,
+      BaseBranch: main,
+      Created: DateTimeOffset_5,
+      Updated: DateTimeOffset_5,
+      Modified: DateTimeOffset_5
+    }
+  ],
+  Requests: [
+    GET https://dev.azure.com/contoso/_apis/connectionData,
+    GET https://dev.azure.com/contoso/_apis/git/pullrequests?searchCriteria.status=active&$top=100&api-version=7.1&searchCriteria.reviewerId=me,
+    GET https://dev.azure.com/contoso/_apis/git/pullrequests?searchCriteria.status=active&$top=100&api-version=7.1&searchCriteria.creatorId=me,
+    GET https://dev.azure.com/contoso/Web/_apis/policy/evaluations?artifactId=vstfs%3A%2F%2F%2FCodeReview%2FCodeReviewId%2Fp1%2F12&api-version=7.1-preview.1,
+    GET https://dev.azure.com/contoso/Web/_apis/git/repositories/r1/pullRequests/12/threads?api-version=7.1,
+    GET https://dev.azure.com/contoso/Web/_apis/policy/evaluations?artifactId=vstfs%3A%2F%2F%2FCodeReview%2FCodeReviewId%2Fp1%2F20&api-version=7.1-preview.1,
+    GET https://dev.azure.com/contoso/Web/_apis/git/repositories/r1/pullRequests/20/threads?api-version=7.1,
+    GET https://dev.azure.com/contoso/Web/_apis/policy/evaluations?artifactId=vstfs%3A%2F%2F%2FCodeReview%2FCodeReviewId%2Fp1%2F21&api-version=7.1-preview.1,
+    GET https://dev.azure.com/contoso/Web/_apis/git/repositories/r1/pullRequests/21/threads?api-version=7.1
+  ]
+}

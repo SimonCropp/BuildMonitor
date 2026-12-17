@@ -12,7 +12,7 @@ Watches the pipelines of one organization, across every project or one named pro
 
 ## Credential
 
-A [personal access token](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate) with Build: Read & execute, and Code: Read to say what became of a failed branch of an Azure Repos repository (under [Rows](#rows)), sent as Basic authentication with an empty user name. Or sign in through Microsoft Entra ID, once an application is registered; see [Authentication](../auth.md). Personal Microsoft accounts cannot sign in that way: Microsoft's page turns the address away, so a personal account needs the token. A sign in's token is sent as `Authorization: Bearer`, as Microsoft's REST samples send one.
+A [personal access token](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate) with Build: Read & execute, and Code: Read to list [pull requests](#pull-requests) and to say what became of a failed branch of an Azure Repos repository (under [Rows](#rows)), sent as Basic authentication with an empty user name. Or sign in through Microsoft Entra ID, once an application is registered; see [Authentication](../auth.md). Personal Microsoft accounts cannot sign in that way: Microsoft's page turns the address away, so a personal account needs the token. A sign in's token is sent as `Authorization: Bearer`, as Microsoft's REST samples send one.
 
 For Azure DevOps Server enter the server URL and the collection as the organization.
 
@@ -24,6 +24,15 @@ One per pipeline definition. Pull request builds show the pull request number an
 A pull request build's source branch is the pull request's merge ref, so it is shown on the branch it came from instead, from the build's `system.pullRequest.sourceBranch` parameter or its `pr.sourceBranch` trigger info. Azure DevOps names neither a fork nor its owner, so a pull request from a fork is shown as `pull/n` rather than on a branch name that would read as one of the repository's own.
 
 A failed branch whose pull request has been completed or abandoned, or which has been deleted, loses its row (see [the window](../tray.md#the-window)). A branch of an Azure Repos repository in the organization is asked of this connection: a pull request for its status, and any other branch for the refs of its name, a branch's and then a tag's, which answer with none for a repository the token can see and a 404 for one it cannot. A branch of a GitHub repository is asked of a [GitHub connection](github.md#rows), where there is one. Any other failed branch loses its row once the default branch has built since it failed.
+
+
+## Pull requests
+
+The active pull requests of the organization, or of the connection's project, that wait on the signed in account are listed beside the builds (see [Pull requests](../tray.md#pull-requests)): those it opened, and those naming it as a reviewer that it has not yet voted on or declined. Azure DevOps keeps a reviewer on a pull request after they vote, so the vote is what takes one off the list to review. A review asked of a group the account is in is not listed.
+
+ * Checks are the pull request's build validation and status policies: failing if any is rejected, running if any is queued or running, and passing if any is approved.
+ * The review is sent back where any reviewer voted Waiting for author or Rejected, required where a reviewer policy is not yet met or a required reviewer has not approved, and approved where a reviewer policy passes or anyone approved.
+ * Each pull request costs two requests on top of the two searches: its policy evaluations and its threads, which hold its pushes and votes beside its comments.
 
 
 ## Authors
@@ -173,6 +182,16 @@ Checked 2026-09-23.
  * `{project}/_apis/git/repositories/{repository}/pullrequests/{id}` takes the repository's name as well as its id, and answers a pull request's `status`: `active`, `abandoned` or `completed`, which is merged [docs, live].
  * `refs?filter=heads/{branch}` lists every ref starting with the filter, so `heads/fix` lists `heads/fix-2` too. None is `{"value":[],"count":0}` for a repository the token can see, and a missing repository is a 404 [live].
  * Reading either needs the Code (Read) scope on a personal access token [docs].
+
+
+### Pull requests waiting on the user
+
+Not checked live.
+
+ * `_apis/connectionData` names the credential's user in `authenticatedUser.id`, which is asked once per connection and remembered.
+ * `_apis/git/pullrequests` with `searchCriteria.status=active` and `searchCriteria.reviewerId` or `searchCriteria.creatorId` searches the organization, or a project with the project in the path. Each pull request carries its `reviewers` with their `vote` (10 approved, 5 approved with suggestions, 0 none, -5 waiting for author, -10 rejected), `isRequired` and `hasDeclined`, its `mergeStatus` (`conflicts` for a conflict), `isDraft` and `forkSource` [docs].
+ * `_apis/policy/evaluations?artifactId=vstfs:///CodeReview/CodeReviewId/{projectId}/{pullRequestId}` (api-version 7.1-preview.1) answers each policy's `status`, `queued`, `running`, `approved`, `rejected`, `notApplicable` or `broken`, under its `configuration.type.id` [docs].
+ * The list has no time but `creationDate`. A pull request's threads carry `lastUpdatedDate`, and Azure DevOps writes a thread of its own for a push and for a vote, named by a `CodeReviewThreadType` property of `RefUpdate` and `VoteUpdate`; those and the threads with a person's comment are what modified counts.
 
 
 ### Queue order

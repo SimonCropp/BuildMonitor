@@ -142,7 +142,7 @@ static class ProviderDescriptors
         HasPullRequests: true,
         HasArtifacts: true,
         HasQueuePriority: true,
-        TokenNote: "The token needs Build (Read & execute), and Code (Read) to tell when a failed branch is gone.",
+        TokenNote: "The token needs Build (Read & execute), and Code (Read) for pull requests and to tell when a failed branch is gone.",
         FetchUnit: FetchUnit.Repository,
         FetchConcurrency: Concurrently.Limit,
         // Half the 200 throughput units a user may spend in any five minutes.
@@ -157,7 +157,8 @@ static class ProviderDescriptors
         // for a personal access token.
         SignInScheme: AuthScheme.Bearer,
         SignInNote: "Work or school accounts only. Microsoft refuses a personal account's address; use a token.",
-        HostsRepositories: true);
+        HostsRepositories: true,
+        ListsPullRequests: true);
 
     public static readonly ProviderDescriptor TeamCity = new(
         Id: "teamcity",

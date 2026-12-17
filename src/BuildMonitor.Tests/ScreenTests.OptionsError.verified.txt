@@ -14,7 +14,7 @@
 | [ ] Group passing builds by organisation                                                                             |
 | Recent passes kept out of groups: [0     ] (0 groups every pass.)                                                    |
 | Pull requests                                                                                                        |
-| [ ] Show GitHub pull requests                                                                                        |
+| [ ] Show pull requests                                                                                               |
 | Order pull requests by: <Created>                                                                                    |
 | Polling                                                                                                              |
 | Poll interval (seconds): [1     ]                                                                                    |

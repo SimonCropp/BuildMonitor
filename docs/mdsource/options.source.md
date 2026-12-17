@@ -79,9 +79,9 @@ How many of the most recent passing builds keep a row of their own rather than j
 ## Pull requests
 
 
-### Show GitHub pull requests
+### Show pull requests
 
-On by default. Each GitHub connection is also asked for the open pull requests waiting on the signed in account: those it was asked to review, through a team it is on as well as by name, and those it opened. The window lists them behind a tab beside the builds, or beside the builds themselves once it is wide enough (see [Pull requests](tray.md#pull-requests)). The MCP server's [`list_pull_requests`](mcp.md#list_pull_requests) and `buildmonitor status` list them too, and the tray icon's tooltip counts the reviews requested. Off, none of this is asked for, which saves the requests it costs.
+On by default. Each GitHub and Azure DevOps connection is also asked for the open pull requests waiting on the signed in account: those it was asked to review, and those it opened. The window lists them behind a tab beside the builds, or beside the builds themselves once it is wide enough (see [Pull requests](tray.md#pull-requests)). The MCP server's [`list_pull_requests`](mcp.md#list_pull_requests) and `buildmonitor status` list them too, and the tray icon's tooltip counts the reviews requested. Off, none of this is asked for, which saves the requests it costs.
 
 Both kinds come back in one GraphQL search, at most 50 of each, polled at the [poll interval](#poll-intervals) but no more often than once a minute, and every five minutes while the window is hidden, minimized or the computer is locked. A connection named for an organization or user keeps only the pull requests in its repositories, and the [exclude filters](filters.md) leave out those of a repository they exclude. A failed search, a rate limit included, backs off on its own and keeps the pull requests it last found, without holding up that connection's builds.
 

@@ -61,7 +61,7 @@
     HasArtifacts: true,
     HasQueuePriority: true,
     CustomClientId: false,
-    TokenNote: The token needs Build (Read & execute), and Code (Read) to tell when a failed branch is gone.,
+    TokenNote: The token needs Build (Read & execute), and Code (Read) for pull requests and to tell when a failed branch is gone.,
     FetchUnit: Repository,
     FetchConcurrency: 8,
     Quota: {
@@ -77,7 +77,7 @@
     SignInScheme: Bearer,
     SignInNote: Work or school accounts only. Microsoft refuses a personal account's address; use a token.,
     HostsRepositories: true,
-    ListsPullRequests: false,
+    ListsPullRequests: true,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/azure-devops.md
   },
   {

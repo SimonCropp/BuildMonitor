@@ -87,7 +87,7 @@ Closing the window hides it; the tray keeps running. Exit is in the tray menu.
 
 <img src="../src/BuildMonitor.Windows.Tests/MonitorFormTests.PullRequests.verified.png">
 
-The open pull requests waiting on the signed in account, from every GitHub connection: those it was asked to review, through a team it is on as well as by name, and those it opened. They are on by default and turned off in [Options](options.md#pull-requests). Without a connection that lists them the window is the builds alone, as above, with no tab.
+The open pull requests waiting on the signed in account, from every GitHub and Azure DevOps connection: those it was asked to review and those it opened. GitHub counts a review asked of a team it is on as well as one asked by name; Azure DevOps only the one asked by name, and only until the account votes or declines (see [Azure DevOps](providers/azure-devops.md#pull-requests)). They are on by default and turned off in [Options](options.md#pull-requests). Without a connection that lists them the window is the builds alone, as above, with no tab.
 
 A narrow window shows one list at a time behind two tabs, Builds and Pull requests, each counting what its list holds. A dot on a tab says its list has something waiting on the user: a failed build, or a pull request to review or of their own that needs them. Click a tab, or press Ctrl+1 or Ctrl+2, to show its list, and Ctrl+Tab to swap. Each list keeps its own selection and scroll.
 
