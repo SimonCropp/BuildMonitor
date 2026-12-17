@@ -898,7 +898,47 @@ public class ApplyTests
 
         await Assert.That(state.Page).IsEqualTo(Page.Update);
         await Assert.That(((UpdateFormState) state.Form!).Servers.Running.Single().ProcessId).IsEqualTo(21044);
-        await Assert.That(actions.Calls).IsEquivalentTo(["RunningServers"]);
+        await Assert.That(actions.Calls).IsEquivalentTo(["RunningServers", "CheckForUpdate"]);
+    }
+
+    /// <summary>
+    /// Nothing to update to, so nothing to press: an update from the newest version closed the
+    /// tray and stopped the MCP servers only to start the same version again.
+    /// </summary>
+    [Test]
+    public async Task AnUpToDateVersionIsNotOfferedTheUpdate()
+    {
+        var state = MonitorSession.UpdateChecked(Fixtures.UpdateChecking(), new("2.5.0", false, null));
+
+        await Assert.That(ScreenBuilder.Buttons(state).Select(_ => _.Command)).IsEquivalentTo([CommandKind.CancelForm]);
+    }
+
+    /// <summary>
+    /// Held disabled until the check is back, so it is there to be enabled rather than added in
+    /// front of the Cancel a click may already be heading for.
+    /// </summary>
+    [Test]
+    public async Task UpdateCannotBePressedWhileChecking()
+    {
+        var actions = new RecordingActions();
+        var state = Fixtures.UpdateChecking();
+        var after = Apply(state, new(ClickedButton: ButtonIndex(state, CommandKind.ConfirmUpdate)), actions);
+
+        await Assert.That(after.Exit).IsFalse();
+        await Assert.That(actions.Calls).IsEmpty();
+    }
+
+    /// <summary>
+    /// A check that comes back after the page has closed lands nowhere. Opening the page again
+    /// checks again.
+    /// </summary>
+    [Test]
+    public async Task ACheckAfterThePageClosedChangesNothing()
+    {
+        var closed = Apply(Fixtures.UpdateChecking(), new(Key: CommandKind.CancelForm), new RecordingActions());
+        var after = MonitorSession.UpdateChecked(closed, Fixtures.NewerPublished);
+
+        await Assert.That(after).IsSameReferenceAs(closed);
     }
 
     /// <summary>
@@ -911,7 +951,7 @@ public class ApplyTests
     public async Task ConfirmingOnThePageUpdatesAndExits()
     {
         var actions = new RecordingActions();
-        var state = MonitorSession.OpenUpdate(Fixtures.WithBuilds(), McpServers.None);
+        var state = MonitorSession.UpdateChecked(MonitorSession.OpenUpdate(Fixtures.WithBuilds(), McpServers.None), Fixtures.NewerPublished);
         var after = Apply(state, new(ClickedButton: ButtonIndex(state, CommandKind.ConfirmUpdate)), actions);
 
         await Assert.That(actions.Calls).IsEquivalentTo(["Update"]);

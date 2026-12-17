@@ -45,6 +45,7 @@ class RecordingActions
                 Calls.Add("RunningServers");
                 return Servers;
             },
+            () => Calls.Add("CheckForUpdate"),
             () => Calls.Add("Update"),
             _ =>
             {

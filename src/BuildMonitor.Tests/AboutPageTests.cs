@@ -52,7 +52,7 @@ public class AboutPageTests
         state = Apply(state, new(Key: CommandKind.CancelForm), actions);
         await Assert.That(state.Page).IsEqualTo(Page.Options);
         await Assert.That(state.Form!.Value(FormFields.PollInterval)).IsEqualTo("45");
-        await Assert.That(actions.Calls).IsEquivalentTo(["RunningServers"]);
+        await Assert.That(actions.Calls).IsEquivalentTo(["RunningServers", "CheckForUpdate"]);
     }
 
     /// <summary>

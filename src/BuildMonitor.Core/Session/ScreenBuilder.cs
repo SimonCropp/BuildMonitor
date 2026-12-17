@@ -1061,11 +1061,7 @@ static class ScreenBuilder
             {
                 AddConnectionFormState form => ConnectionButtons(form),
                 EditConnectionFormState form => EditConnectionButtons(form),
-                UpdateFormState =>
-                [
-                    new("Update", true, CommandKind.ConfirmUpdate, "Close BuildMonitor, update it and start it again"),
-                    new("Cancel", true, CommandKind.CancelForm)
-                ],
+                UpdateFormState form => UpdateButtons(form),
                 // The one Cancel that stays in the editor rather than leaving for the builds, so it
                 // says where it goes.
                 RemoveConnectionFormState =>
@@ -1298,11 +1294,6 @@ static class ScreenBuilder
     }
 
     /// <summary>
-    /// What the update is about to do, before it does it. The tray exits so that the update can
-    /// replace its own files, and nothing is on screen until the new one starts, so this page and
-    /// the notification the new one shows are the whole of what the user sees of an update.
-    /// </summary>
-    /// <summary>
     /// What a yes takes away, said before it is given: which connection, its credential and its
     /// builds, and what getting it back costs, the one part nothing here can undo. Named as saved
     /// rather than as the editor may have renamed it, since the saved one is what goes, and a line
@@ -1329,14 +1320,30 @@ static class ScreenBuilder
             ]);
     }
 
+    /// <summary>
+    /// What the update is about to do, before it does it. The tray exits so that the update can
+    /// replace its own files, and nothing is on screen until the new one starts, so this page and
+    /// the notification the new one shows are the whole of what the user sees of an update.
+    /// <para>
+    /// Said only once the check has found something newer, or could not tell. From the newest
+    /// version an update closes the tray and stops the servers to start the same version again, so
+    /// the page says it is up to date instead, and nothing of what an update would cost.
+    /// </para>
+    /// </summary>
     static FormPage UpdateForm(UpdateFormState form, DateTimeOffset now)
     {
         var servers = form.Servers;
         var fields = new List<Field>
         {
             new(FormFields.Version, FieldKind.Label, "Version", VersionReader.VersionString),
-            new(FormFields.UpdateSummary, FieldKind.Label, "", "BuildMonitor closes, updates and starts again. Nothing is on screen while it does.")
+            new(FormFields.NewestVersion, FieldKind.Label, "", Newest(form.Check))
         };
+        if (form.Check is not {Offered: true})
+        {
+            return new("Update", fields);
+        }
+
+        fields.Add(new(FormFields.UpdateSummary, FieldKind.Label, "", "BuildMonitor closes, updates and starts again. Nothing is on screen while it does."));
         foreach (var line in Servers(servers))
         {
             fields.Add(new(FormFields.UpdateServers, FieldKind.Label, "", line));
@@ -1352,6 +1359,64 @@ static class ScreenBuilder
         }
 
         return new("Update", fields);
+    }
+
+    static string Newest(UpdateCheck? check)
+    {
+        if (check is null)
+        {
+            return "Checking for a newer version.";
+        }
+
+        if (check.Error is { } error)
+        {
+            return $"Could not check for a newer version: {error}";
+        }
+
+        if (check.Newer)
+        {
+            return $"Version {check.Newest} is available.";
+        }
+
+        return $"BuildMonitor is up to date: {check.Newest} is the newest version published.";
+    }
+
+    /// <summary>
+    /// Update held disabled while the check is out, rather than added once it is back, so a click
+    /// on Cancel as the answer lands cannot become a click on an Update that moved under it. Gone
+    /// once the check finds nothing newer, and Back for the Cancel, since there is then nothing to
+    /// call off.
+    /// </summary>
+    static IReadOnlyList<Button> UpdateButtons(UpdateFormState form)
+    {
+        if (form.Check is not { } check)
+        {
+            return
+            [
+                new("Update", false, CommandKind.ConfirmUpdate, "Checking for a newer version"),
+                new("Cancel", true, CommandKind.CancelForm)
+            ];
+        }
+
+        if (!check.Offered)
+        {
+            return
+            [
+                new("Back", true, CommandKind.CancelForm)
+            ];
+        }
+
+        var tooltip = "Close BuildMonitor, update it and start it again";
+        if (check.Newer)
+        {
+            tooltip = $"Close BuildMonitor, update it to {check.Newest} and start it again";
+        }
+
+        return
+        [
+            new("Update", true, CommandKind.ConfirmUpdate, tooltip),
+            new("Cancel", true, CommandKind.CancelForm)
+        ];
     }
 
     /// <summary>

@@ -42,6 +42,7 @@ static class FormFields
     // Update. Labels rather than widgets, so every server shares one id: the heads match a control
     // to its field by position, and nothing on this page can be clicked or typed in, so no input
     // has to say which line it came from.
+    public const string NewestVersion = "newestVersion";
     public const string UpdateSummary = "updateSummary";
     public const string UpdateServers = "updateServers";
     public const string McpServer = "mcpServer";

@@ -4,7 +4,7 @@
 /// </summary>
 static class RealActions
 {
-    public static MonitorActions Create(SessionHost host, Poller poller, LocalRepoWatcher repos, ArtifactStore artifacts, ISecretStore secrets, SignInCoordinator signIn, IRunAtLogin runAtLogin) =>
+    public static MonitorActions Create(SessionHost host, Poller poller, LocalRepoWatcher repos, ArtifactStore artifacts, ISecretStore secrets, SignInCoordinator signIn, IRunAtLogin runAtLogin, HttpMessageHandler handler) =>
         new(
             OpenUrl: LinkLauncher.OpenUrl,
             SaveSettings: settings =>
@@ -130,6 +130,22 @@ static class RealActions
             OpenDirectory: OpenDirectory,
             RaiseIssue: IssueLauncher.Launch,
             RunningServers: McpServers.Find,
+            CheckForUpdate: () => _ = Task.Run(async () =>
+            {
+                UpdateCheck check;
+                try
+                {
+                    check = await UpdateCheck.Fetch(handler, Cancel.None);
+                    Log.Information("Newest version published is {Newest}, running {Running}", check.Newest, VersionReader.VersionString);
+                }
+                catch (Exception exception)
+                {
+                    Log.Warning(exception, "Could not check {Index} for a newer version", UpdateCheck.Index);
+                    check = UpdateCheck.Failed(exception.Message);
+                }
+
+                host.Mutate(_ => MonitorSession.UpdateChecked(_, check));
+            }),
             Update: Updater.Start,
             SetRunAtLogin: enabled =>
             {

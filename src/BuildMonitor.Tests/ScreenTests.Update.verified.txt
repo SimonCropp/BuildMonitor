@@ -2,12 +2,12 @@
 | BuildMonitor                                                                                                  Update |
 +----------------------------------------------------------------------------------------------------------------------+
 | Version: TheVersion                                                                                                  |
+| Version 2.6.0 is available.                                                                                          |
 | BuildMonitor closes, updates and starts again. Nothing is on screen while it does.                                   |
 | Updating stops 2 MCP servers, because a running one holds the files the update replaces.                             |
 | An AI client using one loses it mid-conversation, and starts a new one when it next connects:                        |
 | - buildmonitor mcp, process 21044, started 2h ago                                                                    |
 | - buildmonitor mcp, process 23110, started 22m ago                                                                   |
-|                                                                                                                      |
 |                                                                                                                      |
 |                                                                                                                      |
 |                                                                                                                      |

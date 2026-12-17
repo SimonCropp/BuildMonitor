@@ -149,7 +149,7 @@ static class MonitorProgram
         // One store for the chip and the protocol alike: its record of what is being written is
         // per instance, and a second one could sweep away a bundle the first was still filling.
         var artifacts = new ArtifactStore();
-        var actions = RealActions.Create(host, poller, repos, artifacts, secrets, signIn, runAtLogin);
+        var actions = RealActions.Create(host, poller, repos, artifacts, secrets, signIn, runAtLogin, handler);
         poller.Start();
         if (sessionLock is null)
         {

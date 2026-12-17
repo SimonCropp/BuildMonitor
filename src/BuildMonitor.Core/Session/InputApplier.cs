@@ -716,25 +716,25 @@ static class InputApplier
                 return MonitorSession.OpenMenu(state, state.SelectedRow);
             case CommandKind.GroupByPrefix:
             {
-                if (target is not {Length: > 0} prefix)
+                if (target is not {Length: > 0})
                 {
                     return state;
                 }
 
-                var grouped = MonitorSession.GroupByPrefix(state, prefix);
+                var grouped = MonitorSession.GroupByPrefix(state, target);
                 actions.SaveSettings(grouped.Settings);
-                return MonitorSession.SetStatus(grouped, $"Grouping by {prefix}");
+                return MonitorSession.SetStatus(grouped, $"Grouping by {target}");
             }
             case CommandKind.RemoveGroupPrefix:
             {
-                if (target is not {Length: > 0} removed)
+                if (target is not {Length: > 0})
                 {
                     return state;
                 }
 
-                var ungrouped = MonitorSession.RemoveGroupPrefix(state, removed);
+                var ungrouped = MonitorSession.RemoveGroupPrefix(state, target);
                 actions.SaveSettings(ungrouped.Settings);
-                return MonitorSession.SetStatus(ungrouped, $"Stopped grouping by {removed}");
+                return MonitorSession.SetStatus(ungrouped, $"Stopped grouping by {target}");
             }
             case CommandKind.ToggleGroupByOrg:
             {
@@ -954,10 +954,16 @@ static class InputApplier
                 actions.RaiseIssue();
                 return state;
             case CommandKind.Update:
+            {
                 // Listed here rather than by the page, which is a pure projection of the state and
                 // is built every frame: processes are not something to enumerate sixty times a
-                // second, and the set warned about should be the set the user agreed to.
-                return MonitorSession.OpenUpdate(state, actions.RunningServers());
+                // second, and the set warned about should be the set the user agreed to. Checked
+                // again at every opening rather than once a run, since a tray stays up for weeks and
+                // a release in between is the one this page is opened to find.
+                var opened = MonitorSession.OpenUpdate(state, actions.RunningServers());
+                actions.CheckForUpdate();
+                return opened;
+            }
             case CommandKind.ConfirmUpdate:
                 actions.Update();
                 // Returned rather than left to the action, which is what makes it happen: a quit

@@ -800,10 +800,22 @@ static class Fixtures
         MonitorSession.OpenAbout(Options());
 
     /// <summary>
-    /// The update page with two MCP servers up. The processes are made up rather than found, so the
-    /// page reads the same on every machine.
+    /// A check that found a release newer than the one running, which is when the update page
+    /// offers the update.
+    /// </summary>
+    public static readonly UpdateCheck NewerPublished = new("2.6.0", true, null);
+
+    /// <summary>
+    /// The update page with two MCP servers up, once the check has found a newer version. The
+    /// processes are made up rather than found, so the page reads the same on every machine.
     /// </summary>
     public static SessionState Update(bool stopped = true) =>
+        MonitorSession.UpdateChecked(UpdateChecking(stopped), NewerPublished);
+
+    /// <summary>
+    /// The same page before the check is back.
+    /// </summary>
+    public static SessionState UpdateChecking(bool stopped = true) =>
         MonitorSession.OpenUpdate(
             WithBuilds(),
             new(

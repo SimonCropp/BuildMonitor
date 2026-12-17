@@ -33,6 +33,9 @@ record MonitorActions(
     Action RaiseIssue,
     // What is running that an update would take down, for the page that asks before it does.
     Func<McpServers> RunningServers,
+    // Looks for the newest version published, off the loop's thread, and puts what it found on the
+    // update page, which offers the update only once it knows there is one to take.
+    Action CheckForUpdate,
     // Starts the update. Exiting is the applier's to return, not this one's to do: the tray has to
     // be gone before the update can replace its files, and a quit swapped in from in here is undone
     // by the applier returning the state it had already computed.
@@ -63,6 +66,7 @@ record MonitorActions(
         _ => throw new InvalidOperationException("OpenDirectory"),
         () => throw new InvalidOperationException("RaiseIssue"),
         () => throw new InvalidOperationException("RunningServers"),
+        () => throw new InvalidOperationException("CheckForUpdate"),
         () => throw new InvalidOperationException("Update"),
         _ => throw new InvalidOperationException("SetRunAtLogin"));
 }

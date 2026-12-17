@@ -1172,6 +1172,27 @@ static class MonitorSession
             });
 
     /// <summary>
+    /// What the check found, on the page that asked for it. One that arrives after the page has
+    /// closed has nowhere to go, and is dropped rather than held for a page that may never open
+    /// again: opening it checks again.
+    /// </summary>
+    public static SessionState UpdateChecked(SessionState state, UpdateCheck check)
+    {
+        if (state.Form is not UpdateFormState form)
+        {
+            return state;
+        }
+
+        return state with
+        {
+            Form = form with
+            {
+                Check = check
+            }
+        };
+    }
+
+    /// <summary>
     /// Only from the options, which it holds and goes back to: from anywhere else there would be
     /// no options for its Back to return to.
     /// </summary>

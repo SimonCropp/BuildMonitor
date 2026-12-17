@@ -2,9 +2,9 @@
 | BuildMonitor                                                                                                  Update |
 +----------------------------------------------------------------------------------------------------------------------+
 | Version: TheVersion                                                                                                  |
+| Version 2.6.0 is available.                                                                                          |
 | BuildMonitor closes, updates and starts again. Nothing is on screen while it does.                                   |
 | No MCP server is running, so the update takes nothing else with it.                                                  |
-|                                                                                                                      |
 |                                                                                                                      |
 |                                                                                                                      |
 |                                                                                                                      |

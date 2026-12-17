@@ -710,7 +710,30 @@ public class ScreenTests
     /// </summary>
     [Test]
     public Task UpdateWithNoServers() =>
-        Verify(Fixtures.Render(MonitorSession.OpenUpdate(Fixtures.WithBuilds(), McpServers.None)));
+        Verify(Fixtures.Render(MonitorSession.UpdateChecked(MonitorSession.OpenUpdate(Fixtures.WithBuilds(), McpServers.None), Fixtures.NewerPublished)));
+
+    /// <summary>
+    /// Before the check is back: Update is there but cannot be pressed, and nothing is said yet of
+    /// what an update would cost.
+    /// </summary>
+    [Test]
+    public Task UpdateChecking() =>
+        Verify(Fixtures.Render(Fixtures.UpdateChecking()));
+
+    /// <summary>
+    /// Nothing newer published: no Update, and none of the warnings about what it would stop.
+    /// </summary>
+    [Test]
+    public Task UpdateUpToDate() =>
+        Verify(Fixtures.Render(MonitorSession.UpdateChecked(Fixtures.UpdateChecking(), new("2.5.0", false, null))));
+
+    /// <summary>
+    /// A check that could not reach NuGet still offers the update, which goes through the user's
+    /// own sources, and says why it could not tell.
+    /// </summary>
+    [Test]
+    public Task UpdateCheckFailed() =>
+        Verify(Fixtures.Render(MonitorSession.UpdateChecked(Fixtures.UpdateChecking(), UpdateCheck.Failed("No such host is known. (api.nuget.org:443)"))));
 
     /// <summary>
     /// The GitHub rows lose Retry and Cancel; Jenkins and Octopus keep theirs.
