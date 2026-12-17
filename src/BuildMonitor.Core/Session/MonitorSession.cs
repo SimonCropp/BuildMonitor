@@ -1125,6 +1125,7 @@ static class MonitorSession
         values[FormFields.GroupByOrg] = Flag(settings.GroupByOrg);
         values[FormFields.RecentPasses] = settings.RecentPasses.ToString();
         values[FormFields.ShowPullRequests] = Flag(settings.ShowPullRequests);
+        values[FormFields.PullRequestOrder] = settings.PullRequestOrder.ToString();
         values[FormFields.Theme] = settings.Theme.ToString();
         values[FormFields.PollInterval] = settings.PollIntervalSeconds.ToString();
         values[FormFields.RunningPollInterval] = settings.RunningPollIntervalSeconds.ToString();

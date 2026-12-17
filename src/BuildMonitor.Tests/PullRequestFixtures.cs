@@ -22,7 +22,8 @@ static class PullRequestFixtures
             null,
             "main",
             Fixtures.Now - TimeSpan.FromDays(1),
-            Fixtures.Now - TimeSpan.FromHours(1));
+            Fixtures.Now - TimeSpan.FromHours(1),
+            Fixtures.Now - TimeSpan.FromHours(2));
 
     public static SessionState Watching(SessionState? state = null)
     {
@@ -60,7 +61,8 @@ static class PullRequestFixtures
             "jdoe/Verify",
             "main",
             Fixtures.Now - TimeSpan.FromHours(3),
-            Fixtures.Now - TimeSpan.FromMinutes(20)),
+            Fixtures.Now - TimeSpan.FromMinutes(20),
+            Fixtures.Now - TimeSpan.FromHours(1)),
         new(
             "gh",
             PullRequestRole.Review,
@@ -78,6 +80,7 @@ static class PullRequestFixtures
             null,
             "main",
             Fixtures.Now - TimeSpan.FromDays(1),
+            Fixtures.Now - TimeSpan.FromHours(5),
             Fixtures.Now - TimeSpan.FromHours(5)),
         new(
             "gh",
@@ -96,7 +99,8 @@ static class PullRequestFixtures
             null,
             "main",
             Fixtures.Now - TimeSpan.FromDays(9),
-            Fixtures.Now - TimeSpan.FromDays(5)),
+            Fixtures.Now - TimeSpan.FromDays(5),
+            Fixtures.Now - TimeSpan.FromDays(6)),
         new(
             "gh",
             PullRequestRole.Authored,
@@ -114,7 +118,8 @@ static class PullRequestFixtures
             null,
             "main",
             Fixtures.Now - TimeSpan.FromDays(2),
-            Fixtures.Now - TimeSpan.FromHours(2)),
+            Fixtures.Now - TimeSpan.FromHours(2),
+            Fixtures.Now - TimeSpan.FromHours(3)),
         new(
             "gh",
             PullRequestRole.Authored,
@@ -132,7 +137,8 @@ static class PullRequestFixtures
             null,
             "main",
             Fixtures.Now - TimeSpan.FromHours(4),
-            Fixtures.Now - TimeSpan.FromHours(1)),
+            Fixtures.Now - TimeSpan.FromHours(1),
+            Fixtures.Now - TimeSpan.FromHours(4)),
         new(
             "gh",
             PullRequestRole.Authored,
@@ -149,6 +155,7 @@ static class PullRequestFixtures
             "bump-argon",
             null,
             "main",
+            Fixtures.Now - TimeSpan.FromDays(3),
             Fixtures.Now - TimeSpan.FromDays(3),
             Fixtures.Now - TimeSpan.FromDays(3)),
         new(
@@ -168,7 +175,8 @@ static class PullRequestFixtures
             null,
             "main",
             Fixtures.Now - TimeSpan.FromHours(6),
-            Fixtures.Now - TimeSpan.FromMinutes(30))
+            Fixtures.Now - TimeSpan.FromMinutes(30),
+            Fixtures.Now - TimeSpan.FromMinutes(45))
     ];
 
     /// <summary>

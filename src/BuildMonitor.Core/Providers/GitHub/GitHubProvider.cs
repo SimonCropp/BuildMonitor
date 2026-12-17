@@ -931,12 +931,17 @@ sealed class GitHubProvider : ProviderBase
     /// <summary>
     /// What each pull request is asked for: enough to say how it stands without a request of its
     /// own. The head commit's rollup sums up every check and commit status on it, so an AppVeyor
-    /// build posting to GitHub counts as Actions do.
+    /// build posting to GitHub counts as Actions do. The head commit's date, the last comment and
+    /// the last submitted review make <see cref="PullRequest.Modified"/>; a pending review is left
+    /// out, since the last one being the user's own unsent draft would hide every review before
+    /// it.
     /// </summary>
     const string pullRequestFields =
         "number title url isDraft createdAt updatedAt reviewDecision mergeable headRefName baseRefName " +
         "author{login} repository{nameWithOwner url} headRepository{nameWithOwner} " +
-        "commits(last:1){nodes{commit{statusCheckRollup{state}}}}";
+        "commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} " +
+        "comments(last:1){nodes{createdAt}} " +
+        "reviews(last:1,states:[APPROVED,CHANGES_REQUESTED,COMMENTED,DISMISSED]){nodes{submittedAt}}";
 
     /// <summary>
     /// The most of each kind one request lists. A review queue or a list of one's own open pull
@@ -1016,8 +1021,10 @@ sealed class GitHubProvider : ProviderBase
         }
     }
 
-    static PullRequest PullRequestOf(string connectionId, PullRequestRole role, GitHubGraphPullRequest node, GitHubGraphRepository repository) =>
-        new(
+    static PullRequest PullRequestOf(string connectionId, PullRequestRole role, GitHubGraphPullRequest node, GitHubGraphRepository repository)
+    {
+        var headCommit = node.Commits?.Nodes.LastOrDefault()?.Commit;
+        return new(
             connectionId,
             role,
             repository.NameWithOwner,
@@ -1027,7 +1034,7 @@ sealed class GitHubProvider : ProviderBase
             node.Url,
             node.Author?.Login,
             node.IsDraft,
-            ChecksOf(node.Commits?.Nodes.LastOrDefault()?.Commit?.StatusCheckRollup),
+            ChecksOf(headCommit?.StatusCheckRollup),
             node.ReviewDecision switch
             {
                 "APPROVED" => PullRequestReview.Approved,
@@ -1043,7 +1050,36 @@ sealed class GitHubProvider : ProviderBase
                 : null,
             node.BaseRefName,
             node.CreatedAt,
-            node.UpdatedAt);
+            node.UpdatedAt,
+            ModifiedOf(node, headCommit));
+    }
+
+    /// <summary>
+    /// The latest of the head commit, the last comment and the last submitted review, and never
+    /// before the pull request was opened: a branch of commits made a week before it was opened
+    /// has changed nothing since it was. Not GitHub's own updatedAt, which a label, an assignee, a
+    /// review request or a bot moves as surely as a push does.
+    /// </summary>
+    static DateTimeOffset ModifiedOf(GitHubGraphPullRequest node, GitHubGraphCommit? headCommit)
+    {
+        DateTimeOffset?[] dates =
+        [
+            headCommit?.CommittedDate,
+            node.Comments?.Nodes.LastOrDefault()?.CreatedAt,
+            node.Reviews?.Nodes.LastOrDefault()?.SubmittedAt
+        ];
+        var modified = node.CreatedAt;
+        foreach (var date in dates)
+        {
+            if (date is { } value &&
+                value > modified)
+            {
+                modified = value;
+            }
+        }
+
+        return modified;
+    }
 
     static PullRequestChecks ChecksOf(GitHubGraphRollup? rollup) =>
         rollup?.State switch

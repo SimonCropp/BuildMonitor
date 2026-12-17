@@ -94,17 +94,19 @@ The pull requests come in three sections, each opened and closed as a group of b
  * Yours: the user's own where the next move is theirs: changes asked for, failing checks or a conflict, which come first, or a draft, an approval, or no review needed. Of each, the most recently updated first
  * Waiting on review: the user's own that wait only on a review still to come, with nothing for them to do until it does, the most recently updated first. It starts closed, as a group of passing builds does, and a filter opens it
 
+Ordered by Modified in [Options](options.md#order-pull-requests-by), each section comes the most recently modified first instead: the last commit, comment or review.
+
 Each pull request's row carries:
 
  * a status square for its checks, across every CI service that reports to GitHub rather than only those BuildMonitor watches: green passing, red failing, blue running and grey none. It opens the pull request, whose page lists them
  * the mark of its host and its repository, which open the repository
  * a mark for whichever of these matters most: changes asked for, a conflict, an approval, a review still to give, or a draft
  * its number and title, which open the pull request
- * how long a review has been waiting, or how long since one of the user's own was last updated
+ * how long a review has been waiting, or how long since one of the user's own was last updated, or ordered by Modified, how long since its last commit, comment or review
  * who opened it, on a review
- * an open folder button where its repository is checked out under the [code directory](options.md#code-directory), and a clone button where it is not and GitHub Desktop is installed
+ * an open folder button where it is checked out under the [code directory](options.md#code-directory), as the fork its branch is in or as its repository, and a clone button where it is not and GitHub Desktop is installed, which clones the fork for a pull request from one
 
-Hover the row for its whole title, the branch it merges and where to, its checks, its review, and when it was opened and last updated. Right click it to open the pull request or the repository, copy its URL, open its folder or clone it, close its section, or exclude its repository or organization, which adds to the [filters](filters.md) as excluding a pipeline does.
+Hover the row for its whole title, the branch it merges and where to, its checks, its review, when it was opened and last updated, and when it last got a commit, a comment or a review. Right click it to open the pull request or the repository, copy its URL, open its folder or clone it, close its section, or exclude its repository or organization, which adds to the [filters](filters.md) as excluding a pipeline does.
 
 The Filter box filters both lists, a pull request by its repository, number, title, author or branch. The tray icon is not changed by a pull request, and its tooltip counts the reviews waiting on the user.
 

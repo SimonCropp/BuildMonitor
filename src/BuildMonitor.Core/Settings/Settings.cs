@@ -21,6 +21,14 @@ record Settings
     /// it off.
     /// </summary>
     public bool ShowPullRequests { get; init; } = true;
+
+    /// <summary>
+    /// What the pull requests are ordered by within each section. <see cref="PullRequestOrder.Created"/>,
+    /// the first value, is the default, so a file written before this existed reads as the order it
+    /// was shown in then.
+    /// </summary>
+    public PullRequestOrder PullRequestOrder { get; init; }
+
     public Theme Theme { get; init; }
     public int PollIntervalSeconds { get; init; } = 30;
     public int RunningPollIntervalSeconds { get; init; } = 10;

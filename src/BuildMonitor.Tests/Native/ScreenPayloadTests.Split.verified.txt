@@ -1,4 +1,4 @@
-﻿page: 0 rows: 14 details: 5 chips: 7 spans: 20 fields: 0 options: 0 buttons: 5 menu: 7 strings: 4716 bytes
+﻿page: 0 rows: 14 details: 5 chips: 7 spans: 20 fields: 0 options: 0 buttons: 5 menu: 7 strings: 4906 bytes
 search='' tip='Filter by organisation, repository, pipeline or branch' empty=''
 status='Polled 5s ago' tip=''
 layout: Split active: Builds menu: PullRequests:2
@@ -57,14 +57,14 @@ list PullRequests: '2 to review, 3 yours, 2 waiting' top=0 total=8 selected=2 lo
 row status=5 flags=6 progress=-1.00 'To review' link=None status=None '2 pull requests' spans=None:[]'2 pull requests' icon='' detail=None:'' '' author='' chips=
   tip Row: Pull requests waiting on your review, the/longest waiting first
 row status=1 flags=8 progress=-1.00 'Polyfill' link=Repo status=PullRequest '#301 Add Lock polyfill' spans=PullRequest:[]'#301 Add Lock polyfill' icon='host-github' detail=PullRequest:'review-required' '1d' author='octocat' chips=
-  tip Row: Add Lock polyfill/lock into main/Checks running/Review required/Opened by octocat 1d ago/Updated 5h ago
+  tip Row: Add Lock polyfill/lock into main/Checks running/Review required/Opened by octocat 1d ago/Updated 5h ago/Last commit, comment or review 5h ago
   tip Status: Checks running: open the pull request
   tip Name: Open SimonCropp/Polyfill
   tip Pipeline: Open pull request #301
   tip Timing: Opened by octocat 1d ago
   tip DetailIcon: Review required
 row status=3 flags=9 progress=-1.00 'Verify' link=Repo status=PullRequest '#1412 Scrub inline guids' spans=PullRequest:[]'#1412 Scrub inline guids' icon='host-github' detail=PullRequest:'review-changes' '3h' author='jdoe' chips=
-  tip Row: Scrub inline guids/jdoe/Verify:inline-guids into main/Checks failing/Changes requested/Opened by jdoe 3h ago/Updated 20m ago
+  tip Row: Scrub inline guids/jdoe/Verify:inline-guids into main/Checks failing/Changes requested/Opened by jdoe 3h ago/Updated 20m ago/Last commit, comment or review 1h ago
   tip Status: Checks failing: open the pull request
   tip Name: Open VerifyTests/Verify
   tip Pipeline: Open pull request #1412
@@ -73,21 +73,21 @@ row status=3 flags=9 progress=-1.00 'Verify' link=Repo status=PullRequest '#1412
 row status=5 flags=6 progress=-1.00 'Yours' link=None status=None '3 pull requests' spans=None:[]'3 pull requests' icon='' detail=None:'' '' author='' chips=
   tip Row: Your open pull requests where the next move is/yours, those sent back, failing or in conflict/first
 row status=2 flags=8 progress=-1.00 'DiffEngine' link=Repo status=PullRequest '#640 Tray rewrite' spans=PullRequest:[]'#640 Tray rewrite' icon='host-github' detail=PullRequest:'review-conflict' '5d' author='' chips=
-  tip Row: Tray rewrite/tray into main/Checks passing/Conflicts with its base branch/Opened by simon 9d ago/Updated 5d ago
+  tip Row: Tray rewrite/tray into main/Checks passing/Conflicts with its base branch/Opened by simon 9d ago/Updated 5d ago/Last commit, comment or review 6d ago
   tip Status: Checks passing: open the pull request
   tip Name: Open VerifyTests/DiffEngine
   tip Pipeline: Open pull request #640
   tip Timing: Updated 5d ago
   tip DetailIcon: Conflicts with its base branch
 row status=5 flags=8 progress=-1.00 'BuildMonitor' link=Repo status=PullRequest '#171 Draft: Pull request pane' spans=PullRequest:[]'#171 Draft: Pull request pane' icon='host-github' detail=PullRequest:'review-draft' '1h' author='' chips=
-  tip Row: Pull request pane/pull-request-pane into main/No checks/Draft/Opened by simon 4h ago/Updated 1h ago
+  tip Row: Pull request pane/pull-request-pane into main/No checks/Draft/Opened by simon 4h ago/Updated 1h ago/Last commit, comment or review 4h ago
   tip Status: No checks: open the pull request
   tip Name: Open SimonCropp/BuildMonitor
   tip Pipeline: Open pull request #171
   tip Timing: Updated 1h ago
   tip DetailIcon: Draft
 row status=2 flags=8 progress=-1.00 'Verify' link=Repo status=PullRequest '#1409 Async scrubbers' spans=PullRequest:[]'#1409 Async scrubbers' icon='host-github' detail=PullRequest:'review-approved' '2h' author='' chips=
-  tip Row: Async scrubbers/async-scrubbers into main/Checks passing/Approved/Opened by simon 2d ago/Updated 2h ago
+  tip Row: Async scrubbers/async-scrubbers into main/Checks passing/Approved/Opened by simon 2d ago/Updated 2h ago/Last commit, comment or review 3h ago
   tip Status: Checks passing: open the pull request
   tip Name: Open VerifyTests/Verify
   tip Pipeline: Open pull request #1409

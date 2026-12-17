@@ -15,16 +15,16 @@ static class PullRequestChips
 
         if (GitHubDesktop.CloneLink(state, pullRequest) is not null)
         {
-            return [new(ChipKind.Clone, "Clone", $"Clone in GitHub Desktop: {pullRequest.RepoUrl}", "clone")];
+            return [new(ChipKind.Clone, "Clone", $"Clone in GitHub Desktop: {GitHubDesktop.CloneUrl(pullRequest)}", "clone")];
         }
 
         return [];
     }
 
     /// <summary>
-    /// Where the pull request's repository is checked out under the code directory, found as a
-    /// build's is, or null.
+    /// Where the pull request is checked out under the code directory, the fork its branch is in
+    /// or the repository it merges into, or null. See <see cref="LocalRepos.Find(ImmutableDictionary{string, string}, PullRequest)"/>.
     /// </summary>
     public static string? Directory(SessionState state, PullRequest pullRequest) =>
-        LocalRepos.Find(state.LocalRepos, pullRequest.RepoName);
+        LocalRepos.Find(state.LocalRepos, pullRequest);
 }

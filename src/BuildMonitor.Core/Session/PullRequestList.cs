@@ -6,11 +6,14 @@
 static class PullRequestList
 {
     /// <summary>
-    /// The pull requests the filters leave, those waiting on the user's review first. Of those, the
-    /// longest waiting comes first, since it has waited on them longest. Of their own, those waiting
-    /// on the user come first, sent back by a reviewer, failing their checks or in conflict, and
-    /// then the rest, most recently touched first. Empty while the option is off, so nothing polled
-    /// before it was turned off is served after.
+    /// The pull requests the filters leave, those waiting on the user's review first, then their
+    /// own, of which those waiting on them come first, sent back by a reviewer, failing their checks
+    /// or in conflict. Within each, by <see cref="Settings.PullRequestOrder"/>: by
+    /// <see cref="PullRequestOrder.Created"/>, the review requests waiting longest first, since they
+    /// have waited on the user longest, and their own most recently touched first; by
+    /// <see cref="PullRequestOrder.Modified"/>, the most recently pushed to, commented on or
+    /// reviewed first in both. Empty while the option is off, so nothing polled before it was
+    /// turned off is served after.
     /// </summary>
     public static ImmutableArray<PullRequest> Shown(SessionState state)
     {
@@ -23,18 +26,53 @@ static class PullRequestList
         var shown = state.PullRequests
             .Where(_ => !Filters.ExcludesRepo(filters, _.RepoName))
             .ToList();
+        var reviews = shown.Where(_ => _.Role == PullRequestRole.Review);
+        var authored = shown
+            .Where(_ => _.Role == PullRequestRole.Authored)
+            .OrderByDescending(WaitsOnAuthor);
+        if (state.Settings.PullRequestOrder == PullRequestOrder.Modified)
+        {
+            return
+            [
+                .. reviews
+                    .OrderByDescending(_ => _.Modified)
+                    .ThenBy(_ => _.Url, StringComparer.Ordinal),
+                .. authored
+                    .ThenByDescending(_ => _.Modified)
+                    .ThenBy(_ => _.Url, StringComparer.Ordinal)
+            ];
+        }
+
         return
         [
-            .. shown
-                .Where(_ => _.Role == PullRequestRole.Review)
+            .. reviews
                 .OrderBy(_ => _.Created)
                 .ThenBy(_ => _.Url, StringComparer.Ordinal),
-            .. shown
-                .Where(_ => _.Role == PullRequestRole.Authored)
-                .OrderByDescending(WaitsOnAuthor)
+            .. authored
                 .ThenByDescending(_ => _.Updated)
                 .ThenBy(_ => _.Url, StringComparer.Ordinal)
         ];
+    }
+
+    /// <summary>
+    /// What a row's age counts from, which is what its section is ordered by: how long a review
+    /// request has waited and how long since one of the user's own last moved, or under
+    /// <see cref="PullRequestOrder.Modified"/>, how long since anything was pushed, said or
+    /// reviewed.
+    /// </summary>
+    public static DateTimeOffset AgeFrom(Settings settings, PullRequest pullRequest)
+    {
+        if (settings.PullRequestOrder == PullRequestOrder.Modified)
+        {
+            return pullRequest.Modified;
+        }
+
+        if (pullRequest.Role == PullRequestRole.Review)
+        {
+            return pullRequest.Created;
+        }
+
+        return pullRequest.Updated;
     }
 
     /// <summary>

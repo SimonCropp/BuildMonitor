@@ -5,6 +5,7 @@
   "ShowForksAndCollaborations": false,
   "NotifyOnFailure": true,
   "ShowPullRequests": false,
+  "PullRequestOrder": "Created",
   "Theme": "System",
   "PollIntervalSeconds": 30,
   "RunningPollIntervalSeconds": 10,

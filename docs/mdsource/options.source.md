@@ -86,6 +86,11 @@ On by default. Each GitHub connection is also asked for the open pull requests w
 Both kinds come back in one GraphQL search, at most 50 of each, polled at the [poll interval](#poll-intervals) but no more often than once a minute, and every five minutes while the window is hidden, minimized or the computer is locked. A connection named for an organization or user keeps only the pull requests in its repositories, and the [exclude filters](filters.md) leave out those of a repository they exclude. A failed search, a rate limit included, backs off on its own and keeps the pull requests it last found, without holding up that connection's builds.
 
 
+### Order pull requests by
+
+Created, the default, or Modified. By Created, the pull requests to review come the longest waiting first, and the user's own the most recently updated first, by GitHub's own time for that, which a label, an assignee or a review request moves as surely as a push. By Modified, every section comes the most recently modified first: when the pull request's branch last got a commit, or anyone last commented on it or submitted a review of it, whichever is latest, and never before it was opened. Of the user's own, those waiting on them come first either way, and a row's age counts from the time its section is ordered by.
+
+
 ## Polling
 
 
@@ -121,7 +126,7 @@ The tray menu gains an Open code directory item while this is set, above Open lo
 
 The list is kept current while BuildMonitor runs: a repository cloned into the directory gets its button without a restart. Only the folders that could hold a checkout are watched, not everything below them, so a directory full of repositories and their build output costs a bounded number of watches. An empty field watches nothing.
 
-Where [GitHub Desktop](https://desktop.github.com) is installed, a row whose repository is on GitHub, github.com or an enterprise server, and has no checkout here gets a clone button in place of the folder one, and its menu a Clone in GitHub Desktop item. Either opens GitHub Desktop's clone dialog with the repository filled in, which is where the folder it is cloned into is picked; a clone into the code directory turns the button into the folder one. No row offers a clone while this field is empty, since nothing then says which repositories are already checked out. Whether GitHub Desktop is installed is checked once, when BuildMonitor starts, so an install while it runs shows the button from the next start. GitHub Desktop has no Linux build, so there the button never shows.
+Where [GitHub Desktop](https://desktop.github.com) is installed, a row whose repository is on GitHub, github.com or an enterprise server, and has no checkout here gets a clone button in place of the folder one, and its menu a Clone in GitHub Desktop item. Either opens GitHub Desktop's clone dialog with the repository filled in, which is where the folder it is cloned into is picked; a clone into the code directory turns the button into the folder one. A pull request from a fork offers a clone of the fork, which is where its branch is, and its folder button opens a checkout of the fork where there is one, or else of the repository it merges into. No row offers a clone while this field is empty, since nothing then says which repositories are already checked out. Whether GitHub Desktop is installed is checked once, when BuildMonitor starts, so an install while it runs shows the button from the next start. GitHub Desktop has no Linux build, so there the button never shows.
 
 
 ### Triage prompt

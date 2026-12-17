@@ -1409,6 +1409,7 @@ static class ScreenBuilder
             // Which service in the label, since no head draws a checkbox's note: someone watching only
             // another service would otherwise tick it and wait for a tab that never comes.
             new(FormFields.ShowPullRequests, FieldKind.Checkbox, "Show GitHub pull requests", form.Value(FormFields.ShowPullRequests)),
+            new(FormFields.PullRequestOrder, FieldKind.Select, "Order pull requests by", form.Value(FormFields.PullRequestOrder), Options: Enum.GetNames<PullRequestOrder>()),
             Heading(FormFields.PollingHeading, "Polling"),
             new(FormFields.PollInterval, FieldKind.Number, "Poll interval (seconds)", form.Value(FormFields.PollInterval)),
             new(FormFields.RunningPollInterval, FieldKind.Number, "Poll interval while a build is running (seconds)", form.Value(FormFields.RunningPollInterval)),

@@ -163,6 +163,90 @@ public class GitHubDesktopTests
         await Assert.That(menu.Items.Select(_ => _.Command)).IsEquivalentTo([CommandKind.CloneRepo]);
     }
 
+    const string forkLink = "x-github-client://openRepo/https://github.com/jdoe/Verify";
+
+    static PullRequest PullRequestOf(SessionState state, string number) =>
+        state.PullRequests.Single(_ => _.Number == number);
+
+    /// <summary>
+    /// A pull request from a fork is offered a clone of the fork, where its branch is pushed: a
+    /// clone of the repository it merges into has nothing of the branch to check out and nowhere to
+    /// push a fix to. The chip, the click and what the status says all name the fork.
+    /// </summary>
+    [Test]
+    public async Task APullRequestFromAForkIsOfferedACloneOfTheFork()
+    {
+        var actions = new RecordingActions();
+        var state = PullRequestFixtures.OnPullRequests(Fixtures.WithGitHubDesktop());
+        var chip = PullRequestChips.Of(state, PullRequestOf(state, "1412")).Single();
+        await Assert.That(chip.Kind).IsEqualTo(ChipKind.Clone);
+        await Assert.That(chip.Tooltip.ReplaceLineEndings(" ")).IsEqualTo("Clone in GitHub Desktop: https://github.com/jdoe/Verify");
+
+        state = Apply(state, new(ClickedChipRow: PullRequestFixtures.RowOf(state, "1412"), ClickedChip: ChipKind.Clone), actions);
+        await Assert.That(actions.Calls).IsEquivalentTo([$"OpenUrl {forkLink}"]);
+        await Assert.That(state.Status).IsEqualTo("Opened GitHub Desktop to clone jdoe/Verify");
+    }
+
+    [Test]
+    public async Task APullRequestFromABranchOfItsRepositoryIsOfferedACloneOfTheRepository()
+    {
+        var state = PullRequestFixtures.OnPullRequests(Fixtures.WithGitHubDesktop());
+        await Assert.That(GitHubDesktop.CloneLink(state, PullRequestOf(state, "1409"))).IsEqualTo(verifyLink);
+    }
+
+    /// <summary>
+    /// A fork is on its repository's host, so one on an enterprise server is cloned from there.
+    /// </summary>
+    [Test]
+    public async Task AForkOnAnEnterpriseServerIsClonedFromThatServer()
+    {
+        var pullRequest = PullRequestFixtures.Make(1) with
+        {
+            RepoName = "team/app",
+            RepoUrl = "https://github.example.com/team/app",
+            HeadRepository = "someone/app"
+        };
+        await Assert.That(GitHubDesktop.CloneUrl(pullRequest)).IsEqualTo("https://github.example.com/someone/app");
+        await Assert.That(GitHubDesktop.CloneName(pullRequest)).IsEqualTo("someone/app");
+    }
+
+    /// <summary>
+    /// A checkout of the fork is the pull request's checkout, ahead of one of the repository it
+    /// merges into: the fork is where its branch is.
+    /// </summary>
+    [Test]
+    public async Task ACheckoutOfTheForkOffersItsFolderRatherThanAClone()
+    {
+        var state = MonitorSession.ApplyLocalRepos(
+            PullRequestFixtures.OnPullRequests(Fixtures.WithGitHubDesktop()),
+            LocalRepos.Index(
+            [
+                new("/code/Verify", "Verify", "VerifyTests/Verify"),
+                new("/code/forks/Verify", "Verify", "jdoe/Verify")
+            ]),
+            "/code");
+        var pullRequest = PullRequestOf(state, "1412");
+        await Assert.That(PullRequestChips.Directory(state, pullRequest)).IsEqualTo("/code/forks/Verify");
+        await Assert.That(GitHubDesktop.CloneLink(state, pullRequest)).IsNull();
+        await Assert.That(PullRequestChips.Of(state, pullRequest).Select(_ => _.Kind)).IsEquivalentTo([ChipKind.OpenDirectory]);
+    }
+
+    /// <summary>
+    /// With only the repository it merges into checked out, that checkout is opened rather than a
+    /// second one cloned, as it was before forks were cloned: a fork's branch can be fetched into it.
+    /// </summary>
+    [Test]
+    public async Task ACheckoutOfTheRepositoryItMergesIntoOffersItsFolderRatherThanAClone()
+    {
+        var state = MonitorSession.ApplyLocalRepos(
+            PullRequestFixtures.OnPullRequests(Fixtures.WithGitHubDesktop()),
+            LocalRepos.Index([new("/code/Verify", "Verify", "VerifyTests/Verify")]),
+            "/code");
+        var pullRequest = PullRequestOf(state, "1412");
+        await Assert.That(PullRequestChips.Directory(state, pullRequest)).IsEqualTo("/code/Verify");
+        await Assert.That(GitHubDesktop.CloneLink(state, pullRequest)).IsNull();
+    }
+
     [Test]
     public async Task FindingItAgainIsTheSameState()
     {

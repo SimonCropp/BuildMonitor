@@ -14,6 +14,11 @@
 /// itself, and where the fork has been deleted.</param>
 /// <param name="Conflicts">Whether the host found it cannot merge cleanly. False while the host is
 /// still working that out, which it does lazily after a push.</param>
+/// <param name="Updated">When the host last saw anything change on it, which a label, an assignee
+/// or a review request moves as surely as a push.</param>
+/// <param name="Modified">When its branch last got a commit or anyone last commented on it or
+/// reviewed it, and never before <paramref name="Created"/>: what
+/// <see cref="PullRequestOrder.Modified"/> orders by.</param>
 record PullRequest(
     string ConnectionId,
     PullRequestRole Role,
@@ -31,4 +36,5 @@ record PullRequest(
     string? HeadRepository,
     string BaseBranch,
     DateTimeOffset Created,
-    DateTimeOffset Updated);
+    DateTimeOffset Updated,
+    DateTimeOffset Modified);

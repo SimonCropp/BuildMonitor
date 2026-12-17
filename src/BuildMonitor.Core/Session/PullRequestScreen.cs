@@ -181,7 +181,7 @@ static class PullRequestScreen
     {
         if (row.PullRequest is not { } pullRequest)
         {
-            return ComposeSection(row, selected);
+            return ComposeSection(row, selected, state.Settings.PullRequestOrder);
         }
 
         var mark = ReviewMarks.Of(pullRequest);
@@ -204,11 +204,11 @@ static class PullRequestScreen
             // what the pixel heads draw as pictures.
             ReviewMarks.Word(mark),
             -1,
-            Progress.Age(now - Waiting(pullRequest)),
+            Progress.Age(now - PullRequestList.AgeFrom(state.Settings, pullRequest)),
             selected,
             false,
             PullRequestChips.Of(state, pullRequest),
-            TooltipsOf(pullRequest, mark, now),
+            TooltipsOf(pullRequest, mark, now, state.Settings.PullRequestOrder),
             author);
     }
 
@@ -216,7 +216,7 @@ static class PullRequestScreen
     /// A section's header: its name and how many it holds, behind the arrow a group of builds has.
     /// No square of its own, since its pull requests' checks are not one state, and no chips.
     /// </summary>
-    static BuildRow ComposeSection(PullRequestRow row, bool selected) =>
+    static BuildRow ComposeSection(PullRequestRow row, bool selected, PullRequestOrder order) =>
         new(
             RowKind.Group,
             BuildStatus.Unknown,
@@ -233,15 +233,23 @@ static class PullRequestScreen
             selected,
             row.Expanded,
             [],
-            [new(RowPart.Row, SectionTooltip(row.Section))]);
+            [new(RowPart.Row, SectionTooltip(row.Section, order))]);
 
-    static string SectionTooltip(PullRequestSection section) =>
-        section switch
+    static string SectionTooltip(PullRequestSection section, PullRequestOrder order)
+    {
+        if (section == PullRequestSection.Review &&
+            order == PullRequestOrder.Modified)
+        {
+            return "Pull requests waiting on your review, the most recently changed first";
+        }
+
+        return section switch
         {
             PullRequestSection.Review => "Pull requests waiting on your review, the longest waiting first",
             PullRequestSection.Yours => "Your open pull requests where the next move is yours, those sent back, failing or in conflict first",
             _ => "Your open pull requests waiting on a review, with nothing for you to do until it comes"
         };
+    }
 
     static string SectionDetail(int count) =>
         count == 1 ? "1 pull request" : $"{count} pull requests";
@@ -255,13 +263,6 @@ static class PullRequestScreen
         var draft = pullRequest.Draft ? "Draft: " : "";
         return $"#{pullRequest.Number} {draft}{pullRequest.Title}";
     }
-
-    /// <summary>
-    /// What the row's age counts from: how long a review request has waited, which is the order
-    /// its section is in, and how long since one of the user's own last moved.
-    /// </summary>
-    static DateTimeOffset Waiting(PullRequest pullRequest) =>
-        pullRequest.Role == PullRequestRole.Review ? pullRequest.Created : pullRequest.Updated;
 
     /// <summary>
     /// The checks as the square a build's status is drawn as, so a head colours them with the
@@ -285,7 +286,26 @@ static class PullRequestScreen
             _ => "No checks"
         };
 
-    static IReadOnlyList<RowTooltip> TooltipsOf(PullRequest pullRequest, string mark, DateTimeOffset now)
+    /// <summary>
+    /// The row's age said in full, of the date <see cref="PullRequestList.AgeFrom"/> counts it
+    /// from.
+    /// </summary>
+    static string TimingTooltip(PullRequest pullRequest, PullRequestOrder order, string opened, string updated, string modified)
+    {
+        if (order == PullRequestOrder.Modified)
+        {
+            return modified;
+        }
+
+        if (pullRequest.Role == PullRequestRole.Review)
+        {
+            return opened;
+        }
+
+        return updated;
+    }
+
+    static IReadOnlyList<RowTooltip> TooltipsOf(PullRequest pullRequest, string mark, DateTimeOffset now, PullRequestOrder order)
     {
         var head = pullRequest.HeadRepository is { } fork
             ? $"{fork}:{pullRequest.HeadBranch}"
@@ -304,15 +324,18 @@ static class PullRequestScreen
         var opened = pullRequest.Author is null
             ? $"Opened {Progress.Age(now - pullRequest.Created)} ago"
             : $"Opened by {pullRequest.Author} {Progress.Age(now - pullRequest.Created)} ago";
+        var updated = $"Updated {Progress.Age(now - pullRequest.Updated)} ago";
+        var modified = $"Last commit, comment or review {Progress.Age(now - pullRequest.Modified)} ago";
         lines.Add(opened);
-        lines.Add($"Updated {Progress.Age(now - pullRequest.Updated)} ago");
+        lines.Add(updated);
+        lines.Add(modified);
         List<RowTooltip> tooltips =
         [
             new(RowPart.Row, string.Join('\n', lines)),
             new(RowPart.Status, $"{ChecksText(pullRequest.Checks)}: open the pull request"),
             new(RowPart.Name, $"Open {pullRequest.RepoName}"),
             new(RowPart.Pipeline, $"Open pull request #{pullRequest.Number}"),
-            new(RowPart.Timing, pullRequest.Role == PullRequestRole.Review ? opened : $"Updated {Progress.Age(now - pullRequest.Updated)} ago")
+            new(RowPart.Timing, TimingTooltip(pullRequest, order, opened, updated, modified))
         ];
         if (ReviewMarks.Tooltip(mark) is {Length: > 0} marked)
         {

@@ -11,6 +11,7 @@ static class FormFields
     public const string LocalHeading = "localHeading";
     public const string PullRequestsHeading = "pullRequestsHeading";
     public const string ShowPullRequests = "showPullRequests";
+    public const string PullRequestOrder = "pullRequestOrder";
     public const string RunAtStartup = "runAtStartup";
     public const string ShowWindowAtStart = "showWindowAtStart";
     public const string ShowOtherBranches = "showOtherBranches";
