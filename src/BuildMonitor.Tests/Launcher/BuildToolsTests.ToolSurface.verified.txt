@@ -12,29 +12,39 @@
   },
   {
     Name: download_build_artifacts,
-    Description: Downloads a failed build's artifacts to a local directory and writes its whole log beside them as log.txt, then returns that directory and what is in it. Read the files from disk with your own file tools: no content comes back through this call, and log.txt is the entire log where get_build_log returns only the end of each section. Artifacts too large to copy are named but not downloaded, and a service whose artifacts BuildMonitor cannot list says so rather than reporting that the build published none. The files are deleted after 24 hours. Can take a while on a large artifact.,
+    Description: Downloads a failed build's artifacts to a local directory and writes its whole log beside them as log.txt, then returns that directory and what is in it. Read the files from disk with your own file tools: no content comes back through this call, and log.txt is the entire log where get_build_log returns only the end of each section. Artifacts too large to copy are named but not downloaded, and a service whose artifacts BuildMonitor cannot list says so rather than reporting that the build published none. The files are deleted after 24 hours. Can take a while on a large artifact. Pass run, from list_runs, for an older failed run of the key.,
     Parameters: [
       {
         Name: key,
         Type: String,
         Description: The build key from list_builds. The build must have failed.
+      },
+      {
+        Name: run,
+        Type: String,
+        Description: Optional: one run of the key by its number, exactly as list_runs reports it, for an older run than the one the key shows. Left out, the run the key shows.
       }
     ]
   },
   {
     Name: get_build,
-    Description: One build by its key, as returned by list_builds or list_deferred: status text, commit, author, links, the local checkout where there is one, whether it can be retried or cancelled, and deferredUntil where the user put its failure off.,
+    Description: One build by its key, as returned by list_builds or list_deferred: status text, commit, author, links, the local checkout where there is one, whether it can be retried or cancelled, and deferredUntil where the user put its failure off. Pass run for an older run of the key that list_runs listed.,
     Parameters: [
       {
         Name: key,
         Type: String,
         Description: The build key from list_builds.
+      },
+      {
+        Name: run,
+        Type: String,
+        Description: Optional: one run of the key by its number, exactly as list_runs reports it, for an older run than the one the key shows. Left out, the run the key shows.
       }
     ]
   },
   {
     Name: get_build_log,
-    Description: The log of a build, fetched from the CI service: the logs of the jobs, steps or tasks that failed, each under a line naming it, or the whole build's log where the service keeps one log a build. Only the end of each is returned, under a count of the lines dropped before it. Fails when the build has no log, as a run that failed before starting a job has none.,
+    Description: The log of a build, fetched from the CI service: the logs of the jobs, steps or tasks that failed, each under a line naming it, or the whole build's log where the service keeps one log a build. Only the end of each is returned, under a count of the lines dropped before it. Fails when the build has no log, as a run that failed before starting a job has none. Pass run, from list_runs, for an older run of the key.,
     Parameters: [
       {
         Name: key,
@@ -45,6 +55,11 @@
         Name: maxLines,
         Type: Int32,
         Description: How many lines to keep from the end of each section. Defaults to 200.
+      },
+      {
+        Name: run,
+        Type: String,
+        Description: Optional: one run of the key by its number, exactly as list_runs reports it, for an older run than the one the key shows. Left out, the run the key shows.
       }
     ]
   },
@@ -102,7 +117,7 @@
   },
   {
     Name: list_runs,
-    Description: The recent runs of one pipeline, newest first, where list_builds shows only the latest: this is what says whether a failure is the first or the fourth in a row. Covers every branch the pipeline ran on, as far back as the tray has polled. Runs on one branch share the build key and are told apart by their run number.,
+    Description: The recent runs of one pipeline, newest first, where list_builds shows only the latest: this is what says whether a failure is the first or the fourth in a row. Covers every branch the pipeline ran on, as far back as the tray has polled. Runs on one branch share the build key and are told apart by their run number, which get_build, get_build_log and download_build_artifacts take as run to read an older run than the one the key shows.,
     Parameters: [
       {
         Name: key,

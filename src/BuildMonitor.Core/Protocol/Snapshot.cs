@@ -48,6 +48,35 @@ static class Snapshot
     }
 
     /// <summary>
+    /// One run of the key by its number, as <see cref="Runs"/> lists it: the run the key shows,
+    /// carrying what only the row knows, or else an older run on that key the tray still holds.
+    /// Null when it holds no such run.
+    /// </summary>
+    public static BuildDto? Find(SessionState state, string key, string run, DateTimeOffset now)
+    {
+        if (Find(state, key, now) is { } shown &&
+            shown.Run == run)
+        {
+            return shown;
+        }
+
+        if (RunOf(state, key, run) is not { } build)
+        {
+            return null;
+        }
+
+        return Build(state, state.Connection(build.ConnectionId)!.Connection, build, now, false);
+    }
+
+    /// <summary>
+    /// The held run of the key with that number, from the builds <see cref="Runs"/> lists, so a
+    /// run list_runs reported is one this finds.
+    /// </summary>
+    public static Build? RunOf(SessionState state, string key, string run) =>
+        Filters.Apply(state.Settings.Filters, state.Builds)
+            .FirstOrDefault(_ => _.HasKey(key) && _.RunNumber == run);
+
+    /// <summary>
     /// The failures the user deferred, which <see cref="Builds"/> leaves out as the window does.
     /// Listed apart rather than mixed in, so the list of what needs attention stays that, and
     /// marked with when each one comes back.

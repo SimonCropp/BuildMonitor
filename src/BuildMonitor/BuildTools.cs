@@ -38,15 +38,19 @@ sealed class BuildTools(MonitorTools tools)
         tools.ListPullRequests(role, cancel);
 
     [McpServerTool(Name = "get_build", ReadOnly = true, UseStructuredContent = true)]
-    [Description("One build by its key, as returned by list_builds or list_deferred: status text, commit, author, links, the local checkout where there is one, whether it can be retried or cancelled, and deferredUntil where the user put its failure off.")]
+    [Description("One build by its key, as returned by list_builds or list_deferred: status text, commit, author, links, the local checkout where there is one, whether it can be retried or cancelled, and deferredUntil where the user put its failure off. Pass run for an older run of the key that list_runs listed.")]
     public Task<BuildDto> GetBuild(
         [Description("The build key from list_builds.")]
         string key,
+        [Description(runDescription)]
+        string? run = null,
         Cancel cancel = default) =>
-        tools.GetBuild(key, cancel);
+        tools.GetBuild(key, run, cancel);
+
+    const string runDescription = "Optional: one run of the key by its number, exactly as list_runs reports it, for an older run than the one the key shows. Left out, the run the key shows.";
 
     [McpServerTool(Name = "list_runs", ReadOnly = true, UseStructuredContent = true)]
-    [Description("The recent runs of one pipeline, newest first, where list_builds shows only the latest: this is what says whether a failure is the first or the fourth in a row. Covers every branch the pipeline ran on, as far back as the tray has polled. Runs on one branch share the build key and are told apart by their run number.")]
+    [Description("The recent runs of one pipeline, newest first, where list_builds shows only the latest: this is what says whether a failure is the first or the fourth in a row. Covers every branch the pipeline ran on, as far back as the tray has polled. Runs on one branch share the build key and are told apart by their run number, which get_build, get_build_log and download_build_artifacts take as run to read an older run than the one the key shows.")]
     public Task<List<BuildDto>> ListRuns(
         [Description("A build key from list_builds, or a pipeline key from list_pipelines.")]
         string key,
@@ -59,22 +63,26 @@ sealed class BuildTools(MonitorTools tools)
         tools.ListPipelines(cancel);
 
     [McpServerTool(Name = "get_build_log", ReadOnly = true)]
-    [Description("The log of a build, fetched from the CI service: the logs of the jobs, steps or tasks that failed, each under a line naming it, or the whole build's log where the service keeps one log a build. Only the end of each is returned, under a count of the lines dropped before it. Fails when the build has no log, as a run that failed before starting a job has none.")]
+    [Description("The log of a build, fetched from the CI service: the logs of the jobs, steps or tasks that failed, each under a line naming it, or the whole build's log where the service keeps one log a build. Only the end of each is returned, under a count of the lines dropped before it. Fails when the build has no log, as a run that failed before starting a job has none. Pass run, from list_runs, for an older run of the key.")]
     public Task<string> GetBuildLog(
         [Description("The build key from list_builds.")]
         string key,
         [Description("How many lines to keep from the end of each section. Defaults to 200.")]
         int maxLines = LogTail.DefaultLines,
+        [Description(runDescription)]
+        string? run = null,
         Cancel cancel = default) =>
-        tools.GetLog(key, maxLines, cancel);
+        tools.GetLog(key, run, maxLines, cancel);
 
     [McpServerTool(Name = "download_build_artifacts", Idempotent = true, UseStructuredContent = true)]
-    [Description("Downloads a failed build's artifacts to a local directory and writes its whole log beside them as log.txt, then returns that directory and what is in it. Read the files from disk with your own file tools: no content comes back through this call, and log.txt is the entire log where get_build_log returns only the end of each section. Artifacts too large to copy are named but not downloaded, and a service whose artifacts BuildMonitor cannot list says so rather than reporting that the build published none. The files are deleted after 24 hours. Can take a while on a large artifact.")]
+    [Description("Downloads a failed build's artifacts to a local directory and writes its whole log beside them as log.txt, then returns that directory and what is in it. Read the files from disk with your own file tools: no content comes back through this call, and log.txt is the entire log where get_build_log returns only the end of each section. Artifacts too large to copy are named but not downloaded, and a service whose artifacts BuildMonitor cannot list says so rather than reporting that the build published none. The files are deleted after 24 hours. Can take a while on a large artifact. Pass run, from list_runs, for an older failed run of the key.")]
     public Task<TriageFilesDto> DownloadBuildArtifacts(
         [Description("The build key from list_builds. The build must have failed.")]
         string key,
+        [Description(runDescription)]
+        string? run = null,
         Cancel cancel = default) =>
-        tools.DownloadArtifacts(key, cancel);
+        tools.DownloadArtifacts(key, run, cancel);
 
     [McpServerTool(Name = "wait_for_build", ReadOnly = true, UseStructuredContent = true)]
     [Description("Waits for a build to finish, then returns it as get_build does, so you can tell the user when it is done rather than checking back. Returns at once when it has already finished. Follows the run it started on: a newer run on the same branch starting meanwhile is not the one waited on. Right after a push or retry_build pass nextRun, since the tray shows the last run until it polls the new one. Pass wholePush to wait for every pipeline the push started, not only this one, and stopOnFailure as well to hear of the first failure without waiting for the rest. When the timeout passes first, timedOut is true and the build is as it stood: call again to keep waiting. Asks the tray every few seconds, which costs no calls to the CI service.")]

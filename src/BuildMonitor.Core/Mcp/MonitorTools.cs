@@ -161,7 +161,59 @@ sealed class MonitorTools(IProtocolClient client)
     }
 
     public Task<BuildDto> GetBuild(string key, Cancel cancel) =>
-        Read(new(Verb.Get, key), DtoContext.Default.BuildDto, cancel);
+        GetBuild(key, null, cancel);
+
+    /// <summary>
+    /// The run the key shows, or with <paramref name="run"/> that run of the key by its number as
+    /// list_runs reports it, whether or not the key still shows it.
+    /// <para>
+    /// A tray older than the run line ignores it and answers with the run the key shows, which
+    /// would pass an older run's question off as answered by the latest: the very confusion the
+    /// number is there to end. So the run that comes back is checked against the one asked for.
+    /// </para>
+    /// </summary>
+    public async Task<BuildDto> GetBuild(string key, string? run, Cancel cancel)
+    {
+        run = Run(run);
+        var build = await Read(new(Verb.Get, key, Run: run), DtoContext.Default.BuildDto, cancel);
+        if (run is not null &&
+            build.Run != run)
+        {
+            throw new InvalidOperationException("The tray running is older than this server and cannot read a run other than the latest: quit the tray from its menu and start BuildMonitor again.");
+        }
+
+        return build;
+    }
+
+    /// <summary>
+    /// A run left empty is the run the key shows, as one left out is: a client may send an empty
+    /// string for an optional parameter.
+    /// </summary>
+    static string? Run(string? run)
+    {
+        if (string.IsNullOrWhiteSpace(run))
+        {
+            return null;
+        }
+
+        return run.Trim();
+    }
+
+    /// <summary>
+    /// Asks the tray for the run before anything is fetched for it: a run it does not hold is
+    /// refused here pointing at list_runs, and a tray too old to know the run line is found out
+    /// before it fetches the latest run's log in place of the one asked for.
+    /// </summary>
+    async Task<string?> CheckedRun(string key, string? run, Cancel cancel)
+    {
+        run = Run(run);
+        if (run is not null)
+        {
+            await GetBuild(key, run, cancel);
+        }
+
+        return run;
+    }
 
     /// <summary>
     /// The runs of one pipeline rather than the one row it shows. Runs on the same branch share
@@ -469,16 +521,24 @@ sealed class MonitorTools(IProtocolClient client)
     /// The log as the text the CI service wrote, rather than JSON: its sections and indentation
     /// are what an assistant reads the failure out of, and escaping them buys nothing.
     /// </summary>
-    public Task<string> GetLog(string key, int maxLines, Cancel cancel) =>
-        Send(new(Verb.Log, key, maxLines.ToString(CultureInfo.InvariantCulture)), cancel);
+    /// <param name="run">One run of the key by its number, as list_runs reports it; null for the run the key shows.</param>
+    public async Task<string> GetLog(string key, string? run, int maxLines, Cancel cancel)
+    {
+        run = await CheckedRun(key, run, cancel);
+        return await Send(new(Verb.Log, key, maxLines.ToString(CultureInfo.InvariantCulture), run), cancel);
+    }
 
     /// <summary>
     /// The files rather than their bytes: the protocol base64s a whole message into one line and
     /// buffers it on both sides, so an archive through it would sit in memory twice and expanded.
     /// Whoever asked reads them from disk with its own file tools.
     /// </summary>
-    public Task<TriageFilesDto> DownloadArtifacts(string key, Cancel cancel) =>
-        Read(new(Verb.Triage, key), DtoContext.Default.TriageFilesDto, cancel);
+    /// <param name="run">One run of the key by its number, as list_runs reports it; null for the run the key shows.</param>
+    public async Task<TriageFilesDto> DownloadArtifacts(string key, string? run, Cancel cancel)
+    {
+        run = await CheckedRun(key, run, cancel);
+        return await Read(new(Verb.Triage, key, Run: run), DtoContext.Default.TriageFilesDto, cancel);
+    }
 
     async Task<T> Read<T>(Message message, JsonTypeInfo<T> info, Cancel cancel)
     {

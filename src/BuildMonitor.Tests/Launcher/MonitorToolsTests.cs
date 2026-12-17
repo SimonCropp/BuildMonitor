@@ -348,7 +348,7 @@ public class MonitorToolsTests
             """{"total_count":1,"jobs":[{"id":72,"name":"build","conclusion":"failure"}]}""",
             ("72", "restoring\nbuilding\nerror CS1002: ; expected\n")));
         WithProviderRef(host);
-        var log = await tools.GetLog(failingBuild, 2, Cancel.None);
+        var log = await tools.GetLog(failingBuild, null, 2, Cancel.None);
         await Assert.That(log).IsEqualTo("==> build <==\n... 1 earlier line dropped\nbuilding\nerror CS1002: ; expected");
     }
 
@@ -357,7 +357,7 @@ public class MonitorToolsTests
     {
         var (tools, host, _) = Create(WithJobs("""{"total_count":1,"jobs":[{"id":71,"name":"build","conclusion":"success"}]}"""));
         WithProviderRef(host);
-        var exception = await Assert.That(async () => await tools.GetLog(failingBuild, 200, Cancel.None)).Throws<InvalidOperationException>();
+        var exception = await Assert.That(async () => await tools.GetLog(failingBuild, null, 200, Cancel.None)).Throws<InvalidOperationException>();
         await Assert.That(exception!.Message).IsEqualTo("That build has no log");
     }
 

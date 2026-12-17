@@ -110,7 +110,7 @@ The open pull requests waiting on the user, as the window's [pull requests](tray
 
 ### `get_build`
 
-One build by key: its status, commit, author and links, and whether it can be retried or cancelled.
+One build by key: its status, commit, author and links, and whether it can be retried or cancelled. An optional `run`, a run number from `list_runs`, reads that run of the key rather than the one it shows.
 
  * "Who broke the build on main, and in which commit?"
  * "Can the failed release build be retried?"
@@ -118,10 +118,11 @@ One build by key: its status, commit, author and links, and whether it can be re
 
 ### `list_runs`
 
-The recent runs of one pipeline, newest first, where `list_builds` shows only the latest. Takes a build key or a pipeline key. Runs on one branch share the build key and differ by run number.
+The recent runs of one pipeline, newest first, where `list_builds` shows only the latest. Takes a build key or a pipeline key. Runs on one branch share the build key and differ by run number, which `get_build`, `get_build_log` and `download_build_artifacts` take as `run` to read an older run than the latest. That works on every service, since each run the tray holds carries what its service needs to fetch it, but only as far back as the tray has polled: a run `list_runs` no longer lists is refused, saying so.
 
  * "Is this the first time the tests have failed, or have they been red for a while?"
  * "When did the build on main last pass?"
+ * "Did the run before this one fail the same way?"
 
 
 ### `list_pipelines`
@@ -134,7 +135,7 @@ Every pipeline being monitored, including ones that have run nothing lately and 
 
 ### `get_build_log`
 
-The log of a build, fetched from the CI service: each failed job, step or task under a line naming it, or the whole build's log where the service keeps one. Only the end of each section is returned, under a count of the lines dropped before it; `maxLines` sets how much, and defaults to 200.
+The log of a build, fetched from the CI service: each failed job, step or task under a line naming it, or the whole build's log where the service keeps one. Only the end of each section is returned, under a count of the lines dropped before it; `maxLines` sets how much, and defaults to 200. An optional `run`, a run number from `list_runs`, reads an older run of the key, such as an earlier failure on the same branch.
 
  * "Why did the build fail?"
  * "Show me the last 50 lines of each failed job."
@@ -143,7 +144,7 @@ The log of a build, fetched from the CI service: each failed job, step or task u
 
 ### `download_build_artifacts`
 
-Downloads a failed build's artifacts to a local directory and writes its whole log beside them as `log.txt`, then returns that directory and what is in it. Nothing comes back through the call itself: the assistant reads the files from disk with its own file tools.
+Downloads a failed build's artifacts to a local directory and writes its whole log beside them as `log.txt`, then returns that directory and what is in it. Nothing comes back through the call itself: the assistant reads the files from disk with its own file tools. An optional `run`, a run number from `list_runs`, collects an older failed run of the key.
 
  * "Download the artifacts of the failing build and read the test report."
  * "Get the crash dump from that run."

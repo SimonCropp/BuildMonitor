@@ -4,7 +4,13 @@
 /// a newline in it cannot end the message early. Unknown lines are ignored, so a newer launcher
 /// can talk to an older tray.
 /// </summary>
-record Message(Verb Verb, string? Key = null, string? Body = null)
+/// <param name="Run">
+/// One run of the key, by its number as list_runs reports it, where the verb would otherwise take
+/// the run the key shows. Runs on one branch share a key, so without it an older failure that
+/// list_runs listed could not have its log read. A tray older than the line ignores it and answers
+/// for the run the key shows, which <see cref="MonitorTools"/> checks for.
+/// </param>
+record Message(Verb Verb, string? Key = null, string? Body = null, string? Run = null)
 {
     const int version = 1;
 
@@ -25,6 +31,11 @@ record Message(Verb Verb, string? Key = null, string? Body = null)
             length += ProtocolLines.FieldLength("body"u8, Body);
         }
 
+        if (Run is not null)
+        {
+            length += ProtocolLines.FieldLength("run"u8, Run);
+        }
+
         var bytes = new byte[length];
         var span = bytes.AsSpan();
         var position = Encoding.UTF8.GetBytes(header, span);
@@ -38,6 +49,11 @@ record Message(Verb Verb, string? Key = null, string? Body = null)
             position += ProtocolLines.WriteField(span[position..], "body"u8, Body);
         }
 
+        if (Run is not null)
+        {
+            position += ProtocolLines.WriteField(span[position..], "run"u8, Run);
+        }
+
         span[position] = (byte) '\n';
         return bytes;
     }
@@ -48,6 +64,7 @@ record Message(Verb Verb, string? Key = null, string? Body = null)
         Verb? verb = null;
         string? key = null;
         string? body = null;
+        string? run = null;
         while (ProtocolLines.TryReadField(ref text, out var name, out var value))
         {
             if (name.SequenceEqual("verb"u8))
@@ -67,6 +84,10 @@ record Message(Verb Verb, string? Key = null, string? Body = null)
             {
                 body = ProtocolLines.Decode(value);
             }
+            else if (name.SequenceEqual("run"u8))
+            {
+                run = ProtocolLines.Decode(value);
+            }
         }
 
         if (verb is null)
@@ -74,7 +95,7 @@ record Message(Verb Verb, string? Key = null, string? Body = null)
             return false;
         }
 
-        message = new(verb.Value, key, body);
+        message = new(verb.Value, key, body, run);
         return true;
     }
 }

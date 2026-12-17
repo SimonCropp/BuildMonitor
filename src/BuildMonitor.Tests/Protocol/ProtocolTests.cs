@@ -19,6 +19,19 @@ public class ProtocolTests
                 """);
     }
 
+    /// <summary>
+    /// The run line is written only when there is a run, so a message for the run the key shows is
+    /// what it was before the line existed.
+    /// </summary>
+    [Test]
+    public async Task MessageWithARunRoundTrip()
+    {
+        var message = new Message(Verb.Log, "gh/Lode/test.yml/main", "200", "494");
+        await Assert.That(Message.TryParse(message.Build(), out var parsed)).IsTrue();
+        await Assert.That(parsed).IsEqualTo(message);
+        await Assert.That(Encoding.UTF8.GetString(new Message(Verb.Log, "key", "200").Build())).DoesNotContain("run:");
+    }
+
     [Test]
     public async Task ResponseRoundTrip()
     {

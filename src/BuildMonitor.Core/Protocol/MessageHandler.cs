@@ -34,6 +34,17 @@ sealed class MessageHandler(SessionHost host, Poller poller, Action<string> open
                 return Response.Success(Snapshot.PullRequests(state), context.PullRequestListDto);
             case Verb.Get:
             {
+                if (message.Run is not null)
+                {
+                    if (message.Key is null ||
+                        Snapshot.Find(state, message.Key, message.Run, now) is not { } run)
+                    {
+                        return Response.Error(NoRun(message));
+                    }
+
+                    return Response.Success(run, context.BuildDto);
+                }
+
                 if (message.Key is null ||
                     Snapshot.Find(state, message.Key, now) is not { } build)
                 {
@@ -167,10 +178,10 @@ sealed class MessageHandler(SessionHost host, Poller poller, Action<string> open
             }
             case Verb.Log:
             {
-                var build = Resolve(state, message.Key);
+                var build = Resolve(state, message);
                 if (build is null)
                 {
-                    return Response.Error($"No build with key {message.Key}");
+                    return Response.Error(NotFound(message));
                 }
 
                 var log = await poller.FetchLog(build, Cancel.None);
@@ -183,10 +194,10 @@ sealed class MessageHandler(SessionHost host, Poller poller, Action<string> open
             }
             case Verb.Triage:
             {
-                var build = Resolve(state, message.Key);
+                var build = Resolve(state, message);
                 if (build is null)
                 {
-                    return Response.Error($"No build with key {message.Key}");
+                    return Response.Error(NotFound(message));
                 }
 
                 if (!build.LogCopyable())
@@ -214,6 +225,43 @@ sealed class MessageHandler(SessionHost host, Poller poller, Action<string> open
     static Build? Resolve(SessionState state, string? key) =>
         RowProjection.Builds(state).FirstOrDefault(_ => _.HasKey(key)) ??
         state.Builds.FirstOrDefault(_ => _.HasKey(key));
+
+    /// <summary>
+    /// The build a message names: the run its run line gives, where it gives one, and otherwise
+    /// the one the key shows. Runs on one branch share the key, so an older failure list_runs
+    /// listed is reached only by its number.
+    /// </summary>
+    static Build? Resolve(SessionState state, Message message)
+    {
+        if (message.Run is null)
+        {
+            return Resolve(state, message.Key);
+        }
+
+        if (message.Key is null)
+        {
+            return null;
+        }
+
+        return Snapshot.RunOf(state, message.Key, message.Run);
+    }
+
+    static string NotFound(Message message)
+    {
+        if (message.Run is null)
+        {
+            return $"No build with key {message.Key}";
+        }
+
+        return NoRun(message);
+    }
+
+    /// <summary>
+    /// Points at list_runs, which says which runs are held: a run past the window the tray polls is
+    /// one it no longer has, and the number alone does not say whether it was mistyped or aged out.
+    /// </summary>
+    static string NoRun(Message message) =>
+        $"No run {message.Run} of {message.Key} is held: list_runs lists the runs of a key that can be asked for";
 
     /// <summary>
     /// How much of the log was asked for. A body that is missing or not a size, as one from a
