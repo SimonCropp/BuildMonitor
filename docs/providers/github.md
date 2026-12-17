@@ -14,7 +14,7 @@ Watches the workflows of every repository the token can see, or of one organizat
 
 A fine grained [personal access token](https://github.com/settings/personal-access-tokens/new) with Actions read and write and Metadata read on the repositories to watch, or a classic token with the `repo` scope. Or sign in: the device flow, or the browser flow once an OAuth App is registered. See [Authentication](../auth.md).
 
-A fine grained token also needs Pull requests read and Contents read to say what became of a failed branch, under [Rows](#rows); without them a failed branch goes only once the default branch has built since.
+A fine grained token also needs Pull requests read and Contents read to say what became of a failed branch, under [Rows](#rows); without them a failed branch goes only once the default branch has built since. [Watching pull requests](../options.md#pull-requests) needs Pull requests read too, and finds only those in repositories the token can see.
 
 For GitHub Enterprise Server enter the server URL; the API is reached under `/api/v3`.
 
@@ -155,6 +155,15 @@ Checked 2026-09-23.
  * `git/matching-refs/tags/{name}` lists every tag starting with the name, so `v1` lists `v1.1`; it answers `[]` for a repository the token can see with no such tag, and 404 for one it cannot [live].
 
 
+### Pull requests waiting on the user
+
+ * The pull requests to watch are two GraphQL `search` fields in one query, `is:pr is:open archived:false` with `review-requested:@me` and with `author:@me`, 50 of each. `@me` is the token's user, so no login is stored [docs].
+ * `review-requested:@me` includes requests to a team the user is on; `user-review-requested:@me` would keep only those naming them [docs]. A request goes from the search once the user has reviewed.
+ * Each pull request carries `reviewDecision` (`APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED`, or null where no review is required), `mergeable` (`CONFLICTING` for a conflict, `UNKNOWN` while GitHub works it out) and, through `commits(last:1)`, the head commit's `statusCheckRollup.state`, which covers every check run and commit status reported to it [docs].
+ * GraphQL reaches GitHub Enterprise Server at `/api/graphql`, beside REST's `/api/v3` [docs].
+ * A GraphQL error is answered 200 with an `errors` array, sometimes with partial `data` beside it, and a rate limit as an error of type `RATE_LIMITED` [docs].
+
+
 ### Alternatives considered
 
  * The Events API. `users/{user}/events/orgs/{org}` includes private events, but events arrive 30 seconds to 6 hours late, only 300 events or 30 days are kept, there are no workflow run, check or status events, and a PushEvent carries only `repository_id`, `push_id`, `ref`, `head` and `before` [docs].
@@ -172,4 +181,5 @@ Checked 2026-09-23.
  * [Repositories](https://docs.github.com/en/rest/repos/repos)
  * [Scopes for OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)
  * [Permissions required for fine-grained personal access tokens](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
+ * [Searching issues and pull requests](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests) and the GraphQL [PullRequest](https://docs.github.com/en/graphql/reference/objects#pullrequest) object
  * [Pull requests](https://docs.github.com/en/rest/pulls/pulls), [Branches](https://docs.github.com/en/rest/branches/branches) and [Git references](https://docs.github.com/en/rest/git/refs)

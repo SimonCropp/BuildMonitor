@@ -268,18 +268,36 @@ enum BmTheme {
     BM_THEME_LIGHT = 2
 };
 
-typedef struct BmScreen {
-    const uint8_t* strings;
-    int32_t stringsLength;
+/*
+ * Which of BmScreen.lists is which, and what BmInput.list and BmScreen.activeList name. Keep in
+ * sync with Pane.cs. The pull requests' rows are composed as builds' are, so a head draws them with
+ * the code that draws the builds, differing only where their columns do: they have no bar, their
+ * timing is an age no wider than "000d", and the one chip they can carry is the folder.
+ */
+enum BmListKind {
+    BM_LIST_BUILDS = 0,
+    BM_LIST_PULL_REQUESTS = 1
+};
 
-    int32_t page;
-    BmString title;
-    BmString status;
-    /* The footer in full, for a hover: a connection's error is usually longer than the one line the
-       footer has for it. */
-    BmString statusTooltip;
+/* Keep in sync with PaneArrangement.cs. */
+enum BmLayout {
+    /* The builds alone, drawn as the page was before it had a second list: lists[1] is empty and
+       there are no tabs. */
+    BM_LAYOUT_SINGLE = 0,
+    /* One list at a time, activeList, behind a strip of tabs in place of the header line. */
+    BM_LAYOUT_TABS = 1,
+    /* Both lists side by side, the builds on the left, each under its tab. The keyboard goes to
+       activeList. */
+    BM_LAYOUT_SPLIT = 2
+};
 
-    /* The builds page. rows is the visible slice; totalRows and scrollTop size a scrollbar. */
+/*
+ * One list of rows: the builds, or the pull requests waiting on the user. rows is the visible slice;
+ * totalRows and scrollTop size a scrollbar. Each list keeps its own selection and scroll, and every
+ * row index a head reports for it is into its own rows.
+ */
+typedef struct BmList {
+    /* The line over the rows, or what the list's tab counts where it has one. */
     BmString header;
     const BmRow* rows;
     int32_t rowCount;
@@ -288,7 +306,7 @@ typedef struct BmScreen {
     /* Index into rows of the selected one, or -1 when it is scrolled out of view. */
     int32_t selectedRow;
     /* 1 when there are no rows yet because a connection has not finished its first poll: draw a
-       spinner rather than an empty page. */
+       spinner rather than an empty list. */
     int32_t loading;
     /* 1 when any row, in view or not, has a mark before its name, and when any has one leading its
        detail. Room for each is reserved on every row once any row has one; read from the rows in
@@ -316,7 +334,50 @@ typedef struct BmScreen {
        column is not drawn. */
     const BmString* authors;
     int32_t authorCount;
-    /* Every visible row's chips, which BmRow.chipOffset and chipCount index. */
+    /* What the filter box says on hover while this list has the keyboard. The box carries no label,
+       so nothing else says what it matches, and each list's rows say different things. */
+    BmString searchTooltip;
+    /* What the body says when rowCount is 0, beside the spinner while loading. */
+    BmString empty;
+} BmList;
+
+/* One list's tab, or in a split window the cell over it. */
+typedef struct BmTab {
+    /* The list's name, drawn bright on the tab shown. */
+    BmString label;
+    /* What the list holds, drawn dimmed after the label and cut short first. */
+    BmString count;
+    /* What a click on the tab does, and its key. */
+    BmString tooltip;
+    /* 1 when the list holds something waiting on the user, a failure or a review: a mark on the tab,
+       since the count is only read once someone looks at it. */
+    int32_t attention;
+} BmTab;
+
+typedef struct BmScreen {
+    const uint8_t* strings;
+    int32_t stringsLength;
+
+    int32_t page;
+    BmString title;
+    BmString status;
+    /* The footer in full, for a hover: a connection's error is usually longer than the one line the
+       footer has for it. */
+    BmString statusTooltip;
+
+    /* The builds page. A BmLayout, and the BmListKind of the list shown behind tabs, or the one the
+       keyboard goes to side by side. BM_LIST_BUILDS where the layout is BM_LAYOUT_SINGLE. */
+    int32_t layout;
+    int32_t activeList;
+    /* Indexed by BmListKind. lists[1] is empty and unused where the layout is BM_LAYOUT_SINGLE. */
+    BmList lists[2];
+    /* Indexed by BmListKind, and unused where the layout is BM_LAYOUT_SINGLE. A click on one is
+       reported as BM_KEY_SHOW_BUILDS or BM_KEY_SHOW_PULL_REQUESTS. */
+    BmTab tabs[2];
+    /*
+     * Every visible row's chips, of both lists, which BmRow.chipOffset and chipCount index. Shared
+     * rather than one pool a list, so a row's ranges mean the same whichever list it is in.
+     */
     const BmChip* chips;
     int32_t chipCount;
     /* Every visible row's detail runs, which BmRow.spanOffset and spanCount index. */
@@ -326,12 +387,9 @@ typedef struct BmScreen {
     const BmTooltip* tooltips;
     int32_t tooltipCount;
     /* The filter box at the right of the builds page's header: its text, shown unless the box is being
-       typed in. An edit is reported through BmInput.changedField as BM_SEARCH_FIELD. */
+       typed in. One box for both lists, which it filters alike. An edit is reported through
+       BmInput.changedField as BM_SEARCH_FIELD. */
     BmString search;
-    /* What the filter box says on hover. It carries no label, so nothing else says what it matches. */
-    BmString searchTooltip;
-    /* What the body says when rowCount is 0, beside the spinner while loading. */
-    BmString empty;
 
     /* The form page. */
     BmString formTitle;
@@ -343,12 +401,15 @@ typedef struct BmScreen {
     const BmButton* buttons;
     int32_t buttonCount;
 
-    /* The open context menu, under visible row menuRow. menuCount is 0 when none is open. */
+    /* The open context menu, under visible row menuRow of lists[menuList]. menuCount is 0 when none
+       is open. */
     const BmMenuItem* menu;
     int32_t menuCount;
     int32_t menuRow;
     /* 1 when the menu is the drop down of menuRow's overflow chip: it hangs under that chip. */
     int32_t menuOverflow;
+    /* The BmListKind whose rows menuRow indexes. Side by side, the menu hangs from that list. */
+    int32_t menuList;
 
     /* A BmTheme. */
     int32_t theme;
@@ -393,7 +454,14 @@ enum BmKey {
     /* Ctrl+T, and Cmd+T on macOS. */
     BM_KEY_TRIAGE = 19,
     /* The selected row's context menu: Shift+F10, or the Menu key where there is one. */
-    BM_KEY_OPEN_MENU = 20
+    BM_KEY_OPEN_MENU = 20,
+    /* Ctrl+Tab, and Ctrl+Shift+Tab: the other list. With two there is no going backwards, so both
+       move the same way. */
+    BM_KEY_NEXT_LIST = 21,
+    /* Ctrl+1, and Cmd+1 on macOS, or a click on the builds' tab. */
+    BM_KEY_SHOW_BUILDS = 22,
+    /* Ctrl+2, and Cmd+2 on macOS, or a click on the pull requests' tab. */
+    BM_KEY_SHOW_PULL_REQUESTS = 23
 };
 
 /* BmInput.changedField for an edit of the filter box, which is not one of BmScreen.fields. */
@@ -421,7 +489,7 @@ typedef struct BmInput {
     int32_t key;
     /* Index into BmScreen.buttons, or -1. */
     int32_t clickedButton;
-    /* Index into BmScreen.rows, or -1. */
+    /* Index into the rows of BmInput.list, or -1. */
     int32_t clickedRow;
     /* A chip, a link in the text, or the provider icon, of a visible row: the row and a BmChipKind. */
     int32_t clickedChipRow;
@@ -458,7 +526,7 @@ typedef struct BmInput {
     /* An absolute first visible row, from a scrollbar, or -1. */
     int32_t scrollTo;
     int32_t closeRequested;
-    /* How many build rows fit in the body, measured from the font that was actually loaded. */
+    /* How many rows fit in a list's body, measured from the font that was actually loaded. */
     int32_t rows;
     /*
      * Where the window is now, every poll, rather than when it stopped moving: raylib has no event
@@ -472,17 +540,33 @@ typedef struct BmInput {
      * draw a frame a second and pump sixty for a window nobody can see.
      */
     int32_t minimized;
+    /*
+     * The BmListKind every row index above, scrollDelta and scrollTo refer to, or -1 for
+     * BmScreen.activeList. Side by side, a click in a list gives it the keyboard, and the wheel
+     * scrolls the list under the pointer without taking the keyboard from the other.
+     */
+    int32_t list;
+    /*
+     * How wide the window is in characters of the font that was loaded: its width over the average
+     * advance of a to z and A to Z. The managed side lays the lists side by side from a width in
+     * these, so a larger font needs a wider window before the two fit.
+     */
+    int32_t columns;
 } BmInput;
 
 /*
  * Bumped whenever the structs above change, or what a field means changes, so a stale native
  * library is detected rather than crashed.
  *
+ * 23: the builds page holds two lists, the builds and the pull requests waiting on the user, laid
+ * out alone, behind tabs or side by side. A list's fields left BmScreen for BmList, BmInput says
+ * which list it refers to and how many columns wide the window is, and three keys switch lists.
+ *
  * 22: the tray left BmScreen, BmInput and bm_tray_set_icon and bm_tray_set_menu_icon for
  * PlatformHeads' platformheads_tray.h, which the macOS library exports beside this, and
  * bm_tray_init no longer makes the item.
  */
-#define BM_VERSION 22
+#define BM_VERSION 23
 
 /* What bm_on_display_lost calls. */
 typedef void (*BmDisplayLost)(void);

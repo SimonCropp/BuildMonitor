@@ -48,7 +48,7 @@ static class Program
                     var tools = new MonitorTools(client);
                     var summary = await tools.Summary(cancel);
                     var builds = await tools.ListBuilds(null, cancel);
-                    Console.Write(StatusPrinter.Render(summary, builds));
+                    Console.Write(StatusPrinter.Render(summary, builds, await PullRequests(tools, cancel)));
                     return 0;
                 }
                 case CommandKindLauncher.Show:
@@ -67,6 +67,22 @@ static class Program
         {
             await Console.Error.WriteLineAsync($"BuildMonitor is not running (nothing answered on port {port}). Run `buildmonitor` to start it.", cancel);
             return 3;
+        }
+    }
+
+    /// <summary>
+    /// Null from a tray older than the verb, which status then says nothing of, rather than failing
+    /// the builds it could print.
+    /// </summary>
+    static async Task<PullRequestListDto?> PullRequests(MonitorTools tools, Cancel cancel)
+    {
+        try
+        {
+            return await tools.ListPullRequests(null, cancel);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
         }
     }
 

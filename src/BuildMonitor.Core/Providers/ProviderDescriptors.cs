@@ -117,7 +117,8 @@ static class ProviderDescriptors
         // A run no push starts, such as a schedule, a dispatch or a re-run, waits for this at worst.
         IdleCap: TimeSpan.FromMinutes(30),
         ActionPermission: "Actions read and write, or the repo scope on a classic token",
-        HostsRepositories: true);
+        HostsRepositories: true,
+        ListsPullRequests: true);
 
     public static readonly ProviderDescriptor AzureDevOps = new(
         Id: "azure-devops",

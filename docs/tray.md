@@ -15,7 +15,7 @@ BuildMonitor runs in the system tray. The icon shows the overall state:
  * red: a pipeline's own latest build failed. A pull request failing leaves the icon as its pipeline's own build has it
  * amber: a connection needs attention, because its credential was refused or polling failed
 
-Left click the icon to open the window. Right click it for the menu: Open, Refresh, Connections, Options, Filters, Open logs, Raise issue, Update and Exit. On a Mac without a right button, Control-click for the menu. Open code directory sits above Open logs once a [code directory](options.md#code-directory) is set, and opens that folder; it is left out entirely while the option is empty.
+Left click the icon to open the window. Right click it for the menu: Open, Refresh, Connections, Options, Filters, Open logs, Raise issue, Update and Exit. Pull requests sits below Open while the window has [pull requests](#pull-requests) to show, and opens it on them. On a Mac without a right button, Control-click for the menu. Open code directory sits above Open logs once a [code directory](options.md#code-directory) is set, and opens that folder; it is left out entirely while the option is empty.
 
 On Windows 11 the icon first shows behind the arrow with the hidden icons. Drag it onto the taskbar, or turn it on under Settings, Personalization, Taskbar, Other system tray icons, and it stays there after updates. Windows remembers where an icon goes for each program path, so BuildMonitor runs its tray from a copy in `%LOCALAPPDATA%\BuildMonitor\head` that every version shares, rather than from the versioned directory it is installed in. The logs are in `logs` under that copy.
 
@@ -83,12 +83,47 @@ A connection that needs signing in again, is rate limited or failing to poll say
 Closing the window hides it; the tray keeps running. Exit is in the tray menu.
 
 
+## Pull requests
+
+<img src="../src/BuildMonitor.Windows.Tests/MonitorFormTests.PullRequests.verified.png">
+
+The open pull requests waiting on the signed in account, from every GitHub connection: those it was asked to review, through a team it is on as well as by name, and those it opened. They are on by default and turned off in [Options](options.md#pull-requests). Without a connection that lists them the window is the builds alone, as above, with no tab.
+
+A narrow window shows one list at a time behind two tabs, Builds and Pull requests, each counting what its list holds. A dot on a tab says its list has something waiting on the user: a failed build, or a pull request to review or of their own that needs them. Click a tab, or press Ctrl+1 or Ctrl+2, to show its list, and Ctrl+Tab to swap. Each list keeps its own selection and scroll.
+
+<img src="../src/BuildMonitor.Windows.Tests/MonitorFormTests.Split.verified.png">
+
+A wide window shows the two side by side, the builds on the left. The line between them comes at a width counted in characters of the window's font, which is about 1500 pixels on Windows at 100% scaling and about 1950 on Linux. Clicking in a list gives it the keyboard, which its tab shows; the wheel scrolls the list under the pointer without moving the keyboard.
+
+The pull requests come in three sections, each opened and closed as a group of builds is, and each counted on the tab:
+
+ * To review: those waiting on the user's review, the longest waiting first
+ * Yours: the user's own where the next move is theirs: changes asked for, failing checks or a conflict, which come first, or a draft, an approval, or no review needed. Of each, the most recently updated first
+ * Waiting on review: the user's own that wait only on a review still to come, with nothing for them to do until it does, the most recently updated first. It starts closed, as a group of passing builds does, and a filter opens it
+
+Each pull request's row carries:
+
+ * a status square for its checks, across every CI service that reports to GitHub rather than only those BuildMonitor watches: green passing, red failing, blue running and grey none. It opens the pull request, whose page lists them
+ * the mark of its host and its repository, which open the repository
+ * a mark for whichever of these matters most: changes asked for, a conflict, an approval, a review still to give, or a draft
+ * its number and title, which open the pull request
+ * how long a review has been waiting, or how long since one of the user's own was last updated
+ * who opened it, on a review
+ * an open folder button where its repository is checked out under the [code directory](options.md#code-directory), and a clone button where it is not and GitHub Desktop is installed
+
+Hover the row for its whole title, the branch it merges and where to, its checks, its review, and when it was opened and last updated. Right click it to open the pull request or the repository, copy its URL, open its folder or clone it, close its section, or exclude its repository or organization, which adds to the [filters](filters.md) as excluding a pipeline does.
+
+The Filter box filters both lists, a pull request by its repository, number, title, author or branch. The tray icon is not changed by a pull request, and its tooltip counts the reviews waiting on the user.
+
+
 ## Keyboard
 
-On macOS, Cmd stands in for Ctrl, except for Retry.
+On macOS, Cmd stands in for Ctrl, except for Retry and Ctrl+Tab. The keys act on the list that has the keyboard: a build's keys do nothing on a pull request.
 
 | Key | Does |
 |---|---|
+| Ctrl+1, Ctrl+2 | Show the builds, or the [pull requests](#pull-requests) |
+| Ctrl+Tab | Swap between the builds and the pull requests |
 | Up, Down | Move the selection |
 | PageUp, PageDown, Home, End | Scroll |
 | Enter | Open the selected build, or open or close the selected group |
@@ -108,4 +143,4 @@ Retry and Cancel change what runs on a CI service, so both take a modifier: a ke
 
 ## Command line
 
-The `buildmonitor` command starts the tray, or shows the window of the one already running. It also takes `show`, `hide`, `quit`, `refresh`, `status` (prints the connections and builds) and `mcp` (see [MCP](mcp.md)).
+The `buildmonitor` command starts the tray, or shows the window of the one already running. It also takes `show`, `hide`, `quit`, `refresh`, `status` (prints the connections and builds, and the [pull requests](options.md#pull-requests) waiting on the user where they are watched) and `mcp` (see [MCP](mcp.md)).

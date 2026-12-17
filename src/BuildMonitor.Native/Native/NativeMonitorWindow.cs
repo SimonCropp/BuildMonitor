@@ -30,6 +30,14 @@ sealed unsafe class NativeMonitorWindow :
     /// </summary>
     const int pathBytes = 4096;
 
+    /// <summary>
+    /// How wide the window is taken to be while the head reports 0, before it has drawn a frame to
+    /// measure. A resize is applied only with both a width and a height, so passing the 0 on would
+    /// drop the rows the head did measure. The width every head was taken to be before they
+    /// reported one, and narrower than <see cref="Panes.SplitColumns"/>.
+    /// </summary>
+    const int defaultColumns = 120;
+
     ScreenPayload payload = new();
     PlacementSettler settler = new();
     long opened = Stopwatch.GetTimestamp();
@@ -83,11 +91,13 @@ sealed unsafe class NativeMonitorWindow :
     static void SetRowIcons()
     {
         // Every picture a row can name, under the name it names it by: the two marks it leads its
-        // cells with, the branch's mark, and its chips, which are drawn as pictures rather than
-        // labels. The names are what BuildRow.NameIcon, DetailIcon, DetailSpan.Icon and
-        // RowChip.Icon carry, and what bm.cpp and BuildsRenderer.swift look each image up by.
+        // cells with, a pull request's review mark leading its second, the branch's mark, and its
+        // chips, which are drawn as pictures rather than labels. The names are what
+        // BuildRow.NameIcon, DetailIcon, DetailSpan.Icon and RowChip.Icon carry, and what bm.cpp
+        // and BuildsRenderer.swift look each image up by. A name left out here is drawn as nothing.
         foreach (var name in ProviderMarks.All
                      .Concat(RepoHosts.All)
+                     .Concat(ReviewMarks.All)
                      .Append(DetailSpan.BranchIcon)
                      .Concat(RowChips.Icons))
         {
@@ -211,11 +221,23 @@ sealed unsafe class NativeMonitorWindow :
             ScrollDelta: input.ScrollDelta,
             ScrollTo: input.ScrollTo,
             CloseRequested: input.CloseRequested != 0,
-            Columns: 120,
+            Columns: input.Columns > 0 ? input.Columns : defaultColumns,
             Rows: Math.Max(1, input.Rows) + ScreenBuilder.Chrome,
             Placement: settler.Poll(Placement(input.Placement), Stopwatch.GetElapsedTime(opened)),
-            Minimized: input.Minimized != 0);
+            Minimized: input.Minimized != 0,
+            Pane: List(input.List));
     }
+
+    /// <summary>
+    /// Null for -1, the active list, as for anything the library has no list for.
+    /// </summary>
+    static Pane? List(int list) =>
+        list switch
+        {
+            (int) Pane.Builds => Pane.Builds,
+            (int) Pane.PullRequests => Pane.PullRequests,
+            _ => null
+        };
 
     /// <summary>
     /// Explicit rather than a cast: the library reports only the keys a window can produce and
@@ -244,6 +266,9 @@ sealed unsafe class NativeMonitorWindow :
             BmKey.CopyLog => CommandKind.CopyLog,
             BmKey.Triage => CommandKind.Triage,
             BmKey.OpenMenu => CommandKind.OpenMenu,
+            BmKey.NextList => CommandKind.NextPane,
+            BmKey.ShowBuilds => CommandKind.ShowBuildsPane,
+            BmKey.ShowPullRequests => CommandKind.ShowPullRequestsPane,
             _ => CommandKind.None
         };
 

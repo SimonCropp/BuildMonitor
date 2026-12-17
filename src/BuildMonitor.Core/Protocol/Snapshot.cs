@@ -246,6 +246,64 @@ static class Snapshot
             deferredUntil);
     }
 
+    /// <summary>
+    /// The pull requests in the order the list shows them, and the connections that could not say
+    /// what is waiting: one not polled yet, or whose last poll failed.
+    /// </summary>
+    public static PullRequestListDto PullRequests(SessionState state)
+    {
+        var watching = state.Settings.ShowPullRequests;
+        var pullRequests = PullRequestList.Shown(state)
+            .Select(_ => PullRequest(state, _))
+            .ToList();
+        if (!watching)
+        {
+            return new(false, pullRequests);
+        }
+
+        var problems = new List<string>();
+        foreach (var connection in state.Connections)
+        {
+            if (!ProviderDescriptors.Get(connection.Connection.ProviderId).ListsPullRequests)
+            {
+                continue;
+            }
+
+            var name = connection.Connection.Name;
+            switch (state.PullRequestPolls.GetValueOrDefault(connection.Connection.Id))
+            {
+                case null:
+                    problems.Add($"{name}: not polled yet");
+                    break;
+                case {Error: { } error}:
+                    problems.Add($"{name}: {error}");
+                    break;
+            }
+        }
+
+        return new(true, pullRequests, problems.Count > 0 ? problems : null);
+    }
+
+    static PullRequestDto PullRequest(SessionState state, PullRequest pullRequest) =>
+        new(
+            pullRequest.Role.ToString(),
+            state.Connection(pullRequest.ConnectionId)?.Connection.Name ?? "",
+            pullRequest.RepoName,
+            pullRequest.Number,
+            pullRequest.Title,
+            pullRequest.Url,
+            pullRequest.Author,
+            pullRequest.Draft,
+            pullRequest.Checks.ToString(),
+            pullRequest.Review.ToString(),
+            pullRequest.Conflicts,
+            pullRequest.HeadBranch,
+            pullRequest.BaseBranch,
+            pullRequest.Created,
+            pullRequest.Updated,
+            pullRequest.HeadRepository,
+            LocalRepos.Find(state.LocalRepos, pullRequest.RepoName));
+
     public static List<ConnectionDto> Connections(SessionState state) =>
         state.Connections
             .Select(_ => new ConnectionDto(

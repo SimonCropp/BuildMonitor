@@ -59,6 +59,10 @@ final class MonitorView: NSView {
         }
 
         renderer.draw(model, in: context, size: bounds.size)
+        // Here, where the lists were just laid out, rather than only at a present: a resize draws
+        // from inside AppKit's own loop with no present, and the builds' scroller, held to the right
+        // edge by its autoresizing, slid over the pull requests until the drag ended.
+        runtime?.position(model)
         formScroll.isHidden = !model.isForm
         if model.isForm {
             formScroll.frame = renderer.bodyRect
@@ -82,7 +86,8 @@ final class MonitorView: NSView {
             search.stringValue = model.search
         }
 
-        search.toolTip = model.searchTooltip.isEmpty ? nil : model.searchTooltip
+        let searchTooltip = model.lists[model.active].searchTooltip
+        search.toolTip = searchTooltip.isEmpty ? nil : searchTooltip
     }
 
     /// The hover texts of the frame last drawn, as tool tip regions, asked for after every present
@@ -121,7 +126,15 @@ final class MonitorView: NSView {
             return
         }
 
+        // A tab reports the key that shows its list, as Cmd+1 and Cmd+2 do, so the session hears a
+        // tab the way it hears the keyboard.
+        if let tab = renderer.tabRects.first(where: { $0.rect.contains(point) }) {
+            runtime.input.key = Int32((tab.list == Frame.pullRequests ? BM_KEY_SHOW_PULL_REQUESTS : BM_KEY_SHOW_BUILDS).rawValue)
+            return
+        }
+
         if let hit = renderer.chips.first(where: { $0.rect.contains(point) }) {
+            runtime.inList(hit.list, of: model)
             if hit.overflow {
                 runtime.input.clickedOverflowRow = Int32(hit.row)
                 runtime.input.overflowFrom = hit.chip
@@ -135,9 +148,12 @@ final class MonitorView: NSView {
 
         // A click on a group toggles it, so the second press of a double click is dropped, or it
         // would close what the first opened.
-        if let index = renderer.rowRects.firstIndex(where: { $0.contains(point) }),
-           !(event.clickCount > 1 && index < model.rows.count && model.rows[index].isGroup) {
-            runtime.input.clickedRow = Int32(index)
+        if let hit = renderer.rowRects.first(where: { $0.rect.contains(point) }) {
+            let rows = model.lists[hit.list].rows
+            if !(event.clickCount > 1 && hit.row < rows.count && rows[hit.row].isGroup) {
+                runtime.inList(hit.list, of: model)
+                runtime.input.clickedRow = Int32(hit.row)
+            }
         }
     }
 
@@ -147,22 +163,81 @@ final class MonitorView: NSView {
         }
 
         let point = convert(event.locationInWindow, from: nil)
-        if let index = renderer.rowRects.firstIndex(where: { $0.contains(point) }) {
-            runtime.input.rightClickedRow = Int32(index)
+        if let hit = renderer.rowRects.first(where: { $0.rect.contains(point) }) {
+            runtime.inList(hit.list, of: model)
+            runtime.input.rightClickedRow = Int32(hit.row)
         }
     }
 
+    /// The wheel scrolls the list under the pointer, side by side, without taking the keyboard
+    /// from the other. Between the two, or over the header or footer, it scrolls neither, as on
+    /// Linux: there it would have scrolled whichever had the keyboard, which is not the one the
+    /// pointer is beside.
     override func scrollWheel(with event: NSEvent) {
         guard let runtime, let model, !model.isForm else {
             super.scrollWheel(with: event)
             return
         }
 
+        var kind: Int?
+        if !model.isSingle {
+            let point = convert(event.locationInWindow, from: nil)
+            // Its scroller included, which sits past its rows. A list not shown has an empty rect.
+            kind = renderer.listRects.firstIndex {
+                $0.width > 0 && $0.minX <= point.x && point.x < $0.maxX + runtime.scrollerWidth && $0.minY <= point.y && point.y < $0.maxY
+            }
+            if kind == nil {
+                return
+            }
+        }
+
+        let before = runtime.input.scrollDelta
         runtime.wheel(event, rowHeight: renderer.rowHeight)
+        // Named only once the wheel has turned a whole row, as Linux names it, so a part of a notch
+        // does not tell the session which list it was in.
+        if let kind, runtime.input.scrollDelta != before {
+            runtime.inList(kind, of: model)
+        }
+    }
+
+    /// Cmd+1 and Cmd+2 from wherever the keyboard is, the filter box included, which is where a key
+    /// equivalent reaches the view before the field editor has it: the same text filters both
+    /// lists, and the list beside the box is what someone typing a filter wants to see next.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let runtime, let model, !model.isForm, let key = listKey(event) {
+            runtime.input.key = Int32(key.rawValue)
+            return true
+        }
+
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// The keys that move between the two lists: Ctrl+Tab, and Ctrl+Shift+Tab, which with two
+    /// lists is the same list, Cmd+1 and Cmd+2.
+    private func listKey(_ event: NSEvent) -> BmKey? {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.keyCode == 48 && flags.contains(.control) {
+            return BM_KEY_NEXT_LIST
+        }
+
+        guard flags.contains(.command) && !flags.contains(.control) && !flags.contains(.option) else {
+            return nil
+        }
+
+        switch event.charactersIgnoringModifiers ?? "" {
+        case "1": return BM_KEY_SHOW_BUILDS
+        case "2": return BM_KEY_SHOW_PULL_REQUESTS
+        default: return nil
+        }
     }
 
     override func keyDown(with event: NSEvent) {
         guard let runtime, let model else {
+            return
+        }
+
+        if !model.isForm, let key = listKey(event) {
+            runtime.input.key = Int32(key.rawValue)
             return
         }
 
@@ -236,7 +311,13 @@ extension MonitorView: NSSearchFieldDelegate {
                 queueSearch()
             }
         default:
-            return false
+            // Ctrl+Tab, should the field editor take it as a command of its own, a tab to insert or
+            // the next control, before it is offered as a key equivalent.
+            guard let event = NSApp.currentEvent, event.type == .keyDown, event.keyCode == 48, event.modifierFlags.contains(.control) else {
+                return false
+            }
+
+            runtime.input.key = Int32(BM_KEY_NEXT_LIST.rawValue)
         }
 
         return true

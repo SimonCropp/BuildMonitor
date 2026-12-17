@@ -40,17 +40,26 @@ static class GitHubDesktop
     /// <param name="installed">Whether Desktop's link handler was found.</param>
     /// <param name="scanned">The code directory <paramref name="localRepos"/> was scanned from, or
     /// null.</param>
-    public static string? CloneLink(bool installed, string? scanned, ImmutableDictionary<string, string> localRepos, Build build)
+    public static string? CloneLink(bool installed, string? scanned, ImmutableDictionary<string, string> localRepos, Build build) =>
+        CloneLink(installed, scanned, localRepos, build.RepoName, build.RepoUrl);
+
+    /// <summary>
+    /// The same rule for a pull request's repository, which is named and linked as a build's is.
+    /// </summary>
+    public static string? CloneLink(SessionState state, PullRequest pullRequest) =>
+        CloneLink(state.GitHubDesktop, state.ScannedCodeDirectory, state.LocalRepos, pullRequest.RepoName, pullRequest.RepoUrl);
+
+    static string? CloneLink(bool installed, string? scanned, ImmutableDictionary<string, string> localRepos, string repoName, string? repoUrl)
     {
         if (!installed ||
             string.IsNullOrEmpty(scanned) ||
-            !RepoHosts.IsGitHub(build.RepoUrl) ||
-            LocalRepos.Find(localRepos, build) is not null)
+            !RepoHosts.IsGitHub(repoUrl) ||
+            LocalRepos.Find(localRepos, repoName) is not null)
         {
             return null;
         }
 
         // Desktop takes the repository's page as it is and adds the .git itself.
-        return $"{Scheme}://openRepo/{build.RepoUrl!.TrimEnd('/')}";
+        return $"{Scheme}://openRepo/{repoUrl!.TrimEnd('/')}";
     }
 }

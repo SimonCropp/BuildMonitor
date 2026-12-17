@@ -40,7 +40,11 @@ static class Fixtures
             Connections = [GitHub, Jenkins, Octopus],
             // Every pass grouped, as the fixtures' groups were drawn: the default keeps the newest
             // few out of their groups, and the fixtures hold only a few. RecentPassesTests covers it.
-            RecentPasses = 0
+            RecentPasses = 0,
+            // The builds alone, as the page is drawn for a service that cannot list pull requests:
+            // on, the GitHub connection would put every builds snapshot behind a tab. The pull
+            // request tests turn it on through PullRequestFixtures.Watching.
+            ShowPullRequests = false
         };
 
     public static SessionState Empty() =>
@@ -624,7 +628,9 @@ static class Fixtures
     {
         var state = MonitorSession.Resize(SessionState.Start(new()
         {
-            Connections = [GitHub]
+            Connections = [GitHub],
+            // The builds page alone, as Settings() draws it, for the reason given there.
+            ShowPullRequests = false
         }), 120, 30);
         return MonitorSession.ApplyPoll(state, GitHub.Id, [], GitHubBuilds(), Now - TimeSpan.FromSeconds(12));
     }

@@ -4,6 +4,7 @@
   "ShowOtherBranches": true,
   "ShowForksAndCollaborations": false,
   "NotifyOnFailure": true,
+  "ShowPullRequests": false,
   "Theme": "System",
   "PollIntervalSeconds": 30,
   "RunningPollIntervalSeconds": 10,

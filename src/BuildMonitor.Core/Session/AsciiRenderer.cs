@@ -30,6 +30,11 @@ static class AsciiRenderer
     const int indent = 4;
     // Beside a Directory field's box, where every head draws the button that asks for a folder.
     const string browse = " [ Browse ]";
+    // Between the two lists of a split window, and the border's mark where it crosses one.
+    const string divider = " | ";
+    // A pull request's row has no bar, an age for its timing, and at most one chip, so its columns
+    // are sized for those rather than for a build's.
+    const string widestPullRequestChips = "[Open dir]";
 
     public static string Render(Screen screen)
     {
@@ -37,29 +42,111 @@ static class AsciiRenderer
         var inner = columns - 4;
         var builder = new StringBuilder();
         var border = $"+{new string('-', columns - 2)}+";
+        var split = screen is {Panes.Arrangement: PaneArrangement.Split, PullRequests: not null};
+        // The builds' share of a split window, and the pull requests' after the divider.
+        var left = split ? Panes.BuildsWidth(inner, divider.Length) : inner;
+        var right = inner - divider.Length - left;
+        // Each border inside the window crosses the divider, so the two lists read as two boxes.
+        var crossed = split ? Crossed(border, left) : border;
         builder.Append(border).Append('\n');
-        builder.Append(Full(Justify(screen.Title, Subtitle(screen), inner), columns)).Append('\n');
-        builder.Append(border).Append('\n');
+        builder.Append(HeaderLine(screen, columns, inner, left, right)).Append('\n');
+        builder.Append(crossed).Append('\n');
 
         var body = Math.Max(1, screen.Rows - ScreenBuilder.Chrome);
-        var lines = screen.Builds is { } builds
-            ? BuildsLines(builds, inner)
-            : FormLines(screen.Form!, inner);
-        for (var index = 0; index < body; index++)
+        if (split)
         {
-            builder.Append(Full(index < lines.Count ? lines[index] : "", columns)).Append('\n');
+            var builds = BuildsLines(screen.Builds!, left, BuildsShape());
+            var pullRequests = BuildsLines(screen.PullRequests!, right, PullRequestShape());
+            for (var index = 0; index < body; index++)
+            {
+                var buildsLine = index < builds.Count ? builds[index] : "";
+                var pullRequestLine = index < pullRequests.Count ? pullRequests[index] : "";
+                builder.Append($"| {Fit(buildsLine, left)}{divider}{Fit(pullRequestLine, right)} |").Append('\n');
+            }
+        }
+        else
+        {
+            var lines = Shown(screen) switch
+            {
+                (Pane.PullRequests, { } page) => BuildsLines(page, inner, PullRequestShape()),
+                (_, { } page) => BuildsLines(page, inner, BuildsShape()),
+                _ => FormLines(screen.Form!, inner)
+            };
+            for (var index = 0; index < body; index++)
+            {
+                builder.Append(Full(index < lines.Count ? lines[index] : "", columns)).Append('\n');
+            }
         }
 
-        builder.Append(border).Append('\n');
+        builder.Append(crossed).Append('\n');
         builder.Append(Full(Justify(Buttons(screen), screen.Status, inner), columns)).Append('\n');
         builder.Append(border);
-        var text = Overlay(builder.ToString(), screen);
+        var text = Overlay(builder.ToString(), screen, split ? left : -1);
         // The kind before the words, as the tray line puts its icon before its tooltip: which icon a
         // balloon pops with is as much of what the user sees as what it says.
         var notification = screen.Notification is null
             ? ""
             : $"\nnotify: {screen.Notification.Kind} \"{screen.Notification.Title}\" \"{screen.Notification.Message}\"";
         return $"{text}\n{Tray(screen.Tray)}{notification}";
+    }
+
+    /// <summary>
+    /// The list a window with one list's width draws, and its page: the pull requests where their
+    /// tab is the one shown, the builds otherwise, and no page on a form.
+    /// </summary>
+    static (Pane Pane, BuildsPage? Page) Shown(Screen screen)
+    {
+        if (screen is {Panes.Active: Pane.PullRequests, PullRequests: { } pullRequests})
+        {
+            return (Pane.PullRequests, pullRequests);
+        }
+
+        return (Pane.Builds, screen.Builds);
+    }
+
+    /// <summary>
+    /// The line under the top border. With the builds alone, the title and then what
+    /// <see cref="Subtitle"/> says. Behind tabs, the tab strip takes the title's place, and the
+    /// counts move into the tabs. Side by side, each list's tab sits over it, the filter box over
+    /// the pull requests at the right, where it sits in every other arrangement.
+    /// </summary>
+    static string HeaderLine(Screen screen, int columns, int inner, int left, int right)
+    {
+        if (screen is not {Panes: { } panes, Builds: { } builds})
+        {
+            return Full(Justify(screen.Title, Subtitle(screen), inner), columns);
+        }
+
+        var filter = Filter(builds);
+        if (panes.Arrangement == PaneArrangement.Split)
+        {
+            var pullRequestTab = Tab(panes, Pane.PullRequests);
+            return $"| {Fit(Tab(panes, Pane.Builds), left)}{divider}{Justify(pullRequestTab, filter, right)} |";
+        }
+
+        var strip = string.Join(' ', panes.Tabs.Select(_ => Tab(panes, _.Pane)));
+        return Full(Justify(strip, filter, inner), columns);
+    }
+
+    /// <summary>
+    /// A list's tab, its name and its counts: starred where it is the one shown or the one with the
+    /// keyboard, which the pixel heads draw as the raised tab.
+    /// </summary>
+    static string Tab(PaneLayout panes, Pane pane)
+    {
+        var tab = panes.Tabs.First(_ => _.Pane == pane);
+        var marker = panes.Active == pane ? "*" : "";
+        return $"[{marker}{tab.Label}: {tab.Count}{marker}]";
+    }
+
+    /// <summary>
+    /// The border, with the divider's mark where it crosses it.
+    /// </summary>
+    static string Crossed(string border, int left)
+    {
+        var chars = border.ToCharArray();
+        chars[2 + left + 1] = '+';
+        return new(chars);
     }
 
     /// <summary>
@@ -70,18 +157,35 @@ static class AsciiRenderer
     {
         if (screen.Builds is { } builds)
         {
-            // The cross only where there is text to clear, as every head draws it: a box that is
-            // already empty offers nothing to press.
-            var clear = builds.Search.Length > 0 ? clearSearch : "";
-            return $"{builds.Header}  Filter: [{Fit(builds.Search, searchWidth)}]{clear}";
+            return $"{builds.Header}  {Filter(builds)}";
         }
 
         return screen.Form?.Title ?? "";
     }
 
+    /// <summary>
+    /// The filter box. The cross only where there is text to clear, as every head draws it: a box
+    /// that is already empty offers nothing to press.
+    /// </summary>
+    static string Filter(BuildsPage page)
+    {
+        var clear = page.Search.Length > 0 ? clearSearch : "";
+        return $"Filter: [{Fit(page.Search, searchWidth)}]{clear}";
+    }
+
     // Builds page
 
-    static List<string> BuildsLines(BuildsPage page, int inner)
+    /// <summary>
+    /// What a list's rows need room for beyond their names and details: whether the bar is drawn,
+    /// how wide the timing is, and how wide the chips may get.
+    /// </summary>
+    static (bool Bar, int Timing, int Chips) BuildsShape() =>
+        (true, timingWidth, widestChips.Length);
+
+    static (bool Bar, int Timing, int Chips) PullRequestShape() =>
+        (false, Progress.WidestAge.Length, widestPullRequestChips.Length);
+
+    static List<string> BuildsLines(BuildsPage page, int inner, (bool Bar, int Timing, int Chips) shape)
     {
         if (page.Rows.Count == 0)
         {
@@ -121,7 +225,7 @@ static class AsciiRenderer
             author = Math.Min(authors.Select(_ => _.Length).DefaultIfEmpty().Max(), maximumAuthor);
         }
 
-        var layout = Layout(inner, page.Providers, longestName, longestDetail, author);
+        var layout = Layout(inner, page.Providers, longestName, longestDetail, author, shape);
         return page.Rows.Select(_ => RowLine(_, layout)).ToList();
     }
 
@@ -151,27 +255,29 @@ static class AsciiRenderer
     /// chip rather than cutting the names short. Only once no chip but that one fits does the bar
     /// go, and then the names shrink.
     /// </summary>
-    static (int Name, int Detail, bool Provider, bool Bar, int Author, int Chips) Layout(int inner, bool provider, int longestName, int longestDetail, int author)
+    static (int Name, int Detail, bool Provider, bool Bar, int Timing, int Author, int Chips) Layout(int inner, bool provider, int longestName, int longestDetail, int author, (bool Bar, int Timing, int Chips) shape)
     {
         var name = Math.Max(minimumName, longestName);
         var detail = Math.Min(longestDetail, maximumDetail);
-        var bar = true;
+        var bar = shape.Bar;
+        var timing = shape.Timing;
+        var widest = shape.Chips;
         while (true)
         {
             // Marker, glyph and timing, the provider, the bar and the author when shown, and a space
             // before every cell but the first.
-            var cells = 2 + timingWidth + (provider ? providerWidth + 1 : 0) + (bar ? barWidth + 1 : 0) + (author > 0 ? author + 1 : 0) + 5;
+            var cells = 2 + timing + (provider ? providerWidth + 1 : 0) + (bar ? barWidth + 1 : 0) + (author > 0 ? author + 1 : 0) + 5;
             // What the name, detail and chips share.
             var available = inner - cells;
             var spare = available - name - detail;
-            if (spare >= widestChips.Length)
+            if (spare >= widest)
             {
-                return (name, available - name - widestChips.Length, provider, bar, author, widestChips.Length);
+                return (name, available - name - widest, provider, bar, timing, author, widest);
             }
 
             if (spare >= overflow.Length)
             {
-                return (name, detail, provider, bar, author, spare);
+                return (name, detail, provider, bar, timing, author, spare);
             }
 
             if (bar)
@@ -182,11 +288,11 @@ static class AsciiRenderer
 
             var names = available - overflow.Length;
             var shrunk = Math.Clamp(name, minimumName, Math.Max(minimumName, names - Math.Min(minimumDetail, detail)));
-            return (shrunk, Math.Max(1, names - shrunk), provider, false, author, overflow.Length);
+            return (shrunk, Math.Max(1, names - shrunk), provider, false, timing, author, overflow.Length);
         }
     }
 
-    static string RowLine(BuildRow row, (int Name, int Detail, bool Provider, bool Bar, int Author, int Chips) layout)
+    static string RowLine(BuildRow row, (int Name, int Detail, bool Provider, bool Bar, int Timing, int Author, int Chips) layout)
     {
         var marker = row.Selected ? '>' : ' ';
         List<string> cells =
@@ -208,7 +314,7 @@ static class AsciiRenderer
             cells.Add(Bar(row.Progress));
         }
 
-        cells.Add(Fit(row.Timing, timingWidth));
+        cells.Add(Fit(row.Timing, layout.Timing));
         if (layout.Author > 0)
         {
             cells.Add(Fit(row.Author, layout.Author));
@@ -409,7 +515,10 @@ static class AsciiRenderer
     /// over the frame. Anchored one line under its row, inset from the left, or for the drop down
     /// of a row's overflow chip, under that chip.
     /// </summary>
-    static string Overlay(string text, Screen screen)
+    /// <param name="split">The builds' width in a split window, or -1, so a menu hangs from the
+    /// left edge of the list it was opened on, and a drop down looks for its chip in that list's half
+    /// of the line alone.</param>
+    static string Overlay(string text, Screen screen, int split)
     {
         if (screen.Menu is not { } menu ||
             menu.Items.Count == 0)
@@ -421,11 +530,26 @@ static class AsciiRenderer
         var width = menu.Items.Max(_ => _.Label.Length) + 2;
         // Border, title, separator: three lines sit above the first body row.
         var top = 3 + menu.Row + 1;
-        var left = 4;
+        // The list's first column, and where its half of the line ends.
+        var start = 2;
+        var end = lines[top - 1].Length;
+        if (split >= 0)
+        {
+            if (menu.Pane == Pane.PullRequests)
+            {
+                start = 2 + split + divider.Length;
+            }
+            else
+            {
+                end = 2 + split;
+            }
+        }
+
+        var left = start + 2;
         if (menu.Overflow)
         {
             var anchor = lines[top - 1];
-            var chip = new string(anchor).LastIndexOf(overflow, StringComparison.Ordinal);
+            var chip = new string(anchor, 0, end).LastIndexOf(overflow, StringComparison.Ordinal);
             if (chip >= 0)
             {
                 // Kept inside the grid when the chip sits near its right edge.

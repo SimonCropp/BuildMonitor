@@ -38,5 +38,7 @@ enum Verb
     // never with the bytes.
     Triage,
     // The failed builds the user deferred, which List leaves out.
-    Deferred
+    Deferred,
+    // The open pull requests waiting on the user's review, and their own.
+    PullRequests
 }

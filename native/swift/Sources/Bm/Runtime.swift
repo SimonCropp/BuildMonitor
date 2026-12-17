@@ -17,8 +17,9 @@ final class Runtime {
     /// Where the window was left, which the window is made at in place of centred.
     private var placement: BmPlacement?
     private var title = "BuildMonitor"
-    private var scroller: KnobScroller?
-    private var scrollerWidth: CGFloat = 0
+    /// One a list, by BmListKind: side by side each list scrolls on its own.
+    private var scrollers: [KnobScroller] = []
+    private(set) var scrollerWidth: CGFloat = 0
     private var menuShown = false
     private var edits: [(Int32, String)] = []
     private var changedValue: [UInt8] = []
@@ -112,7 +113,7 @@ final class Runtime {
         self.view = view
         self.window = window
         self.delegate = delegate
-        makeScroller(in: view, renderer)
+        scrollers = [Frame.builds, Frame.pullRequests].map { makeScroller(in: view, renderer, list: $0) }
     }
 
     /// Before a tray with no window has been shown, a quit is still one to answer.
@@ -120,18 +121,27 @@ final class Runtime {
         NSApplication.shared.delegate = terminateGuard
     }
 
-    /// The rows' scrollbar, a strip of its own beside them, whose knob is followed as it is
+    /// A list's scrollbar, a strip of its own beside its rows, whose knob is followed as it is
     /// dragged: see `KnobScroller`.
-    private func makeScroller(in view: MonitorView, _ renderer: BuildsRenderer) {
+    private func makeScroller(in view: MonitorView, _ renderer: BuildsRenderer, list: Int) -> KnobScroller {
         let scroller = KnobScroller.legacy(in: view, target: target, action: #selector(ControlTarget.scrolled(_:)))
         scroller.knobStyle = Palette.light ? .dark : .light
+        scroller.isHidden = true
         scroller.knobDragged = { [unowned self] in
-            self.knobDragged(to: $0)
+            self.knobDragged(list: list, to: $0)
         }
 
-        self.scroller = scroller
         scrollerWidth = scroller.frame.width
         renderer.rightInset = scrollerWidth
+        return scroller
+    }
+
+    /// What a click or the wheel was in, where the page holds two lists. Where it holds the builds
+    /// alone, every index is theirs and the input names no list, as before there were two.
+    func inList(_ kind: Int, of frame: Frame) {
+        if !frame.isSingle {
+            input.list = Int32(kind)
+        }
     }
 
     func present(_ frame: Frame) {
@@ -147,10 +157,10 @@ final class Runtime {
 
         view.model = frame
         view.needsDisplay = true
+        // Places the scrollers too: see `position`.
         view.displayIfNeeded()
         // After drawing, which is what places the rows the tips are over.
         view.refreshToolTips()
-        position(frame)
         pump()
         popMenu(frame)
         measure()
@@ -161,7 +171,7 @@ final class Runtime {
     /// while the view is drawn. The tips are asked again all the same, since a resize draws inside
     /// the pump and moves the rows under them with no new screen.
     func pumpUnchanged() {
-        if let view, let model = view.model, !model.isForm, model.rows.isEmpty, model.loading {
+        if let view, let model = view.model, model.spinning {
             view.needsDisplay = true
             view.displayIfNeeded()
         }
@@ -178,47 +188,69 @@ final class Runtime {
         }
 
         NSApplication.shared.appearance = NSAppearance(named: Palette.light ? .aqua : .darkAqua)
-        scroller?.knobStyle = Palette.light ? .dark : .light
+        for scroller in scrollers {
+            scroller.knobStyle = Palette.light ? .dark : .light
+        }
+
         view?.form.retheme()
     }
 
-    private func position(_ frame: Frame) {
-        guard let view, let scroller, let renderer else {
+    /// Each list's scroller beside its rows, hidden for a list not shown or one whose rows all fit.
+    /// Called from every draw of the view, which is what lays the lists out, so it moves with them
+    /// through a resize. A frame is assigned only when it moved, since each assignment lays the
+    /// scroller out again.
+    func position(_ frame: Frame) {
+        guard view != nil, let renderer else {
             return
         }
 
-        let body = renderer.bodyRect
-        let hidden = frame.isForm || frame.totalRows <= frame.rows.count
-        scroller.isHidden = hidden
-        scroller.frame = NSRect(x: view.bounds.maxX - scrollerWidth, y: body.minY, width: scrollerWidth, height: max(1, body.height))
-        // Assigned during a drag of the knob as at any other time: `KnobScroller` reports where a
-        // drag has got to without moving the knob, so this is what moves it.
-        travel(of: frame, renderer).apply(to: scroller)
+        for (kind, scroller) in scrollers.enumerated() {
+            let list = frame.lists[kind]
+            let hidden = frame.isForm || !frame.shows(kind) || list.totalRows <= list.rows.count
+            if scroller.isHidden != hidden {
+                scroller.isHidden = hidden
+            }
+
+            if hidden {
+                continue
+            }
+
+            let rect = renderer.scrollerRect(kind, width: scrollerWidth)
+            if scroller.frame != rect {
+                scroller.frame = rect
+            }
+
+            // Assigned during a drag of the knob as at any other time: `KnobScroller` reports where
+            // a drag has got to without moving the knob, so this is what moves it.
+            travel(of: list, renderer).apply(to: scroller)
+        }
     }
 
     /// The rows as the scroller counts them.
-    private func travel(of frame: Frame, _ renderer: BuildsRenderer) -> ScrollerTravel {
-        ScrollerTravel(top: Int(frame.scrollTop), visible: renderer.bodyRows, total: Int(frame.totalRows))
+    private func travel(of list: Frame.List, _ renderer: BuildsRenderer) -> ScrollerTravel {
+        ScrollerTravel(top: Int(list.scrollTop), visible: renderer.bodyRows, total: Int(list.totalRows))
     }
 
     /// Translates wherever the scroller was grabbed into a first visible row. What reaches here is
     /// what AppKit tracked itself, which is a press in the slot.
     func scrolled(_ scroller: NSScroller) {
-        guard let frame = view?.model, let renderer else {
+        guard let frame = view?.model, let renderer, let kind = scrollers.firstIndex(where: { $0 === scroller }) else {
             return
         }
 
-        input.scrollTo = travel(of: frame, renderer).row(for: scroller.hitPart, value: scroller.doubleValue)
+        inList(kind, of: frame)
+        input.scrollTo = travel(of: frame.lists[kind], renderer).row(for: scroller.hitPart, value: scroller.doubleValue)
     }
 
     /// The knob dragged to `value` of the way along its travel. AppKit's own tracking loop left
     /// the rows still until the knob was let go.
-    private func knobDragged(to value: Double) {
+    private func knobDragged(list kind: Int, to value: Double) {
         guard let frame = view?.model, let renderer else {
             return
         }
 
-        input.scrollTo = travel(of: frame, renderer).row(at: value)
+        inList(kind, of: frame)
+        input.scrollTo = travel(of: frame.lists[kind], renderer).row(at: value)
     }
 
     /// Down the rows positive, as the ABI counts a scroll, where AppKit counts up the screen. One
@@ -251,7 +283,7 @@ final class Runtime {
             return
         }
 
-        guard !menuShown, let view, let renderer, frame.menuRow >= 0, Int(frame.menuRow) < renderer.rowRects.count else {
+        guard !menuShown, let view, let renderer, let row = renderer.rowRect(list: frame.menuList, row: Int(frame.menuRow)) else {
             return
         }
 
@@ -269,10 +301,10 @@ final class Runtime {
             menu.addItem(item)
         }
 
-        // A drop down hangs under the overflow chip that opened it, a context menu under its row.
-        let row = renderer.rowRects[Int(frame.menuRow)]
+        // A drop down hangs under the overflow chip that opened it, a context menu under its row, in
+        // whichever list that row is.
         var anchor = CGPoint(x: row.minX + 24, y: row.maxY)
-        if frame.menuOverflow, let chip = renderer.chips.last(where: { $0.overflow && $0.row == Int(frame.menuRow) }) {
+        if frame.menuOverflow, let chip = renderer.chips.last(where: { $0.overflow && $0.list == frame.menuList && $0.row == Int(frame.menuRow) }) {
             anchor = CGPoint(x: chip.rect.minX, y: chip.rect.maxY)
         }
 
@@ -314,8 +346,10 @@ final class Runtime {
             return
         }
 
-        renderer.layout(size: view?.bounds.size ?? size)
+        let measured = view?.bounds.size ?? size
+        renderer.layout(size: measured)
         input.rows = Int32(renderer.bodyRows)
+        input.columns = renderer.columns(width: measured.width)
     }
 
     /// Whether the window is minimized, into the input every poll, as a state rather than an event.
@@ -345,8 +379,18 @@ final class Runtime {
         }
 
         let point = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        guard view.bounds.contains(point), let hit = renderer.chips.first(where: { $0.rect.contains(point) }) else {
+        guard view.bounds.contains(point), let model = view.model, let hit = renderer.chips.first(where: { $0.rect.contains(point) }) else {
             return
+        }
+
+        // Counted in the list it is over. Where a click or the wheel already named the other list,
+        // it is dropped rather than read as a row of that one.
+        if !model.isSingle {
+            if input.list < 0 {
+                input.list = Int32(hit.list)
+            } else if input.list != Int32(hit.list) {
+                return
+            }
         }
 
         input.hoveredChipRow = Int32(hit.row)
@@ -418,7 +462,7 @@ final class Runtime {
         view = nil
         renderer = nil
         delegate = nil
-        scroller = nil
+        scrollers = []
         trayApp = false
         menuShown = false
         presentedGeneration = nil
@@ -447,6 +491,7 @@ final class Runtime {
         input.scrollDelta = 0
         input.scrollTo = -1
         input.closeRequested = 0
+        input.list = -1
     }
 }
 

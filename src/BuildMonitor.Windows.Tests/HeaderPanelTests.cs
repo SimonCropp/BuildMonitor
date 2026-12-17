@@ -52,6 +52,62 @@ public class HeaderPanelTests
         await Assert.That(cross.Visible).IsFalse();
     }
 
+    /// <summary>
+    /// A tab asks for its list rather than showing it, so the session decides, and the ask is
+    /// reported once.
+    /// </summary>
+    [Test]
+    public async Task AClickOnATabAsksForItsList()
+    {
+        using var panel = new HeaderPanel
+        {
+            Width = 1000
+        };
+        var screen = ScreenBuilder.Build(PullRequestFixtures.WithPullRequests(), Fixtures.Now);
+        panel.Apply(screen.Builds!.Header, "", screen.Panes);
+        var tab = Tabs(panel).Single(_ => _.Tab.Pane == Pane.PullRequests);
+        typeof(Control).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(tab, [EventArgs.Empty]);
+        await Assert.That(panel.DrainTab()).IsEqualTo(CommandKind.ShowPullRequestsPane);
+        await Assert.That(panel.DrainTab()).IsEqualTo(CommandKind.None);
+    }
+
+    /// <summary>
+    /// Side by side, each tab stands over its own list: the builds' within their half, and the pull
+    /// requests' past the line between the two.
+    /// </summary>
+    [Test]
+    public async Task SideBySideEachTabStandsOverItsList()
+    {
+        using var panel = new HeaderPanel
+        {
+            Width = 1600
+        };
+        var screen = ScreenBuilder.Build(PullRequestFixtures.Split(), Fixtures.Now);
+        panel.Apply(screen.Builds!.Header, "", screen.Panes);
+        var split = PanesPanel.SplitAt(panel, panel.Width);
+        await Assert.That(Tabs(panel).Single(_ => _.Tab.Pane == Pane.Builds).Right).IsLessThanOrEqualTo(split);
+        await Assert.That(Tabs(panel).Single(_ => _.Tab.Pane == Pane.PullRequests).Left).IsGreaterThan(split);
+    }
+
+    /// <summary>
+    /// With one list there are no tabs, and the header is the counts' line it always was.
+    /// </summary>
+    [Test]
+    public async Task OneListHasNoTabs()
+    {
+        using var panel = new HeaderPanel
+        {
+            Width = 1000
+        };
+        var screen = ScreenBuilder.Build(Fixtures.WithBuilds(), Fixtures.Now);
+        panel.Apply(screen.Builds!.Header, "", screen.Panes);
+        await Assert.That(screen.Panes).IsNull();
+        await Assert.That(Tabs(panel).All(_ => _.Tab.Label.Length == 0)).IsTrue();
+    }
+
+    static IEnumerable<TabButton> Tabs(HeaderPanel panel) =>
+        Descendants(panel).OfType<TabButton>();
+
     static TextBox Box(HeaderPanel panel) =>
         Descendants(panel).OfType<TextBox>().Single();
 

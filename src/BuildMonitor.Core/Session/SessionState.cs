@@ -83,6 +83,52 @@ record SessionState(
     public ImmutableDictionary<string, BranchVerdict> Verdicts { get; init; } = ImmutableDictionary<string, BranchVerdict>.Empty;
 
     /// <summary>
+    /// The open pull requests waiting on the user's review and those they opened, from every
+    /// connection that lists them, each once however many connections list it. Apart from
+    /// <see cref="Connections"/>, as <see cref="Verdicts"/> is: the connections are part of what the
+    /// rows are cached on, and a pull request poll would otherwise sort every build again. Only
+    /// ever in memory, since a restart polls them again. The filters are not applied here, so an
+    /// exclude added since the last poll hides its pull requests at once; see
+    /// <see cref="PullRequestList.Shown"/>.
+    /// </summary>
+    public ImmutableArray<PullRequest> PullRequests { get; init; } = [];
+
+    /// <summary>
+    /// How each connection's last pull request poll went, by connection id.
+    /// </summary>
+    public ImmutableDictionary<string, PullRequestPoll> PullRequestPolls { get; init; } = ImmutableDictionary<string, PullRequestPoll>.Empty;
+
+    /// <summary>
+    /// The list shown behind the tabs, or the one the keyboard goes to side by side. Kept when the
+    /// page holds the builds alone, so widening and narrowing the window, or turning pull requests
+    /// off and on, comes back to the list that was being read. What it means this frame is
+    /// <see cref="ActivePane"/>.
+    /// </summary>
+    public Pane Pane { get; init; }
+
+    /// <summary>
+    /// The pull request list's selection and scroll, as <see cref="SelectedRow"/> and
+    /// <see cref="ScrollTop"/> are the builds'. Counted in <see cref="PullRequestProjection.Rows"/>.
+    /// </summary>
+    public ListPosition PullRequestPosition { get; init; }
+
+    /// <summary>
+    /// The pull request sections closed from their row. Open is the default for the two that hold
+    /// what is waiting on the user, which is the reason to look; the user's own that wait only on a
+    /// review start closed, as a group of passing builds does, having nothing for them to do. Only
+    /// ever in memory, as the pull requests are.
+    /// </summary>
+    public ImmutableHashSet<PullRequestSection> ClosedSections { get; init; } = [PullRequestSection.Waiting];
+
+    /// <summary>
+    /// The list keys, the wheel and a head that names no list act on: <see cref="Pane"/>, unless
+    /// the page holds the builds alone. Read rather than stored, so a window narrowed past the
+    /// split, or pull requests turned off, can never leave the keyboard on a list no one can see.
+    /// </summary>
+    public Pane ActivePane =>
+        Panes.Arrangement(this) == PaneArrangement.Single ? Pane.Builds : Pane;
+
+    /// <summary>
     /// The AI apps this machine has a link handler for, as <see cref="Assistants.Installed"/> last
     /// found them: at startup, on opening the options, and at each triage. Held here because the
     /// options and the triage chip's hover say which app a triage opens, and the screen is built

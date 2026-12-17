@@ -1,0 +1,41 @@
+﻿+----------------------------------------------------------------------------------------------------------------------+
+| [Builds: 6 pipelines, 1 failing, 4 running] [*Pull requests: 0 to review, 0 yours*]       Filter: [                ] |
++----------------------------------------------------------------------------------------------------------------------+
+| GitHub: Searching for pull requests failed: Bad credentials                                                          |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+| [Refresh] [Connections] [Options] [Filters] [Hide] GitHub pull requests: Searching for pull requests failed: Bad cr> |
++----------------------------------------------------------------------------------------------------------------------+
+tray: Failed "BuildMonitor: Verify failing, 4 running"
+  Open
+  Pull requests
+  Refresh
+  Connections
+  Options
+  Filters
+  Open logs
+  Raise issue
+  Update
+  Exit

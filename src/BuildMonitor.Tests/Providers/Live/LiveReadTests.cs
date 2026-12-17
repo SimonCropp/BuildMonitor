@@ -350,6 +350,45 @@ public class LiveReadTests
     }
 
     /// <summary>
+    /// The pull requests waiting on the user, from the one request the provider sends for them.
+    /// On GitHub, also that GraphQL's search reads @me as the REST search does: the canned tests
+    /// cannot say whether it does, and a search that does not would come back empty rather than
+    /// fail. The two are compared up to the most one search lists.
+    /// </summary>
+    [Test]
+    [MethodDataSource(typeof(LiveSettings), nameof(LiveSettings.ProviderIds))]
+    [Timeout(LiveSettings.ReadTimeout)]
+    public async Task PullRequests(string providerId, Cancel cancel)
+    {
+        var live = LiveConnection.Require(providerId);
+        if (!live.Descriptor.ListsPullRequests)
+        {
+            Skip.Test($"{providerId}: the service cannot list pull requests yet.");
+        }
+
+        var context = live.Context(new());
+        var pullRequests = await live.Provider.FetchPullRequests(context, cancel);
+        var review = pullRequests.Count(_ => _.Role == PullRequestRole.Review);
+        LiveLog.Line($"{providerId}: {review} to review, {pullRequests.Count - review} authored");
+        foreach (var pullRequest in pullRequests.Take(20))
+        {
+            LiveLog.Detail($"  {pullRequest.Role} {pullRequest.RepoName}#{pullRequest.Number} {pullRequest.Checks} {pullRequest.Review} {pullRequest.Url}");
+        }
+
+        await Assert.That(pullRequests.All(_ => _.Url.Length > 0 && _.RepoName.Contains('/'))).IsTrue();
+        if (providerId != "github" ||
+            context.Scope("owner").Length > 0)
+        {
+            return;
+        }
+
+        var rest = await context.Http.Get("search/issues?q=is:pr+is:open+author:@me+archived:false&per_page=1", GitHubContext.Default.GitHubSearch, cancel);
+        var authored = pullRequests.Count - review;
+        await Assert.That(authored).IsEqualTo(Math.Min(rest.TotalCount, GitHubProvider.PullRequestsPerSearch))
+            .Because("GraphQL's search should read author:@me as the REST search does");
+    }
+
+    /// <summary>
     /// The files the sandbox's failed build published, listed and then downloaded. Nothing else
     /// here asks a service for an artifact, so this is the only check that the ids a listing gives
     /// are ones the download route accepts.

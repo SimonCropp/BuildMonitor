@@ -97,6 +97,17 @@ The pipelines whose own latest build failed. A pull request or other branch fail
  * "Which failing builds do I have checked out locally?"
 
 
+### `list_pull_requests`
+
+The open pull requests waiting on the user, as the window's [pull requests](tray.md#pull-requests) list them, while [Show GitHub pull requests](options.md#show-github-pull-requests) is on in Options, as it is by default: those they were asked to review, through a team as well as by name, oldest first, then those they opened, with the ones waiting on them first, which are those with changes requested, failing checks or a conflict. Each says how its checks stand, across every CI service that reports to the host rather than only those BuildMonitor watches, where its review stands, whether it is a draft or in conflict, its branch, and the `directory` of a local checkout of its repository where there is one. An optional `role`, `review` or `authored`, keeps one kind.
+
+`watching` is false while the option is off, and the list is then empty for that reason alone. `problems` names a connection that has not been asked yet or whose last ask failed, so an empty list from a connection that could not say is not mistaken for nothing waiting. Only GitHub connections are asked so far. A pull request two connections both see is listed once.
+
+ * "What should I review?"
+ * "Where are my pull requests? Is anything waiting on me?"
+ * "Check out the oldest review request and review it."
+
+
 ### `get_build`
 
 One build by key: its status, commit, author and links, and whether it can be retried or cancelled.

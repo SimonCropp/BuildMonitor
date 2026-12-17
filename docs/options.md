@@ -83,6 +83,16 @@ Prefixes are added from here or from the [row's own menu](tray.md#the-window), w
 How many of the most recent passing builds keep a row of their own rather than joining their group, 5 unless changed, from 0 to 50. Without it a build that has gone green folds into its group at once, and nothing on the screen says what has passed since. The newest are those queued most recently, which is the order the passing rows already sit in, so these are the first green rows. Older passes group as before, and a group left with one member is a plain row. With a filter typed, the count is taken from the builds that match. 0 groups every pass.
 
 
+## Pull requests
+
+
+### Show GitHub pull requests
+
+On by default. Each GitHub connection is also asked for the open pull requests waiting on the signed in account: those it was asked to review, through a team it is on as well as by name, and those it opened. The window lists them behind a tab beside the builds, or beside the builds themselves once it is wide enough (see [Pull requests](tray.md#pull-requests)). The MCP server's [`list_pull_requests`](mcp.md#list_pull_requests) and `buildmonitor status` list them too, and the tray icon's tooltip counts the reviews requested. Off, none of this is asked for, which saves the requests it costs.
+
+Both kinds come back in one GraphQL search, at most 50 of each, polled at the [poll interval](#poll-intervals) but no more often than once a minute, and every five minutes while the window is hidden, minimized or the computer is locked. A connection named for an organization or user keeps only the pull requests in its repositories, and the [exclude filters](filters.md) leave out those of a repository they exclude. A failed search, a rate limit included, backs off on its own and keeps the pull requests it last found, without holding up that connection's builds.
+
+
 ## Polling
 
 

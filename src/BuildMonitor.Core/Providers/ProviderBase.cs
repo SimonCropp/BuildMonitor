@@ -87,6 +87,14 @@ abstract class ProviderBase : IProvider
         throw new NotSupportedException($"{Descriptor.Name} holds no repositories");
 
     /// <summary>
+    /// Virtual rather than abstract, as <see cref="FateOf"/> is: only a service that holds the
+    /// repositories has pull requests, and of those only the ones whose descriptors say
+    /// <see cref="ProviderDescriptor.ListsPullRequests"/> can list them yet. Nothing asks the rest.
+    /// </summary>
+    public virtual Task<IReadOnlyList<PullRequest>> FetchPullRequests(ProviderContext context, Cancel cancel) =>
+        throw new NotSupportedException($"{Descriptor.Name} cannot list pull requests");
+
+    /// <summary>
     /// A repository's path under this connection's <see cref="RepositoryRoot"/>, "owner/name" or a
     /// group's longer one, unescaped, or null for an address that is not under it. Unescaped, so each
     /// provider escapes it as its own routes want: GitLab takes the whole path as one segment, Azure

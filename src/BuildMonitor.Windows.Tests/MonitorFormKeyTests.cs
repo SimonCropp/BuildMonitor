@@ -19,6 +19,12 @@ public class MonitorFormKeyTests
     [Arguments(Keys.Enter, false, false, CommandKind.OpenBuild)]
     [Arguments(Keys.F5, false, false, CommandKind.Refresh)]
     [Arguments(Keys.Escape, false, false, CommandKind.Hide)]
+    [Arguments(Keys.Tab, true, false, CommandKind.NextPane)]
+    [Arguments(Keys.Tab, true, true, CommandKind.NextPane)]
+    [Arguments(Keys.Tab, false, false, CommandKind.None)]
+    [Arguments(Keys.D1, true, false, CommandKind.ShowBuildsPane)]
+    [Arguments(Keys.D2, true, false, CommandKind.ShowPullRequestsPane)]
+    [Arguments(Keys.D2, false, false, CommandKind.None)]
     public async Task OnTheBuildsPage(Keys key, bool control, bool shift, CommandKind command) =>
         await Assert.That(MonitorForm.Command(key, control, shift, form: false)).IsEqualTo(command);
 
@@ -29,6 +35,8 @@ public class MonitorFormKeyTests
     [Arguments(Keys.R, true, false, CommandKind.None)]
     [Arguments(Keys.OemPeriod, true, false, CommandKind.None)]
     [Arguments(Keys.Apps, false, false, CommandKind.None)]
+    [Arguments(Keys.Tab, true, false, CommandKind.None)]
+    [Arguments(Keys.D2, true, false, CommandKind.None)]
     [Arguments(Keys.Escape, false, false, CommandKind.CancelForm)]
     public async Task OnAForm(Keys key, bool control, bool shift, CommandKind command) =>
         await Assert.That(MonitorForm.Command(key, control, shift, form: true)).IsEqualTo(command);

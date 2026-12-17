@@ -87,5 +87,12 @@ public enum CommandKind
     // The older run still running that the selected queued run waits on: its page, and cancelling
     // it, which is what frees a queue a run stuck in progress holds.
     OpenBlocker,
-    CancelBlocker
+    CancelBlocker,
+    // Shows a list, or focuses it beside the other: a click on its tab, Ctrl+1 and Ctrl+2. At the
+    // end, as every kind added since the keys were numbered is, so a head's numbers still mean
+    // what they meant.
+    ShowBuildsPane,
+    ShowPullRequestsPane,
+    // The other list: Ctrl+Tab.
+    NextPane
 }

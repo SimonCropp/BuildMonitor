@@ -20,6 +20,7 @@
     <ProjectReference Include="..\BuildMonitor.Core\BuildMonitor.Core.csproj" />
     <!-- The canonical states, shared with the text snapshots so both tiers describe one thing. -->
     <Compile Include="..\BuildMonitor.Tests\Fixtures.cs" Link="Fixtures.cs" />
+    <Compile Include="..\BuildMonitor.Tests\PullRequestFixtures.cs" Link="PullRequestFixtures.cs" />
     <PackageReference Include="TUnit" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
   </ItemGroup>

@@ -30,5 +30,7 @@ static class McpInstructions
         The builds are as of the tray's last poll. To tell the user when a build finishes, call wait_for_build, which returns once it has. A running build is already polled often near when it should finish, so it needs no refresh. A pipeline that has been quiet is polled less often. After a push, wait_for_build with nextRun has the tray poll it, and with wholePush waits for every pipeline the push started; to list it instead, call refresh with the key of one of its builds, then list again after a few seconds: refresh returns before the poll has run. Missing or stale builds for a service usually mean its connection is failing, and list_connections says why. Only the user can sign in again, from the tray.
 
         Use retry_build, cancel_build and run_build_next only when asked, not to test a theory: they change the user's CI. run_build_next only suits a build still waiting on a service that can reorder its queue, which the build's canRunNext says. To work through several failures at once, the user can run the triage prompt.
+
+        list_pull_requests lists the open pull requests waiting on the user: those they were asked to review, and their own. Use it for "what should I review?" or "where are my pull requests?". Each carries a directory where its repository is checked out on this machine, to review from.
         """;
 }

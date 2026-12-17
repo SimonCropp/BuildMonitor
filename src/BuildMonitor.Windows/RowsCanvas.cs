@@ -1,8 +1,10 @@
 /// <summary>
-/// The builds page, owner drawn: one row per <see cref="BuildRow"/> with a status square, a
-/// provider icon, the names with the run and branch as links, a progress bar and chips for the pull
-/// request and the actions. Hit rectangles are recorded as the rows are drawn, so a click resolves
-/// against what was actually on screen.
+/// One list of the builds page, owner drawn: one row per <see cref="BuildRow"/> with a status
+/// square, a provider icon, the names with the run and branch as links, a progress bar and chips
+/// for the pull request and the actions. Hit rectangles are recorded as the rows are drawn, so a
+/// click resolves against what was actually on screen. The pull requests are drawn by another of
+/// these, as their rows are composed as a build's are: only the columns that no pull request fills
+/// are left out.
 /// </summary>
 sealed class RowsCanvas : Control
 {
@@ -51,13 +53,23 @@ sealed class RowsCanvas : Control
     // failed pull request build with a checkout carries every one of them. Cancel and Run next are
     // not among them; both belong to a build still going or still waiting, which has neither a log
     // to copy nor anything to triage, so that row is the narrower of the two whatever it carries.
-    static (string Icon, string Text)[] widestChips =
+    static (string Icon, string Text)[] widestBuildChips =
     [
         ("pull-request", "9999"),
         ("retry", ""),
         ("log", ""),
         ("folder", ""),
         ("triage", "")
+    ];
+
+    /// <summary>
+    /// A pull request's one chip, its checkout or the clone in its place, each a picture alone.
+    /// Sized as the builds' chips, a pull request's row gave a column of empty space the width of
+    /// five chips that its title could have had.
+    /// </summary>
+    static (string Icon, string Text)[] widestPullRequestChips =
+    [
+        ("folder", "")
     ];
 
     BuildsPage? page;
@@ -122,6 +134,35 @@ sealed class RowsCanvas : Control
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int ScrollTo { get; set; } = -1;
+
+    /// <summary>
+    /// The list drawn here, which its input reports so the session counts a click's row in the
+    /// list it landed in, and which decides the columns that list has no use for.
+    /// </summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Pane Pane { get; init; }
+
+    /// <summary>
+    /// Whether anything waits to be drained besides where the pointer rests. Two lists side by side
+    /// are drained one a frame, as the input says one list, and the other's click waits for the next.
+    /// </summary>
+    public bool Pending =>
+        Key != CommandKind.None ||
+        clickedRow >= 0 ||
+        clickedChipRow >= 0 ||
+        clickedOverflowRow >= 0 ||
+        rightClickedRow >= 0 ||
+        clickedMenuItem >= 0 ||
+        menuClosed ||
+        scrollDelta != 0 ||
+        ScrollTo >= 0;
+
+    /// <summary>
+    /// Whether the pointer is on a chip or link of this list, whose hold on the rows has to reach
+    /// the session from this list rather than the other.
+    /// </summary>
+    public bool HoveringChip => hoverChipRow >= 0;
 
     public RowsCanvas()
     {
@@ -201,14 +242,7 @@ sealed class RowsCanvas : Control
         page = builds;
         if (overlay is null)
         {
-            menuShownForRow = -1;
-            // The session closes a menu whose row a poll moved. The strip is a window of its own,
-            // not part of the frame, so it has to be closed too or it would stay up offering
-            // items that do nothing.
-            if (contextMenu.Visible)
-            {
-                contextMenu.Close();
-            }
+            CloseMenu();
         }
         else if (menuShownForRow != overlay.Row ||
                  menuShownOverflow != overlay.Overflow)
@@ -302,6 +336,20 @@ sealed class RowsCanvas : Control
         return previous.SequenceEqual(next);
     }
 
+    /// <summary>
+    /// The session closes a menu whose row a poll moved, and the pull requests' menu when their
+    /// list goes. The strip is a window of its own, not part of the frame, so it has to be closed
+    /// too or it would stay up offering items that do nothing.
+    /// </summary>
+    public void CloseMenu()
+    {
+        menuShownForRow = -1;
+        if (contextMenu.Visible)
+        {
+            contextMenu.Close();
+        }
+    }
+
     Rectangle RowBounds(int row) =>
         new(0, row * RowHeight, Width, RowHeight);
 
@@ -368,7 +416,8 @@ sealed class RowsCanvas : Control
             ClickedMenuItem: clickedMenuItem,
             MenuClosed: menuClosed,
             ScrollDelta: scrollDelta,
-            ScrollTo: ScrollTo);
+            ScrollTo: ScrollTo,
+            Pane: Pane);
         Key = CommandKind.None;
         clickedRow = -1;
         clickedChipRow = -1;
@@ -557,7 +606,12 @@ sealed class RowsCanvas : Control
             .Max();
         var widest = WidestChips();
         var bar = LogicalToDeviceUnits(barLength);
-        var barWidth = available - bar - gap - nameWanted - detailWanted >= widest ? bar : 0;
+        // Never for the pull requests, whose rows have no progress to show: the bar's room was an
+        // empty column between each title and its age.
+        var barWidth = Pane == Pane.Builds &&
+                       available - bar - gap - nameWanted - detailWanted >= widest
+            ? bar
+            : 0;
         if (barWidth > 0)
         {
             available -= bar + gap;
@@ -621,10 +675,21 @@ sealed class RowsCanvas : Control
     int MeasureName(string text, Font font) =>
         TextWidth(text, font, TextFormatFlags.NoPrefix);
 
-    int TimingWidth() =>
-        Math.Max(
+    /// <summary>
+    /// A pull request's timing is an age alone, "3h", so its column is as wide as the widest age
+    /// and no wider: the floor and the countdowns that size a build's left it three times that.
+    /// </summary>
+    int TimingWidth()
+    {
+        if (Pane == Pane.PullRequests)
+        {
+            return MeasureName(Progress.WidestAge, Font);
+        }
+
+        return Math.Max(
             LogicalToDeviceUnits(minimumTiming),
             Progress.Widest.Select(_ => MeasureName(_, Font)).Max());
+    }
 
     Font NameFont(RowKind kind)
     {
@@ -979,9 +1044,12 @@ sealed class RowsCanvas : Control
     /// The whole chips column at its widest: every chip the widest row can carry, with a gap
     /// between each.
     /// </summary>
-    int WidestChips() =>
-        widestChips.Sum(_ => ChipWidth(_.Icon, _.Text)) +
-        (widestChips.Length - 1) * LogicalToDeviceUnits(chipSpacing);
+    int WidestChips()
+    {
+        var widest = Pane == Pane.PullRequests ? widestPullRequestChips : widestBuildChips;
+        return widest.Sum(_ => ChipWidth(_.Icon, _.Text)) +
+               (widest.Length - 1) * LogicalToDeviceUnits(chipSpacing);
+    }
 
     static GraphicsPath RoundedRectangle(Rectangle bounds, int radius)
     {
@@ -1085,7 +1153,7 @@ sealed class RowsCanvas : Control
     bool IsTextLink((int Row, ChipKind Chip, bool Overflow, Rectangle Bounds) hit)
     {
         if (hit.Overflow ||
-            hit.Chip is not (ChipKind.Build or ChipKind.Branch or ChipKind.Repo))
+            hit.Chip is not (ChipKind.Build or ChipKind.Branch or ChipKind.Repo or ChipKind.PullRequest))
         {
             return false;
         }

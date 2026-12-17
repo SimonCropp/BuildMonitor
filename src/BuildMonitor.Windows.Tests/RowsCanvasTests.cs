@@ -572,6 +572,50 @@ public class RowsCanvasTests
         return texts;
     }
 
+    /// <summary>
+    /// A pull request's title opens it and its name opens its repository, and both reach the
+    /// session as clicks in the pull requests' list rather than the builds'.
+    /// </summary>
+    [Test]
+    [Arguments(ChipKind.PullRequest)]
+    [Arguments(ChipKind.Repo)]
+    public async Task APullRequestsRowReportsItsLinks(ChipKind link)
+    {
+        var state = PullRequestFixtures.OnPullRequests();
+        using var canvas = DrawnPullRequests(1000, state);
+        var row = PullRequestFixtures.RowOf(state, "1412");
+        var input = ClickAlong(canvas, row, _ => _.ClickedChip == link);
+        await Assert.That(input.ClickedChipRow).IsEqualTo(row);
+        await Assert.That(input.Pane).IsEqualTo(Pane.PullRequests);
+    }
+
+    /// <summary>
+    /// The pull requests' chips column is sized for their one chip rather than a build's five, so
+    /// the checkout's folder still lands where a click can reach it.
+    /// </summary>
+    [Test]
+    public async Task APullRequestsRowReportsItsFolderChip()
+    {
+        var state = PullRequestFixtures.OnPullRequests(Fixtures.WithLocalRepos());
+        using var canvas = DrawnPullRequests(1000, state);
+        var row = PullRequestFixtures.RowOf(state, "640");
+        var input = ClickAlong(canvas, row, _ => _.ClickedChip == ChipKind.OpenDirectory);
+        await Assert.That(input.ClickedChipRow).IsEqualTo(row);
+    }
+
+    static RowsCanvas DrawnPullRequests(int width, SessionState state)
+    {
+        var canvas = new RowsCanvas
+        {
+            Size = new(width, 400),
+            Pane = Pane.PullRequests
+        };
+        canvas.Apply(ScreenBuilder.Build(state, Fixtures.Now).PullRequests!, null);
+        using var bitmap = new Bitmap(width, 400);
+        canvas.DrawToBitmap(bitmap, new(0, 0, width, 400));
+        return canvas;
+    }
+
     static int FailedRow() =>
         Fixtures.RowOf(Fixtures.WithBuilds(), _ => _.Build?.Key == "gh/Verify/test.yml/feature/inline");
 

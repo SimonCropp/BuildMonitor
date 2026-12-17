@@ -13,6 +13,14 @@ record Settings
     public bool ShowOtherBranches { get; init; } = true;
     public bool ShowForksAndCollaborations { get; init; }
     public bool NotifyOnFailure { get; init; } = true;
+
+    /// <summary>
+    /// Polls the open pull requests waiting on the user's review, and their own, from every
+    /// connection whose service lists them, and shows them beside the builds. On by default: a
+    /// pull request poll costs requests, which someone who never reads them can save by turning
+    /// it off.
+    /// </summary>
+    public bool ShowPullRequests { get; init; } = true;
     public Theme Theme { get; init; }
     public int PollIntervalSeconds { get; init; } = 30;
     public int RunningPollIntervalSeconds { get; init; } = 10;

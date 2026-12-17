@@ -928,6 +928,146 @@ sealed class GitHubProvider : ProviderBase
         return BranchFate.Closed;
     }
 
+    /// <summary>
+    /// What each pull request is asked for: enough to say how it stands without a request of its
+    /// own. The head commit's rollup sums up every check and commit status on it, so an AppVeyor
+    /// build posting to GitHub counts as Actions do.
+    /// </summary>
+    const string pullRequestFields =
+        "number title url isDraft createdAt updatedAt reviewDecision mergeable headRefName baseRefName " +
+        "author{login} repository{nameWithOwner url} headRepository{nameWithOwner} " +
+        "commits(last:1){nodes{commit{statusCheckRollup{state}}}}";
+
+    /// <summary>
+    /// The most of each kind one request lists. A review queue or a list of one's own open pull
+    /// requests longer than this is past reading in a tray.
+    /// </summary>
+    public const int PullRequestsPerSearch = 50;
+
+    static string pullRequestQuery = string.Concat(
+        "query{",
+        Search("review", "review-requested:@me"),
+        Search("authored", "author:@me"),
+        "}fragment pr on PullRequest{",
+        pullRequestFields,
+        "}");
+
+    /// <summary>
+    /// One search under its alias, which names it in the answer.
+    /// </summary>
+    static string Search(string alias, string qualifier) =>
+        $"{alias}:search(query:\"is:pr is:open archived:false {qualifier}\",type:ISSUE,first:{PullRequestsPerSearch}){{nodes{{...pr}}}}";
+
+    /// <summary>
+    /// Both searches in one GraphQL request. The REST search names no branch, checks or review,
+    /// so it would cost a request a pull request on top, and it has a limit of its own of thirty a
+    /// minute; this spends a point or two of the separate GraphQL budget. A review requested of a
+    /// team the user is in counts, as GitHub's own review requests list counts it.
+    /// <para>
+    /// A pull request the token may not see, as in an organization that keeps OAuth apps out, is
+    /// a null beside an error and the rest still arrive, so only an answer with no data at all
+    /// fails. A connection named for one owner is about that owner's repositories, as discovery
+    /// is, and keeps only theirs.
+    /// </para>
+    /// </summary>
+    public override async Task<IReadOnlyList<PullRequest>> FetchPullRequests(ProviderContext context, Cancel cancel)
+    {
+        var body = HttpJson.Json(new(pullRequestQuery), GitHubGraphContext.Default.GitHubGraphRequest);
+        var response = await context.Http.Send(HttpMethod.Post, GraphPath(context.Connection), body, GitHubGraphContext.Default.GitHubGraphResponse, cancel);
+        if (response.Errors is {Count: > 0} errors)
+        {
+            if (errors.Any(_ => _.Type == "RATE_LIMITED"))
+            {
+                throw new RateLimitException(null);
+            }
+
+            if (response.Data is null)
+            {
+                throw new HttpRequestException($"Searching for pull requests failed: {errors[0].Message}");
+            }
+
+            Log.Warning("Searching {Connection} for pull requests left {Count} out: {Error}", context.Connection.Name, errors.Count, errors[0].Message);
+        }
+
+        var owner = context.Scope("owner");
+        var pullRequests = new List<PullRequest>();
+        Add(response.Data?.Review, PullRequestRole.Review);
+        Add(response.Data?.Authored, PullRequestRole.Authored);
+        return pullRequests;
+
+        void Add(GitHubGraphSearch? search, PullRequestRole role)
+        {
+            if (search is null)
+            {
+                return;
+            }
+
+            foreach (var node in search.Nodes)
+            {
+                if (node is not {Url.Length: > 0, Repository: { } repository} ||
+                    (owner.Length > 0 &&
+                     !repository.NameWithOwner.StartsWith($"{owner}/", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                pullRequests.Add(PullRequestOf(context.Connection.Id, role, node, repository));
+            }
+        }
+    }
+
+    static PullRequest PullRequestOf(string connectionId, PullRequestRole role, GitHubGraphPullRequest node, GitHubGraphRepository repository) =>
+        new(
+            connectionId,
+            role,
+            repository.NameWithOwner,
+            repository.Url,
+            node.Number.ToString(CultureInfo.InvariantCulture),
+            node.Title,
+            node.Url,
+            node.Author?.Login,
+            node.IsDraft,
+            ChecksOf(node.Commits?.Nodes.LastOrDefault()?.Commit?.StatusCheckRollup),
+            node.ReviewDecision switch
+            {
+                "APPROVED" => PullRequestReview.Approved,
+                "CHANGES_REQUESTED" => PullRequestReview.ChangesRequested,
+                "REVIEW_REQUIRED" => PullRequestReview.Required,
+                _ => PullRequestReview.None
+            },
+            node.Mergeable == "CONFLICTING",
+            node.HeadRefName,
+            node.HeadRepository is {NameWithOwner.Length: > 0} head &&
+            !string.Equals(head.NameWithOwner, repository.NameWithOwner, StringComparison.OrdinalIgnoreCase)
+                ? head.NameWithOwner
+                : null,
+            node.BaseRefName,
+            node.CreatedAt,
+            node.UpdatedAt);
+
+    static PullRequestChecks ChecksOf(GitHubGraphRollup? rollup) =>
+        rollup?.State switch
+        {
+            "SUCCESS" => PullRequestChecks.Passing,
+            "FAILURE" or "ERROR" => PullRequestChecks.Failing,
+            "PENDING" or "EXPECTED" => PullRequestChecks.Pending,
+            _ => PullRequestChecks.None
+        };
+
+    /// <summary>
+    /// Where GraphQL is served, relative to <see cref="BaseAddress"/>: beside REST on github.com,
+    /// and at /api/graphql on an enterprise server, whose REST is under /api/v3.
+    /// </summary>
+    string GraphPath(Connection connection)
+    {
+        if (BaseAddress(connection).AbsolutePath.EndsWith("/v3/", StringComparison.OrdinalIgnoreCase))
+        {
+            return "../graphql";
+        }
+
+        return "graphql";
+    }
+
     public override async Task<ConnectionTest> Test(ProviderContext context, Cancel cancel)
     {
         var user = await context.Http.Get("user", GitHubContext.Default.GitHubUser, cancel);

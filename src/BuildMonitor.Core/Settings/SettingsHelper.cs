@@ -41,6 +41,16 @@ static class SettingsHelper
             };
         }
 
+        // Same reason again: a file written before ShowPullRequests existed would read it as off,
+        // so nobody who had saved their options once would ever see the pull requests.
+        if (!Names(json, nameof(Settings.ShowPullRequests)))
+        {
+            settings = settings with
+            {
+                ShowPullRequests = new Settings().ShowPullRequests
+            };
+        }
+
         // Same reason, and a string's type default is null rather than the empty its initializer
         // says: a file written before CodeDirectory existed would put a null through the options
         // page and into the form, where everything downstream takes it for a string. The property

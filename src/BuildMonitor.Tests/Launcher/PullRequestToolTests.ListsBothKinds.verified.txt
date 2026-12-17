@@ -1,0 +1,41 @@
+﻿{
+  Watching: true,
+  PullRequests: [
+    {
+      Role: Review,
+      Connection: GitHub,
+      Repo: VerifyTests/Verify,
+      Number: 1412,
+      Title: Scrub inline guids,
+      Url: https://github.com/VerifyTests/Verify/pull/1412,
+      Author: jdoe,
+      Draft: false,
+      Checks: Passing,
+      Review: Required,
+      Conflicts: false,
+      Branch: branch-1412,
+      BaseBranch: main,
+      Created: DateTimeOffset_1,
+      Updated: DateTimeOffset_2,
+      HeadRepository: jdoe/Verify,
+      Directory: C:\Code\Verify
+    },
+    {
+      Role: Authored,
+      Connection: GitHub,
+      Repo: SimonCropp/BuildMonitor,
+      Number: 171,
+      Title: Change 171,
+      Url: https://github.com/SimonCropp/BuildMonitor/pull/171,
+      Author: SimonCropp,
+      Draft: true,
+      Checks: Failing,
+      Review: ChangesRequested,
+      Conflicts: true,
+      Branch: branch-171,
+      BaseBranch: main,
+      Created: DateTimeOffset_1,
+      Updated: DateTimeOffset_2
+    }
+  ]
+}

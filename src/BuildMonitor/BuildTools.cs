@@ -29,6 +29,14 @@ sealed class BuildTools(MonitorTools tools)
     public Task<List<BuildDto>> ListFailing(Cancel cancel = default) =>
         tools.ListFailing(null, cancel);
 
+    [McpServerTool(Name = "list_pull_requests", ReadOnly = true, UseStructuredContent = true)]
+    [Description("Lists the open pull requests waiting on the user: those they were asked to review, a team of theirs included, longest waiting first, then those they opened, the ones waiting on them first. Each says how its checks stand across every CI service that reports to the host, where its review stands, whether it is a draft or in conflict, its branch, the fork it is in where it is in one, and the directory of a local checkout of its repository where there is one. watching is false where the user has turned pull requests off in the tray's options, and then the list is empty for that reason alone. problems names a connection that has not answered or whose last poll failed. Only GitHub connections are asked so far.")]
+    public Task<PullRequestListDto> ListPullRequests(
+        [Description("Optional: review for only those the user was asked to review, authored for only their own. Both when omitted.")]
+        string? role = null,
+        Cancel cancel = default) =>
+        tools.ListPullRequests(role, cancel);
+
     [McpServerTool(Name = "get_build", ReadOnly = true, UseStructuredContent = true)]
     [Description("One build by its key, as returned by list_builds or list_deferred: status text, commit, author, links, the local checkout where there is one, whether it can be retried or cancelled, and deferredUntil where the user put its failure off.")]
     public Task<BuildDto> GetBuild(

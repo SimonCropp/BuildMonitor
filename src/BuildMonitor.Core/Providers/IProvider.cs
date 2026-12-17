@@ -104,6 +104,13 @@ interface IProvider
     Task<BranchFate> FateOf(ProviderContext context, BranchQuestion question, Cancel cancel);
 
     /// <summary>
+    /// The open pull requests the user was asked to review, then those they opened, across every
+    /// repository the credential sees. Only for a service whose
+    /// <see cref="ProviderDescriptor.ListsPullRequests"/> says it can: nothing asks the rest.
+    /// </summary>
+    Task<IReadOnlyList<PullRequest>> FetchPullRequests(ProviderContext context, Cancel cancel);
+
+    /// <summary>
     /// A cheap signal of recent activity: group key to a token that changes when the group has
     /// news, from one call or a few. A quiet group waits minutes between fetches; without a signal a
     /// push to it would too. Null when the provider has no such call. <paramref name="previous"/>

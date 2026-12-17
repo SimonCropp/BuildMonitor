@@ -22,7 +22,10 @@
     {
         var settings = new Settings
         {
-            Connections = [Fixtures.GitHub]
+            Connections = [Fixtures.GitHub],
+            // The builds' requests alone, which these tests count and order: the pull request search
+            // a GitHub connection also makes is PullRequestPollerTests'.
+            ShowPullRequests = false
         };
         var host = new SessionHost(SessionState.Start(settings));
         var secrets = new MemorySecretStore();

@@ -90,6 +90,17 @@
     Parameters: []
   },
   {
+    Name: list_pull_requests,
+    Description: Lists the open pull requests waiting on the user: those they were asked to review, a team of theirs included, longest waiting first, then those they opened, the ones waiting on them first. Each says how its checks stand across every CI service that reports to the host, where its review stands, whether it is a draft or in conflict, its branch, the fork it is in where it is in one, and the directory of a local checkout of its repository where there is one. watching is false where the user has turned pull requests off in the tray's options, and then the list is empty for that reason alone. problems names a connection that has not answered or whose last poll failed. Only GitHub connections are asked so far.,
+    Parameters: [
+      {
+        Name: role,
+        Type: String,
+        Description: Optional: review for only those the user was asked to review, authored for only their own. Both when omitted.
+      }
+    ]
+  },
+  {
     Name: list_runs,
     Description: The recent runs of one pipeline, newest first, where list_builds shows only the latest: this is what says whether a failure is the first or the fourth in a row. Covers every branch the pipeline ran on, as far back as the tray has polled. Runs on one branch share the build key and are told apart by their run number.,
     Parameters: [

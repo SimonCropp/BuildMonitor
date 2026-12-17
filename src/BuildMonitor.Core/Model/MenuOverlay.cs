@@ -5,4 +5,6 @@
 /// </summary>
 /// <param name="Overflow">The drop down of the chips the row had no room for. It hangs under that
 /// row's overflow chip, where the click was, rather than from the start of the row.</param>
-record MenuOverlay(int Row, IReadOnlyList<MenuEntry> Items, bool Overflow = false);
+/// <param name="Pane">The list <paramref name="Row"/> indexes the visible rows of. Side by side,
+/// the menu hangs from that list's left edge rather than the window's.</param>
+record MenuOverlay(int Row, IReadOnlyList<MenuEntry> Items, bool Overflow = false, Pane Pane = Pane.Builds);

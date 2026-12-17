@@ -49,6 +49,13 @@ static class Program
         // in the width one label used to take. Retry is a plain rotate rather than the refresh
         // arrows, which are the Refresh button beneath the rows.
         ("pull-request", Lucide.GitPullRequest),
+        // Where a pull request's review stands, leading its second cell. GitHub's own marks where
+        // Lucide has them: the diff for changes asked for, the eye for a review still to give.
+        ("review-changes", Lucide.FileDiff),
+        ("review-conflict", Lucide.TriangleExclamationPoint),
+        ("review-approved", Lucide.CircleCheck),
+        ("review-required", Lucide.Eye),
+        ("review-draft", Lucide.GitPullRequestDraft),
         ("retry", Lucide.RotateCw),
         // A cross rather than a stop: Lucide's stop is a square inside a circle, and at the size a
         // chip draws one the square closed up into a dot. The cross is also the tray's mark for a

@@ -34,7 +34,8 @@ static class Screens
             return null;
         }
 
-        if (screen.Builds is { Loading: true })
+        if (screen.Builds is { Loading: true } ||
+            screen.PullRequests is { Loading: true })
         {
             return LoadingTick;
         }

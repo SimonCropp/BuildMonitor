@@ -17,6 +17,14 @@ sealed class FormPanel : Panel
     Panel content;
     TableLayoutPanel table;
     PaletteScrollBar scrollBar;
+
+    /// <summary>
+    /// The controls above exist. The base class lays the panel out before this constructor has made
+    /// them, and asking each whether it was null read as always false, since none is annotated
+    /// nullable: true of the panel once built, but not of the base class's layout.
+    /// </summary>
+    bool made;
+
     string? title;
     bool arranging;
     List<Control> controls = [];
@@ -45,6 +53,8 @@ sealed class FormPanel : Panel
             ColumnCount = 2,
             BackColor = Palette.Background
         };
+        // Before anything below can lay the panel out, as the three being there always allowed.
+        made = true;
         table.ColumnStyles.Add(new(SizeType.AutoSize));
         table.ColumnStyles.Add(new(SizeType.Percent, 100));
         table.SizeChanged += (_, _) => Arrange();
@@ -68,10 +78,7 @@ sealed class FormPanel : Panel
     /// </summary>
     void Arrange()
     {
-        // Laying out the base class, before the constructor has made them
-        if (scrollBar is null ||
-            content is null ||
-            table is null ||
+        if (!made ||
             arranging ||
             applying)
         {

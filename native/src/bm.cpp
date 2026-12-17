@@ -27,6 +27,17 @@ struct Edit {
     std::string value;
 };
 
+/* What one of the two lists keeps from the frame it was last drawn in. */
+struct ListState {
+    /* Where each visible row's overflow chip was drawn this frame, bottom left, or x -1 for none. */
+    std::vector<ImVec2> overflowAnchors;
+    /* What the wheel left over, in rows. A notch is three, and a touchpad sends a fraction of
+       one: truncating each frame's on its own threw all of them away. A list's own, since the
+       list the pointer is not over drops what it had, and one shared was dropped every frame by
+       the list beside the one being scrolled. */
+    float wheel = 0.0f;
+};
+
 struct State {
     bool initialised = false;
     bool hidden = false;
@@ -50,14 +61,22 @@ struct State {
     bool menuOpen = false;
     int32_t menuRow = -1;
     bool menuOverflow = false;
-    /* Where each visible row's overflow chip was drawn this frame, bottom left, or x -1 for none. */
-    std::vector<ImVec2> overflowAnchors;
-    /* What the pointer was on in the last frame drawn, as BmInput.hoveredChipRow and hoveredChip.
-       Kept out of input, which is cleared after every poll: a hover lasts until the pointer moves,
-       and a still pointer draws no frames to report it again. */
+    int32_t menuList = BM_LIST_BUILDS;
+    /* Indexed by BmListKind. */
+    ListState lists[2];
+    /* The BmListKind whose rows are being drawn, which a hover is reported against, or -1 where
+       the page holds the builds alone and every index is theirs. */
+    int32_t drawingList = -1;
+    /* What the pointer was on in the last frame drawn, as BmInput.hoveredChipRow and hoveredChip,
+       and the list it was in, as drawingList was then. Kept out of input, which is cleared after
+       every poll: a hover lasts until the pointer moves, and a still pointer draws no frames to
+       report it again. */
     int32_t hoveredChipRow = -1;
     int32_t hoveredChip = BM_CHIP_NONE;
+    int32_t hoveredList = -1;
     int bodyRows = 1;
+    /* How wide the last frame built for the window was, in BmInput.columns. */
+    int32_t columns = 0;
     /* The filter box's text. The screen's replaces it on every frame the box is not being typed in. */
     std::string search;
     bool searchActive = false;
@@ -75,9 +94,6 @@ struct State {
        is read against: whether a text field had the keyboard, and whether it was a form page. */
     bool wantTextInput = false;
     bool formPage = false;
-    /* What the wheel left over, in rows. A notch is three, and a touchpad sends a fraction of
-       one: truncating each frame's on its own threw all of them away. */
-    float wheel = 0.0f;
 };
 
 State g;
@@ -202,6 +218,7 @@ void ResetInput() {
     g.input.scrollDelta = 0;
     g.input.scrollTo = -1;
     g.input.closeRequested = 0;
+    g.input.list = -1;
 }
 
 // Keys, read from the runtime's queue at every poll rather than off raylib's state while a frame
@@ -215,6 +232,21 @@ bool Navigation(int key) {
     return key == KEY_UP || key == KEY_DOWN || key == KEY_PAGE_UP || key == KEY_PAGE_DOWN;
 }
 
+// Ctrl+Tab, Ctrl+1 and Ctrl+2, which move between the builds page's two lists. Read from the
+// filter box as well, as the WinForms head reads them, since the same text filters both lists and
+// the list beside it is what someone typing a filter wants to see filtered next. Ctrl+Shift+Tab is
+// Ctrl+Tab: with two lists, back and forward are the same list.
+int32_t ListKeyOf(const ph::KeyPress& press, unsigned int letter) {
+    if ((press.mods & ph::ModControl) == 0) {
+        return BM_KEY_NONE;
+    }
+
+    if (press.key == KEY_TAB) return BM_KEY_NEXT_LIST;
+    if (letter == '1' || press.key == KEY_ONE || press.key == KEY_KP_1) return BM_KEY_SHOW_BUILDS;
+    if (letter == '2' || press.key == KEY_TWO || press.key == KEY_KP_2) return BM_KEY_SHOW_PULL_REQUESTS;
+    return BM_KEY_NONE;
+}
+
 int32_t ShortcutOf(const ph::KeyPress& press) {
     // A held key repeats moving through the rows and nothing else: a held Ctrl+R was a retry for
     // every repeat the window system sent.
@@ -222,6 +254,7 @@ int32_t ShortcutOf(const ph::KeyPress& press) {
         return BM_KEY_NONE;
     }
 
+    const unsigned int letter = ph::LetterOf(press);
     if (g.wantTextInput) {
         if (!g.searchActive) {
             return BM_KEY_NONE;
@@ -232,14 +265,20 @@ int32_t ShortcutOf(const ph::KeyPress& press) {
             case KEY_DOWN: return BM_KEY_NEXT_ROW;
             case KEY_PAGE_UP: return BM_KEY_PAGE_UP;
             case KEY_PAGE_DOWN: return BM_KEY_PAGE_DOWN;
-            default: return BM_KEY_NONE;
+            default: return ListKeyOf(press, letter);
         }
     }
 
     const bool control = (press.mods & ph::ModControl) != 0;
     const bool shift = (press.mods & ph::ModShift) != 0;
     const bool formPage = g.formPage;
-    const unsigned int letter = ph::LetterOf(press);
+    if (!formPage) {
+        const int32_t listKey = ListKeyOf(press, letter);
+        if (listKey != BM_KEY_NONE) {
+            return listKey;
+        }
+    }
+
     if (!formPage && control && letter == 'f') {
         g.focusSearch = true;
         return BM_KEY_NONE;
@@ -400,6 +439,7 @@ void Hovering(int32_t row, int32_t kind) {
     if (kind != BM_CHIP_NONE && ImGui::IsItemHovered()) {
         g.hoveredChipRow = row;
         g.hoveredChip = kind;
+        g.hoveredList = g.drawingList;
     }
 }
 
@@ -535,20 +575,177 @@ void DrawDetail(const BmScreen& screen, const BmRow& row, int32_t index) {
     }
 }
 
-// The counts at the left and the filter box at the right, where the WinForms head puts it. The screen's
-// text replaces the box's on every frame it is not typed in, so a filter cleared elsewhere clears here
-// too. Escape empties a box with text in it before it lets go of the keyboard, and Enter opens the
-// selected build.
-void DrawHeader(const BmScreen& screen) {
+// A list of the screen by its BmListKind, the builds for anything else, so a value out of range
+// draws the builds rather than reading past the array.
+const BmList& ListOf(const BmScreen& screen, int32_t kind) {
+    return screen.lists[kind == BM_LIST_PULL_REQUESTS ? 1 : 0];
+}
+
+// The list shown behind tabs, or the one the keyboard goes to side by side.
+int32_t Active(const BmScreen& screen) {
+    return screen.layout != BM_LAYOUT_SINGLE && screen.activeList == BM_LIST_PULL_REQUESTS
+        ? BM_LIST_PULL_REQUESTS
+        : BM_LIST_BUILDS;
+}
+
+// Whether a list is on screen this frame: the builds alone, the one behind the tab shown, or both.
+bool Shown(const BmScreen& screen, int32_t kind) {
+    switch (screen.layout) {
+        case BM_LAYOUT_SPLIT: return true;
+        case BM_LAYOUT_TABS: return kind == Active(screen);
+        default: return kind == BM_LIST_BUILDS;
+    }
+}
+
+// A tab's parts, as the WinForms head's TabButton spaces them.
+const float tabPadding = 12.0f;
+const float tabDot = 8.0f;
+const float tabDotGap = 8.0f;
+const float tabCountGap = 8.0f;
+
+// The width that shows all of a tab's name and its count.
+float TabWanted(const BmScreen& screen, const BmTab& tab) {
+    float width = 2.0f * tabPadding + ImGui::CalcTextSize(Str(screen, tab.label).c_str()).x;
+    if (tab.attention != 0) {
+        width += tabDot + tabDotGap;
+    }
+
+    if (tab.count.length > 0) {
+        width += tabCountGap + ImGui::CalcTextSize(Str(screen, tab.count).c_str()).x;
+    }
+
+    return width;
+}
+
+const float tabCorner = 6.0f;
+
+// One tab: a dot while its list wants attention, its name, and what it counts, cut short first
+// since the name already says which list the tab is for. Drawn as Windows' own tabs are, and as the
+// WinForms head draws them: the tab of a list on screen is a card in the list's colour with rounded
+// top corners, outlined and open at the bottom, reaching down to bottom so it joins its list, and
+// any other sits flat on the header's strip. Filled with no edge, the shown tab read as a label a
+// shade lighter than the one beside it. The name is brighter on the tab of the list that has the
+// keyboard, which side by side is the only thing telling the two apart. A click reports the key
+// that shows its list, as Ctrl+1 and Ctrl+2 do, so the session hears a tab the way it hears the
+// keyboard.
+void DrawTab(const BmScreen& screen, int32_t kind, ImVec2 at, float width, float bottom) {
+    if (width <= 0.0f) {
+        return;
+    }
+
+    const BmTab& tab = screen.tabs[kind == BM_LIST_PULL_REQUESTS ? 1 : 0];
+    const bool keyboard = kind == Active(screen);
+    const bool joined = Shown(screen, kind);
+    // The hit is a header line tall, as anything else in the line is, so the card's foot is not
+    // part of it: taller, it would push the line under the header down.
+    ImGui::SetCursorScreenPos(at);
+    ImGui::PushID(kind);
+    if (ImGui::InvisibleButton("##tab", ImVec2(width, ImGui::GetFrameHeight()))) {
+        g.input.key = kind == BM_LIST_PULL_REQUESTS ? BM_KEY_SHOW_PULL_REQUESTS : BM_KEY_SHOW_BUILDS;
+    }
+
+    // The arrow, as over a window's or a browser's tabs: the hand is kept for text that opens a
+    // page, and on a tab it read as a link.
+    const bool hovered = ImGui::IsItemHovered();
+    Tip(Str(screen, tab.tooltip));
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 end(at.x + width, bottom);
+    if (joined) {
+        draw->AddRectFilled(at, end, ImGui::GetColorU32(background), tabCorner, ImDrawFlags_RoundCornersTop);
+        // Half a pixel in, so the one pixel edge lands on whole pixels rather than across two.
+        const float left = std::floor(at.x) + 0.5f;
+        const float right = std::floor(end.x) - 0.5f;
+        const float top = std::floor(at.y) + 0.5f;
+        draw->PathLineTo(ImVec2(left, bottom));
+        draw->PathArcTo(ImVec2(left + tabCorner, top + tabCorner), tabCorner, pi, 1.5f * pi);
+        draw->PathArcTo(ImVec2(right - tabCorner, top + tabCorner), tabCorner, 1.5f * pi, 2.0f * pi);
+        draw->PathLineTo(ImVec2(right, bottom));
+        draw->PathStroke(ImGui::GetColorU32(border), ImDrawFlags_None, 1.0f);
+    } else if (hovered) {
+        draw->AddRectFilled(at, ImVec2(end.x, bottom - 4.0f), ImGui::GetColorU32(chip), tabCorner, ImDrawFlags_RoundCornersTop);
+    }
+
+    const float height = bottom - at.y;
+    float x = at.x + tabPadding;
+    const float right = end.x - tabPadding;
+    const float textTop = at.y + std::floor((height - ImGui::GetTextLineHeight()) / 2.0f);
+    if (tab.attention != 0 && x + tabDot <= right) {
+        // A failing build's colour on the builds' tab, and the link colour on the pull requests',
+        // whose mark means a review is waiting: nothing there has broken, and red said it had.
+        const ImVec4 colour = kind == BM_LIST_PULL_REQUESTS ? chipText : StatusColour(BM_STATUS_FAILED);
+        draw->AddCircleFilled(ImVec2(x + tabDot / 2.0f, textTop + ImGui::GetTextLineHeight() / 2.0f), tabDot / 2.0f, ImGui::GetColorU32(colour), 16);
+        x += tabDot + tabDotGap;
+    }
+
+    const std::string label = Str(screen, tab.label);
+    if (x < right) {
+        ImGui::SetCursorScreenPos(ImVec2(x, textTop));
+        ImGui::PushStyleColor(ImGuiCol_Text, keyboard || hovered ? text : dim);
+        ph::TextWithin(label.data(), label.data() + label.size(), right - x);
+        ImGui::PopStyleColor();
+        x += ImGui::CalcTextSize(label.c_str()).x + tabCountGap;
+    }
+
+    if (x < right && tab.count.length > 0) {
+        ImGui::SetCursorScreenPos(ImVec2(x, textTop));
+        ImGui::PushStyleColor(ImGuiCol_Text, dim);
+        ph::TextWithin(Begin(screen, tab.count), End(screen, tab.count), right - x);
+        ImGui::PopStyleColor();
+    }
+
+    ImGui::PopID();
+}
+
+// The two tabs in place of the header's text, short of right, where the filter box starts. Side by
+// side each stands over its own list, the pull requests' from where that list starts; behind tabs
+// they sit together from the left, and the second gives way first, though never below half.
+void DrawTabs(const BmScreen& screen, ImVec2 at, float right, float split, float bottom) {
+    const float buildsWanted = TabWanted(screen, screen.tabs[0]);
+    const float pullRequestsWanted = TabWanted(screen, screen.tabs[1]);
+    if (screen.layout == BM_LAYOUT_SPLIT) {
+        const float pullRequestsX = at.x + split;
+        DrawTab(screen, BM_LIST_BUILDS, at, std::min(buildsWanted, split - ImGui::GetStyle().ItemSpacing.x), bottom);
+        DrawTab(screen, BM_LIST_PULL_REQUESTS, ImVec2(pullRequestsX, at.y), std::min(pullRequestsWanted, right - pullRequestsX), bottom);
+        return;
+    }
+
+    const float spacing = 2.0f;
+    const float room = std::max(0.0f, right - at.x - spacing);
+    const float second = std::min(pullRequestsWanted, std::max(room / 2.0f, room - buildsWanted));
+    const float first = std::min(buildsWanted, room - second);
+    DrawTab(screen, BM_LIST_BUILDS, at, first, bottom);
+    DrawTab(screen, BM_LIST_PULL_REQUESTS, ImVec2(at.x + first + spacing, at.y), second, bottom);
+}
+
+// The counts at the left, or the tabs over two lists, and the filter box at the right, where the
+// WinForms head puts it. The screen's text replaces the box's on every frame it is not typed in, so
+// a filter cleared elsewhere clears here too. Escape empties a box with text in it before it lets
+// go of the keyboard, and Enter opens the selected row. split is where the pull requests start, side
+// by side, from the left of the page, and bottom is where the tabs' cards reach down to.
+void DrawHeader(const BmScreen& screen, float split, float bottom) {
     const float searchWidth = 260.0f;
     ImVec2 at = ImGui::GetCursorScreenPos();
     float searchX = at.x + std::max(0.0f, ImGui::GetContentRegionAvail().x - searchWidth);
-    ImGui::AlignTextToFramePadding();
-    // Clipped short of the box, so a long header in a narrow window runs out rather than under it.
-    ImGui::PushClipRect(at, ImVec2(searchX - ImGui::GetStyle().ItemSpacing.x, at.y + ImGui::GetFrameHeight()), true);
-    ImGui::TextColored(dim, "%s", Str(screen, screen.header).c_str());
-    ImGui::PopClipRect();
-    ImGui::SameLine();
+    const float textRight = searchX - ImGui::GetStyle().ItemSpacing.x;
+    if (screen.layout == BM_LAYOUT_SINGLE) {
+        ImGui::AlignTextToFramePadding();
+        // Clipped short of the box, so a long header in a narrow window runs out rather than under it.
+        ImGui::PushClipRect(at, ImVec2(textRight, at.y + ImGui::GetFrameHeight()), true);
+        ImGui::TextColored(dim, "%s", Str(screen, ListOf(screen, BM_LIST_BUILDS).header).c_str());
+        ImGui::PopClipRect();
+        ImGui::SameLine();
+    } else {
+        DrawTabs(screen, at, textRight, split, bottom);
+    }
+
+    // On the tabs' strip the box takes the list's colour and an edge, as the WinForms head draws
+    // it: in the strip's own colour it would vanish into it.
+    const bool onStrip = screen.layout != BM_LAYOUT_SINGLE;
+    if (onStrip) {
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, background);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    }
+
     ImGui::SetCursorScreenPos(ImVec2(searchX, at.y));
     if (!g.searchActive) {
         g.search = Str(screen, screen.search);
@@ -570,7 +767,12 @@ void DrawHeader(const BmScreen& screen) {
         g.input.key = BM_KEY_OPEN_BUILD;
     }
 
-    Tip(Str(screen, screen.searchTooltip));
+    if (onStrip) {
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+    }
+
+    Tip(Str(screen, ListOf(screen, Active(screen)).searchTooltip));
     g.searchActive = ImGui::IsItemActive();
     if (ImGui::IsItemEdited()) {
         g.edits.push_back({BM_SEARCH_FIELD, std::string(g.search.c_str())});
@@ -597,39 +799,54 @@ void DrawHeader(const BmScreen& screen) {
     }
 }
 
-void DrawBuilds(const BmScreen& screen, float bodyHeight) {
-    const float headerTop = ImGui::GetCursorPosY();
-    DrawHeader(screen);
-    ImGui::Separator();
-    // What the header took, measured rather than assumed, so the body ends where the footer begins
-    // whatever the height of the box in it.
-    const float body = bodyHeight - (ImGui::GetCursorPosY() - headerTop);
+// Whether anything indexed by a list's rows, or its scroll, was recorded since before.
+bool ListInput(const BmInput& before) {
+    return g.input.clickedRow != before.clickedRow ||
+           g.input.clickedChipRow != before.clickedChipRow ||
+           g.input.clickedOverflowRow != before.clickedOverflowRow ||
+           g.input.rightClickedRow != before.rightClickedRow ||
+           g.input.scrollDelta != before.scrollDelta ||
+           g.input.scrollTo != before.scrollTo;
+}
 
-    float rowHeight = ImGui::GetFrameHeightWithSpacing();
-    g.bodyRows = rowHeight > 0 ? static_cast<int>(body / rowHeight) : 1;
-    if (g.bodyRows < 1) g.bodyRows = 1;
+// One list, its rows and its scrollbar, width wide and body tall from the cursor. Each list is
+// drawn by this, the pull requests as the builds, differing only where their columns do: no bar,
+// an age for the timing, and the one chip they can carry. Whatever is clicked or scrolled in it is
+// reported against it, side by side or behind tabs; where the page holds the builds alone, against
+// no list, as before there were two.
+void DrawList(const BmScreen& screen, int32_t kind, float width, float body) {
+    const BmList& list = ListOf(screen, kind);
+    ListState& state = g.lists[kind == BM_LIST_PULL_REQUESTS ? 1 : 0];
+    const bool pullRequests = kind == BM_LIST_PULL_REQUESTS;
+    const BmInput before = g.input;
+    g.drawingList = screen.layout == BM_LAYOUT_SINGLE ? -1 : kind;
+    state.overflowAnchors.assign(static_cast<size_t>(std::max(0, list.rowCount)), ImVec2(-1.0f, -1.0f));
+    const float rowHeight = ImGui::GetFrameHeightWithSpacing();
 
     float scrollbarWidth = 0.0f;
-    bool scrollable = screen.totalRows > g.bodyRows;
+    bool scrollable = list.totalRows > g.bodyRows;
     if (scrollable) {
         scrollbarWidth = 18.0f;
     }
 
-    ImGui::BeginChild("body", ImVec2(ImGui::GetContentRegionAvail().x - scrollbarWidth, body), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PushID(kind);
+    // A group, so the list beside it is placed after the whole of this one, scrollbar and all.
+    ImGui::BeginGroup();
+    ImGui::BeginChild("body", ImVec2(width - scrollbarWidth, body), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
         // Three rows a notch, keeping the fraction: a touchpad sends a fraction of a notch at a
         // time, and truncating each threw every one of them away.
-        g.wheel += ImGui::GetIO().MouseWheel * 3.0f;
-        const int32_t rows = static_cast<int32_t>(g.wheel);
-        g.wheel -= static_cast<float>(rows);
+        state.wheel += ImGui::GetIO().MouseWheel * 3.0f;
+        const int32_t rows = static_cast<int32_t>(state.wheel);
+        state.wheel -= static_cast<float>(rows);
         g.input.scrollDelta -= rows;
     } else {
-        g.wheel = 0.0f;
+        state.wheel = 0.0f;
     }
 
     ImGuiTableFlags flags = ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX;
     float tableWidth = ImGui::GetContentRegionAvail().x;
-    if (screen.rowCount == 0 && screen.loading) {
+    if (list.rowCount == 0 && list.loading) {
         // An arc turning once a second, from the clock: while it shows, the window is drawn every frame.
         ImDrawList* spinner = ImGui::GetWindowDrawList();
         ImVec2 at = ImGui::GetCursorScreenPos();
@@ -640,9 +857,9 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
         spinner->PathStroke(ImGui::GetColorU32(dim), ImDrawFlags_None, 2.5f);
         ImGui::Dummy(ImVec2(2.0f * radius + 4.0f, lineHeight));
         ImGui::SameLine();
-        ImGui::TextColored(dim, "%s", Str(screen, screen.empty).c_str());
-    } else if (screen.rowCount == 0) {
-        ImGui::TextColored(dim, "%s", Str(screen, screen.empty).c_str());
+        ImGui::TextColored(dim, "%s", Str(screen, list.empty).c_str());
+    } else if (list.rowCount == 0) {
+        ImGui::TextColored(dim, "%s", Str(screen, list.empty).c_str());
     } else if (ImGui::BeginTable("rows", 6, flags)) {
         const ImGuiStyle& style = ImGui::GetStyle();
         // Short of the row's height rather than the sixteen a chip's icon is: the marks carry
@@ -653,8 +870,8 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
         // logo, keeps its name in line with the rows under it, and the names line up where a
         // provider gave no repository URL to read a host mark from. Any row of the page rather
         // than of those in view, or the columns move as a row with one scrolls in or out.
-        const bool anyIcon = screen.detailMarks != 0;
-        const bool anyMark = screen.nameMarks != 0;
+        const bool anyIcon = list.detailMarks != 0;
+        const bool anyMark = list.nameMarks != 0;
         const float markWidth = anyMark ? iconSize + style.ItemSpacing.x : 0.0f;
 
         // The name cell starts with a status square a row height wide, then is as wide as the widest
@@ -666,25 +883,25 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
         // The indent is the open arrow's width, as it is drawn, and a group's name is measured
         // apart from it, as it is drawn: sized as the one text "v name", the column was measured
         // with a letter the row does not draw, and the name moved as the arrow changed.
-        const float indent = screen.groupNameCount > 0 ? ImGui::CalcTextSize("▼ ").x : 0.0f;
+        const float indent = list.groupNameCount > 0 ? ImGui::CalcTextSize("▼ ").x : 0.0f;
         float nameText = 0.0f;
-        const BmString* sized = screen.names;
-        for (int32_t i = 0; i < screen.nameCount; i++, sized++) {
+        const BmString* sized = list.names;
+        for (int32_t i = 0; i < list.nameCount; i++, sized++) {
             nameText = std::max(nameText, markWidth + ImGui::CalcTextSize(Str(screen, *sized).c_str()).x);
         }
 
-        for (int32_t i = 0; i < screen.groupNameCount; i++, sized++) {
+        for (int32_t i = 0; i < list.groupNameCount; i++, sized++) {
             nameText = std::max(nameText, indent + ImGui::CalcTextSize(Str(screen, *sized).c_str()).x);
         }
 
         // A member's blank cell draws nothing, so it wants no room.
-        for (int32_t i = 0; i < screen.memberNameCount; i++, sized++) {
+        for (int32_t i = 0; i < list.memberNameCount; i++, sized++) {
             if (sized->length > 0) {
                 nameText = std::max(nameText, markWidth + indent + ImGui::CalcTextSize(Str(screen, *sized).c_str()).x);
             }
         }
 
-        for (int32_t i = 0; i < screen.markedGroupNameCount; i++, sized++) {
+        for (int32_t i = 0; i < list.markedGroupNameCount; i++, sized++) {
             nameText = std::max(nameText, markWidth + indent + ImGui::CalcTextSize(Str(screen, *sized).c_str()).x);
         }
 
@@ -693,38 +910,43 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
         // alone, so the branch's mark is added to those that carry one.
         const float longestDetail = ImGui::CalcTextSize("0000000000000000000000000000000000000000").x;
         float detailText = 0.0f;
-        for (int32_t i = 0; i < screen.detailCount; i++) {
-            detailText = std::max(detailText, std::min(longestDetail, ImGui::CalcTextSize(Str(screen, screen.details[i]).c_str()).x));
+        for (int32_t i = 0; i < list.detailCount; i++) {
+            detailText = std::max(detailText, std::min(longestDetail, ImGui::CalcTextSize(Str(screen, list.details[i]).c_str()).x));
         }
 
-        for (int32_t i = 0; i < screen.markedDetailCount; i++) {
-            const std::string detail = Str(screen, screen.details[screen.detailCount + i]);
+        for (int32_t i = 0; i < list.markedDetailCount; i++) {
+            const std::string detail = Str(screen, list.details[list.detailCount + i]);
             detailText = std::max(detailText, SpanIconWidth() + std::min(longestDetail, ImGui::CalcTextSize(detail.c_str()).x));
         }
 
         // The author of a failed build, as wide as the widest name up to twenty characters, and no
         // width when no failed build names anyone.
         float authorWidth = 0.0f;
-        for (int32_t i = 0; i < screen.authorCount; i++) {
-            authorWidth = std::max(authorWidth, ImGui::CalcTextSize(Str(screen, screen.authors[i]).c_str()).x);
+        for (int32_t i = 0; i < list.authorCount; i++) {
+            authorWidth = std::max(authorWidth, ImGui::CalcTextSize(Str(screen, list.authors[i]).c_str()).x);
         }
 
         authorWidth = std::min(authorWidth, ImGui::CalcTextSize("00000000000000000000").x);
 
         // Measured rather than fixed, so each cell holds its widest text at whatever size the font
-        // was loaded: a countdown past an hour, and the widest set of chips a row carries.
+        // was loaded: a countdown past an hour, and the widest set of chips a row carries. A pull
+        // request's timing is how long ago it was last touched, which is never wider than "000d",
+        // and the room a countdown wants left its titles short of that much.
         const float barWidth = 104.0f;
-        const float timingWidth = ImGui::CalcTextSize("0:00:00 left").x;
+        const float timingWidth = ImGui::CalcTextSize(pullRequests ? "000d" : "0:00:00 left").x;
         // Every chip the widest row can carry, with a gap between each, so the columns before
         // them do not move as builds gain and lose chips: a failed pull request build with a
         // checkout carries every one of them. Cancel is not among them; it never shares a row
-        // with Retry, and a row that has it has nothing else.
-        const float widestChips = ChipWidth("pull-request", "9999") +
-                                  ChipWidth("retry", nullptr) +
-                                  ChipWidth("log", nullptr) +
-                                  ChipWidth("folder", nullptr) +
-                                  ChipWidth("triage", nullptr) +
-                                  4.0f * style.ItemSpacing.x;
+        // with Retry, and a row that has it has nothing else. A pull request carries one chip at
+        // most, its checkout's folder or the clone that stands in for it.
+        const float widestChips = pullRequests
+            ? ChipWidth("folder", nullptr)
+            : ChipWidth("pull-request", "9999") +
+              ChipWidth("retry", nullptr) +
+              ChipWidth("log", nullptr) +
+              ChipWidth("folder", nullptr) +
+              ChipWidth("triage", nullptr) +
+              4.0f * style.ItemSpacing.x;
         const float overflowWidth = ChipWidth(nullptr, overflowLabel);
         // Each boundary between the six columns carries cell padding on both sides of it. What is
         // left, the name, the detail, the bar and the chips share.
@@ -738,8 +960,8 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
         const float detailWanted = (anyIcon ? iconSize + style.ItemSpacing.x : 0.0f) + detailText;
         // The bar gives way before anything else, since the timing beside it says the same: it shows
         // only while the names, the detail and every chip still fit. Hidden, its column is kept at no
-        // width, so the columns after it keep their indexes.
-        const bool showBar = shared - barWidth - nameWanted - detailWanted >= widestChips;
+        // width, so the columns after it keep their indexes. A pull request has no progress to show.
+        const bool showBar = !pullRequests && shared - barWidth - nameWanted - detailWanted >= widestChips;
         const float available = showBar ? shared - barWidth : shared - minimumColumn;
         // Then the chips: a row without room for all of them puts the last behind an
         // overflow chip, rather than the names being cut short. Only once no chip but that one fits
@@ -755,7 +977,6 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
         ImGui::TableSetupColumn("timing", ImGuiTableColumnFlags_WidthFixed, timingWidth);
         ImGui::TableSetupColumn("author", ImGuiTableColumnFlags_WidthFixed, authorWidth);
         ImGui::TableSetupColumn("chips", ImGuiTableColumnFlags_WidthFixed, chipsWidth);
-        g.overflowAnchors.assign(static_cast<size_t>(screen.rowCount), ImVec2(-1.0f, -1.0f));
 
         // Every cell is centred in its row, as the WinForms canvas centres its text, rather than hung
         // from the top of it, where a row taller than its chips leaves the text above the chips.
@@ -763,8 +984,8 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
         const float textOffset = (cellHeight - ImGui::GetTextLineHeight()) / 2.0f;
         const float chipOffset = (cellHeight - ChipHeight()) / 2.0f;
         ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
-        for (int32_t i = 0; i < screen.rowCount; i++) {
-            const BmRow& row = screen.rows[i];
+        for (int32_t i = 0; i < list.rowCount; i++) {
+            const BmRow& row = list.rows[i];
             bool group = (row.flags & BM_ROW_GROUP) != 0;
             bool selected = (row.flags & BM_ROW_SELECTED) != 0;
             ImGui::PushID(i);
@@ -985,7 +1206,7 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
 
                     Tip("More actions");
 
-                    g.overflowAnchors[static_cast<size_t>(i)] = ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y);
+                    state.overflowAnchors[static_cast<size_t>(i)] = ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y);
                     ImGui::PopID();
                     break;
                 }
@@ -1014,8 +1235,8 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
 
     if (scrollable) {
         ImGui::SameLine();
-        int maximum = screen.totalRows - g.bodyRows;
-        int value = maximum - screen.scrollTop;
+        int maximum = list.totalRows - g.bodyRows;
+        int value = maximum - list.scrollTop;
         if (value < 0) value = 0;
         ImGui::PushStyleColor(ImGuiCol_FrameBg, surface);
         ImGui::PushStyleColor(ImGuiCol_SliderGrab, border);
@@ -1026,20 +1247,34 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
         ImGui::PopStyleColor(2);
     }
 
-    // The context menu, as a popup the managed side opened by sending menu items.
+    ImGui::EndGroup();
+    ImGui::PopID();
+    if (g.drawingList >= 0 && ListInput(before)) {
+        g.input.list = kind;
+    }
+
+    g.drawingList = -1;
+}
+
+// The context menu, as a popup the managed side opened by sending menu items. Opened and begun
+// outside either list, so its id is the same whichever list's row it hangs from.
+void DrawMenu(const BmScreen& screen) {
     if (screen.menuCount > 0) {
         bool overflow = screen.menuOverflow != 0;
-        if (!g.menuOpen || g.menuRow != screen.menuRow || g.menuOverflow != overflow) {
+        const int32_t menuList = screen.menuList == BM_LIST_PULL_REQUESTS ? BM_LIST_PULL_REQUESTS : BM_LIST_BUILDS;
+        if (!g.menuOpen || g.menuRow != screen.menuRow || g.menuOverflow != overflow || g.menuList != menuList) {
             ImGui::OpenPopup("row_menu");
             g.menuOpen = true;
             g.menuRow = screen.menuRow;
             g.menuOverflow = overflow;
+            g.menuList = menuList;
         }
 
         // The drop down of an overflow chip hangs under that chip; a context menu opens at the pointer.
-        if (overflow && screen.menuRow >= 0 && screen.menuRow < static_cast<int32_t>(g.overflowAnchors.size()) &&
-            g.overflowAnchors[static_cast<size_t>(screen.menuRow)].x >= 0.0f) {
-            ImGui::SetNextWindowPos(g.overflowAnchors[static_cast<size_t>(screen.menuRow)], ImGuiCond_Appearing);
+        const std::vector<ImVec2>& anchors = g.lists[menuList].overflowAnchors;
+        if (overflow && screen.menuRow >= 0 && screen.menuRow < static_cast<int32_t>(anchors.size()) &&
+            anchors[static_cast<size_t>(screen.menuRow)].x >= 0.0f) {
+            ImGui::SetNextWindowPos(anchors[static_cast<size_t>(screen.menuRow)], ImGuiCond_Appearing);
         }
 
         if (ImGui::BeginPopup("row_menu")) {
@@ -1067,6 +1302,60 @@ void DrawBuilds(const BmScreen& screen, float bodyHeight) {
         g.menuRow = -1;
         g.menuOverflow = false;
     }
+}
+
+// The builds page: its header, then the builds alone, the list behind the tab shown, or both side
+// by side, halved as the managed side halves them, with a line between.
+void DrawBuilds(const BmScreen& screen, float bodyHeight) {
+    const float headerTop = ImGui::GetCursorPosY();
+    const float width = ImGui::GetContentRegionAvail().x;
+    const bool split = screen.layout == BM_LAYOUT_SPLIT;
+    // Wide enough for the line, and for the four pixels a list's scrollbar reaches past its width.
+    const float divider = 2.0f * ImGui::GetStyle().ItemSpacing.x;
+    const float buildsWidth = split ? std::floor((width - divider) / 2.0f) : width;
+    // Where the line under the header falls, a header line and a spacing below its top, as the
+    // separator places it, worked out first so the strip is drawn under the tabs rather than over.
+    const ImVec2 headerAt = ImGui::GetCursorScreenPos();
+    const float lineY = std::floor(headerAt.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y);
+    const bool tabs = screen.layout != BM_LAYOUT_SINGLE;
+    if (tabs) {
+        // The strip the tabs stand on, in the WinForms head's header colour, from the window's top
+        // edge, with the line along its foot that a tab joined to its list breaks.
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const ImVec2 windowAt = ImGui::GetWindowPos();
+        const float windowRight = windowAt.x + ImGui::GetWindowSize().x;
+        draw->AddRectFilled(windowAt, ImVec2(windowRight, lineY), ImGui::GetColorU32(surface));
+        draw->AddRectFilled(ImVec2(windowAt.x, lineY), ImVec2(windowRight, lineY + 1.0f), ImGui::GetColorU32(border));
+    }
+
+    DrawHeader(screen, buildsWidth + divider, lineY + 1.0f);
+    if (tabs) {
+        // The room the separator takes, which the strip's line stands in for.
+        ImGui::Dummy(ImVec2(0.0f, 1.0f));
+    } else {
+        ImGui::Separator();
+    }
+
+    // What the header took, measured rather than assumed, so the body ends where the footer begins
+    // whatever the height of the box in it.
+    const float body = bodyHeight - (ImGui::GetCursorPosY() - headerTop);
+
+    float rowHeight = ImGui::GetFrameHeightWithSpacing();
+    g.bodyRows = rowHeight > 0 ? static_cast<int>(body / rowHeight) : 1;
+    if (g.bodyRows < 1) g.bodyRows = 1;
+
+    if (split) {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        DrawList(screen, BM_LIST_BUILDS, buildsWidth, body);
+        const float lineX = std::floor(at.x + buildsWidth + divider / 2.0f) + 0.5f;
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(lineX, at.y), ImVec2(lineX, at.y + body), ImGui::GetColorU32(border));
+        ImGui::SetCursorScreenPos(ImVec2(at.x + buildsWidth + divider, at.y));
+        DrawList(screen, BM_LIST_PULL_REQUESTS, width - buildsWidth - divider, body);
+    } else {
+        DrawList(screen, Active(screen), width, body);
+    }
+
+    DrawMenu(screen);
 }
 
 // A label beside a box: level with the text in the box, and wrapped short of the box when it is
@@ -1307,9 +1596,19 @@ void Frame(const BmScreen& screen, int width, int height, bool feed) {
         // fed to it: a capture draws the screen with no pointer in it.
         g.hoveredChipRow = -1;
         g.hoveredChip = BM_CHIP_NONE;
+        g.hoveredList = -1;
     }
 
     ImGui::NewFrame();
+    if (feed) {
+        // The window's width in characters of the font it draws with, which is what the managed
+        // side lays the lists out by: a to z and A to Z, the average advance of text rather than of
+        // a digit or a capital alone.
+        static const char sample[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        const float advance = ImGui::CalcTextSize(sample).x / 52.0f;
+        g.columns = advance > 0.0f ? static_cast<int32_t>(io.DisplaySize.x / advance) : 0;
+    }
+
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
     ImGui::SetNextWindowSize(io.DisplaySize);
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBringToFrontOnFocus;
@@ -1533,7 +1832,14 @@ BM_API int32_t bm_present(const BmScreen* screen) {
     arrived = ph::TakeFonts() || arrived;
     const bool changed = screen->generation != g.drawnGeneration;
     g.drawnGeneration = screen->generation;
-    const bool spinner = screen->page == BM_PAGE_BUILDS && screen->rowCount == 0 && screen->loading != 0;
+    bool spinner = false;
+    if (screen->page == BM_PAGE_BUILDS) {
+        for (int32_t kind = BM_LIST_BUILDS; kind <= BM_LIST_PULL_REQUESTS; kind++) {
+            const BmList& list = ListOf(*screen, kind);
+            spinner = spinner || (Shown(*screen, kind) && list.rowCount == 0 && list.loading != 0);
+        }
+    }
+
     arrived = arrived || changed || g.itemActive || spinner;
 
     // A hidden or minimized window is neither built nor drawn: being shown again marks it to be.
@@ -1584,8 +1890,21 @@ BM_API void bm_poll_input(BmInput* input) {
     }
 
     g.input.rows = g.bodyRows;
+    g.input.columns = g.columns;
     g.input.hoveredChipRow = g.hoveredChipRow;
     g.input.hoveredChip = g.hoveredChip;
+    // A hover is counted in the list it is over. Where a click or the wheel already named a list,
+    // a hover over the other is dropped rather than read as a row of the list clicked in, and where
+    // nothing did, the hover names its own.
+    if (g.hoveredChipRow >= 0 && g.hoveredList >= 0) {
+        if (g.input.list < 0) {
+            g.input.list = g.hoveredList;
+        } else if (g.input.list != g.hoveredList) {
+            g.input.hoveredChipRow = -1;
+            g.input.hoveredChip = BM_CHIP_NONE;
+        }
+    }
+
     if (g.initialised) {
         Sample();
     }

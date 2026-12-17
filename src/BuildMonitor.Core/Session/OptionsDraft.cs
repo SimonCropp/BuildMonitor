@@ -50,6 +50,7 @@ static class OptionsDraft
             GroupPrefixes = Prefixes(form.Value(FormFields.GroupPrefixes)),
             GroupByOrg = form.Flag(FormFields.GroupByOrg),
             RecentPasses = passes,
+            ShowPullRequests = form.Flag(FormFields.ShowPullRequests),
             Theme = Enum.TryParse<Theme>(form.Value(FormFields.Theme), out var theme) ? theme : current.Theme,
             PollIntervalSeconds = poll,
             RunningPollIntervalSeconds = running,

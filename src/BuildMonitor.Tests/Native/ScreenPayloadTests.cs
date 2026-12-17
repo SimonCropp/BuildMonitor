@@ -20,6 +20,32 @@ public class ScreenPayloadTests
         return Verify(payload.Describe());
     }
 
+    /// <summary>
+    /// Both lists side by side, each a range of the rows, names and details the two share, with
+    /// the menu of a pull request's row naming the list its row indexes.
+    /// </summary>
+    [Test]
+    public Task Split()
+    {
+        var state = PullRequestFixtures.Split();
+        state = MonitorSession.OpenPullRequestMenu(state, PullRequestFixtures.RowOf(state, "1412"));
+        var payload = new ScreenPayload();
+        payload.Build(ScreenBuilder.Build(state, Fixtures.Now));
+        return Verify(payload.Describe());
+    }
+
+    /// <summary>
+    /// Behind tabs the list a tab hides is handed over too, so a head can size its columns before
+    /// it is shown.
+    /// </summary>
+    [Test]
+    public Task Tabs()
+    {
+        var payload = new ScreenPayload();
+        payload.Build(ScreenBuilder.Build(PullRequestFixtures.OnPullRequests(), Fixtures.Now));
+        return Verify(payload.Describe());
+    }
+
     [Test]
     public Task Form()
     {

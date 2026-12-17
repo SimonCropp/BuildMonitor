@@ -38,14 +38,27 @@ static class InputApplier
             }
         }
 
+        // A click in a list gives it the keyboard, as a click in a text box would. The wheel and a
+        // hover do not: scrolling the list beside the one being read should not move the keys.
+        if (input.Pane is { } focused &&
+            (input.ClickedRow >= 0 ||
+             input.ClickedChipRow >= 0 ||
+             input.ClickedOverflowRow >= 0 ||
+             input.RightClickedRow >= 0))
+        {
+            state = MonitorSession.ShowPane(state, focused);
+        }
+
+        // Which list the row indexes below count in.
+        var pane = input.Pane ?? state.ActivePane;
         if (input.ScrollDelta != 0)
         {
-            state = MonitorSession.Scroll(state, input.ScrollDelta);
+            state = MonitorSession.Scroll(state, pane, input.ScrollDelta);
         }
 
         if (input.ScrollTo >= 0)
         {
-            state = MonitorSession.ScrollTo(state, input.ScrollTo);
+            state = MonitorSession.ScrollTo(state, pane, input.ScrollTo);
         }
 
         if (input.FieldChanges is {Count: > 0} changes)
@@ -60,7 +73,8 @@ static class InputApplier
         // pointer is on now rather than the one it was on last frame.
         state = MonitorSession.Hover(
             state,
-            input.HoveredChipRow < 0 ? -1 : state.ScrollTop + input.HoveredChipRow,
+            pane,
+            input.HoveredChipRow < 0 ? -1 : Top(state, pane) + input.HoveredChipRow,
             input.HoveredChip);
 
         if (input.MenuClosed)
@@ -68,36 +82,9 @@ static class InputApplier
             state = MonitorSession.CloseMenu(state);
         }
 
-        if (input.ClickedRow >= 0)
-        {
-            var clicked = state.ScrollTop + input.ClickedRow;
-            state = MonitorSession.SelectRow(MonitorSession.CloseMenu(state), clicked);
-            // A group row draws an arrow and has nothing to open, so a click on it opens or closes
-            // it. Selecting it alone looked like the click did nothing. A head sends a double click
-            // on a group as one click, or it would open and close again.
-            if (state.SelectedRow == clicked &&
-                MonitorSession.SelectedRow(state) is {Kind: RowKind.Group, Group: { } group})
-            {
-                state = ToggleGroup(state, group, actions);
-            }
-        }
-
-        if (input.ClickedChipRow >= 0)
-        {
-            state = MonitorSession.HoverClicked(ClickChip(state, state.ScrollTop + input.ClickedChipRow, input.ClickedChip, input.At, actions, window));
-        }
-
-        if (input.ClickedOverflowRow >= 0)
-        {
-            // The drop down it opens is a menu, which holds the rows still on its own until the
-            // user chooses from it or dismisses it.
-            state = MonitorSession.HoverClicked(MonitorSession.OpenOverflow(state, state.ScrollTop + input.ClickedOverflowRow, input.OverflowFrom));
-        }
-
-        if (input.RightClickedRow >= 0)
-        {
-            state = MonitorSession.OpenMenu(state, state.ScrollTop + input.RightClickedRow);
-        }
+        state = pane == Pane.PullRequests
+            ? PullRequestRows(state, input, actions, window)
+            : BuildRows(state, input, actions, window);
 
         if (input.ClickedMenuItem >= 0)
         {
@@ -142,7 +129,7 @@ static class InputApplier
         // selected, ready for the log and the retry the row carries.
         if (input.ClickedNotification is { } announced)
         {
-            state = Show(MonitorSession.OpenBuilds(state), window);
+            state = Show(MonitorSession.ShowPane(MonitorSession.OpenBuilds(state), Pane.Builds), window);
             if (announced.Length > 0)
             {
                 state = MonitorSession.SelectBuild(state, announced);
@@ -160,6 +147,202 @@ static class InputApplier
         }
 
         return state;
+    }
+
+    /// <summary>
+    /// The first row in view of a list, which the row indexes a head reports count from.
+    /// </summary>
+    static int Top(SessionState state, Pane pane) =>
+        pane == Pane.PullRequests ? state.PullRequestPosition.ScrollTop : state.ScrollTop;
+
+    /// <summary>
+    /// A click, a chip, a drop down or a right click on a row of the builds.
+    /// </summary>
+    static SessionState BuildRows(SessionState state, MonitorInput input, MonitorActions actions, IMonitorWindow window)
+    {
+        if (input.ClickedRow >= 0)
+        {
+            var clicked = state.ScrollTop + input.ClickedRow;
+            state = MonitorSession.SelectRow(MonitorSession.CloseMenu(state), clicked);
+            // A group row draws an arrow and has nothing to open, so a click on it opens or closes
+            // it. Selecting it alone looked like the click did nothing. A head sends a double click
+            // on a group as one click, or it would open and close again.
+            if (state.SelectedRow == clicked &&
+                MonitorSession.SelectedRow(state) is {Kind: RowKind.Group, Group: { } group})
+            {
+                state = ToggleGroup(state, group, actions);
+            }
+        }
+
+        if (input.ClickedChipRow >= 0)
+        {
+            state = MonitorSession.HoverClicked(ClickChip(state, state.ScrollTop + input.ClickedChipRow, input.ClickedChip, input.At, actions, window));
+        }
+
+        if (input.ClickedOverflowRow >= 0)
+        {
+            // The drop down it opens is a menu, which holds the rows still on its own until the
+            // user chooses from it or dismisses it.
+            state = MonitorSession.HoverClicked(MonitorSession.OpenOverflow(state, state.ScrollTop + input.ClickedOverflowRow, input.OverflowFrom));
+        }
+
+        if (input.RightClickedRow >= 0)
+        {
+            state = MonitorSession.OpenMenu(state, state.ScrollTop + input.RightClickedRow);
+        }
+
+        return state;
+    }
+
+    /// <summary>
+    /// The same, on a row of the pull requests. A click on a section's header opens or closes it
+    /// once it is selected, as a group of builds does; a chip or a link acts on the pull request,
+    /// whose row is selected first.
+    /// </summary>
+    static SessionState PullRequestRows(SessionState state, MonitorInput input, MonitorActions actions, IMonitorWindow window)
+    {
+        if (input.ClickedRow >= 0)
+        {
+            var clicked = state.PullRequestPosition.ScrollTop + input.ClickedRow;
+            state = MonitorSession.SelectPullRequestRow(MonitorSession.CloseMenu(state), clicked);
+            if (state.PullRequestPosition.SelectedRow == clicked &&
+                MonitorSession.SelectedPullRequestRow(state) is {PullRequest: null} header)
+            {
+                state = MonitorSession.ToggleSection(state, header.Section);
+            }
+        }
+
+        if (input.ClickedChipRow >= 0)
+        {
+            var row = state.PullRequestPosition.ScrollTop + input.ClickedChipRow;
+            // A header carries no chip and no link, so a stale frame's click on one does nothing,
+            // rather than land on the pull request clamped into its place.
+            if (PullRequestProjection.At(state, row) is not null)
+            {
+                state = Execute(MonitorSession.SelectPullRequestRow(state, row), RowChips.Command(input.ClickedChip), null, actions, window);
+            }
+
+            state = MonitorSession.HoverClicked(state);
+        }
+
+        if (input.ClickedOverflowRow >= 0)
+        {
+            state = MonitorSession.HoverClicked(MonitorSession.OpenPullRequestOverflow(state, state.PullRequestPosition.ScrollTop + input.ClickedOverflowRow, input.OverflowFrom));
+        }
+
+        if (input.RightClickedRow >= 0)
+        {
+            state = MonitorSession.OpenPullRequestMenu(state, state.PullRequestPosition.ScrollTop + input.RightClickedRow);
+        }
+
+        return state;
+    }
+
+    /// <summary>
+    /// A command that reads the selected row, while the pull requests have the keyboard. Those
+    /// that a pull request answers act on it; those only a build can answer do nothing, since the
+    /// build selected in the other list is out of sight, or out of mind beside it. Null for every
+    /// other command, which does what it does on any list.
+    /// </summary>
+    static SessionState? PullRequestCommand(SessionState state, CommandKind command, MonitorActions actions, IMonitorWindow? window)
+    {
+        var row = MonitorSession.SelectedPullRequestRow(state);
+        var pullRequest = row?.PullRequest;
+        switch (command)
+        {
+            case CommandKind.ToggleGroup:
+            case CommandKind.OpenBuild when row is {PullRequest: null}:
+                if (row is null)
+                {
+                    return state;
+                }
+
+                return MonitorSession.ToggleSection(state, row.Section);
+            case CommandKind.OpenBuild:
+            case CommandKind.OpenPullRequest:
+                if (pullRequest is not null)
+                {
+                    actions.OpenUrl(pullRequest.Url);
+                }
+
+                return state;
+            case CommandKind.OpenRepo:
+                if (pullRequest is not null)
+                {
+                    actions.OpenUrl(pullRequest.RepoUrl);
+                }
+
+                return state;
+            case CommandKind.CopyBuildUrl:
+                if (pullRequest is null)
+                {
+                    return state;
+                }
+
+                if (window is not null &&
+                    !window.SetClipboard(pullRequest.Url))
+                {
+                    return MonitorSession.SetStatus(state, MonitorSession.ClipboardBusy);
+                }
+
+                return MonitorSession.SetStatus(state, "Copied pull request URL");
+            case CommandKind.OpenMenu:
+                return MonitorSession.OpenPullRequestMenu(state, state.PullRequestPosition.SelectedRow);
+            case CommandKind.OpenRepoDirectory:
+            {
+                if (pullRequest is null ||
+                    PullRequestChips.Directory(state, pullRequest) is not { } directory)
+                {
+                    return state;
+                }
+
+                actions.OpenDirectory(directory);
+                return MonitorSession.SetStatus(state, $"Opened {directory}");
+            }
+            case CommandKind.CloneRepo:
+            {
+                if (pullRequest is null ||
+                    GitHubDesktop.CloneLink(state, pullRequest) is not { } link)
+                {
+                    return state;
+                }
+
+                actions.OpenUrl(link);
+                return MonitorSession.SetStatus(state, $"Opened GitHub Desktop to clone {pullRequest.RepoName}");
+            }
+            case CommandKind.ExcludeRepo:
+                if (pullRequest is null)
+                {
+                    return state;
+                }
+
+                return Excluded(state, MonitorSession.ExcludePullRequestRepo(state, pullRequest), actions);
+            case CommandKind.ExcludeOrg:
+                if (pullRequest is null)
+                {
+                    return state;
+                }
+
+                return Excluded(state, MonitorSession.ExcludePullRequestOrg(state, pullRequest), actions);
+            case CommandKind.OpenBranch:
+            case CommandKind.OpenPipeline:
+            case CommandKind.CopyLog:
+            case CommandKind.Triage:
+            case CommandKind.Retry:
+            case CommandKind.Cancel:
+            case CommandKind.OpenBlocker:
+            case CommandKind.CancelBlocker:
+            case CommandKind.RunNext:
+            case CommandKind.ExcludePipeline:
+            case CommandKind.ExcludeBranch:
+            case CommandKind.Defer:
+            case CommandKind.GroupByPrefix:
+            case CommandKind.RemoveGroupPrefix:
+            case CommandKind.ToggleGroupByOrg:
+                return state;
+            default:
+                return null;
+        }
     }
 
     /// <summary>
@@ -284,6 +467,7 @@ static class InputApplier
         id switch
         {
             TrayMenu.Open => Show(state, window),
+            TrayMenu.PullRequests => Show(MonitorSession.ShowPane(MonitorSession.OpenBuilds(state), Pane.PullRequests), window),
             TrayMenu.Refresh => Execute(state, CommandKind.Refresh, null, actions, window),
             TrayMenu.Connections => Show(Execute(state, CommandKind.OpenConnections, null, actions, window), window),
             TrayMenu.Options => Show(Execute(state, CommandKind.OpenOptions, null, actions, window), window),
@@ -308,13 +492,29 @@ static class InputApplier
     /// <summary>
     /// One command, from whichever surface asked for it.
     /// </summary>
-    /// <param name="target">A connection id or a filter index, for the commands that name one.</param>
     public static SessionState Execute(SessionState state, CommandKind command, string? target, MonitorActions actions, IMonitorWindow? window)
     {
+        if (state is
+            {
+                Page: Page.Builds,
+                ActivePane: Pane.PullRequests
+            } &&
+            PullRequestCommand(state, command, actions, window) is { } done)
+        {
+            return done;
+        }
+
         switch (command)
         {
             case CommandKind.None:
                 return state;
+            // Only on the page that holds the lists: on a form, Ctrl+Tab belongs to the form.
+            case CommandKind.ShowBuildsPane when state.Page == Page.Builds:
+                return MonitorSession.ShowPane(state, Pane.Builds);
+            case CommandKind.ShowPullRequestsPane when state.Page == Page.Builds:
+                return MonitorSession.ShowPane(state, Pane.PullRequests);
+            case CommandKind.NextPane when state.Page == Page.Builds:
+                return MonitorSession.NextPane(state);
             case CommandKind.ScrollUp:
                 return MonitorSession.Scroll(state, -1);
             case CommandKind.ScrollDown:

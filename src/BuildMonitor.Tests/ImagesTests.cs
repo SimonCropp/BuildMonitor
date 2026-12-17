@@ -43,10 +43,30 @@ public class ImagesTests
         foreach (var name in RepoHosts.All
                      .Concat(ProviderMarks.All)
                      .Append(DetailSpan.BranchIcon)
-                     .Concat(RowChips.Icons))
+                     .Concat(RowChips.Icons)
+                     .Concat(ReviewMarks.All))
         {
             await Assert.That(Images.Glyph(name, 16)).IsNotNull();
             await Assert.That(Images.Glyph(name, 32)).IsNotNull();
+        }
+    }
+
+    /// <summary>
+    /// The same of a pull request's row: every mark the canonical pull requests lead their second
+    /// cell with is one the heads are handed.
+    /// </summary>
+    [Test]
+    public async Task EveryReviewMarkThePullRequestsDrawIsHandedOver()
+    {
+        var drawn = ScreenBuilder.Build(PullRequestFixtures.OnPullRequests(), Fixtures.Now).PullRequests!.Rows
+            .Select(_ => _.DetailIcon)
+            .Where(_ => _.Length > 0)
+            .Distinct()
+            .ToList();
+        await Assert.That(drawn.Count).IsEqualTo(ReviewMarks.All.Length);
+        foreach (var mark in drawn)
+        {
+            await Assert.That(ReviewMarks.All).Contains(mark);
         }
     }
 
@@ -74,12 +94,13 @@ public class ImagesTests
 
     /// <summary>
     /// The list is every glyph the menu names, so the test that each has a picture covers them
-    /// all. The code directory adds the one item the menu otherwise leaves out.
+    /// all. The code directory and watching pull requests add the two items the menu otherwise
+    /// leaves out.
     /// </summary>
     [Test]
     public async Task TheMenuCarriesOnlyTheGlyphsHandedOver()
     {
-        var names = ScreenBuilder.Tray(Fixtures.WithCodeDirectory()).Items.Select(_ => _.IconName ?? "");
+        var names = ScreenBuilder.Tray(PullRequestFixtures.Watching(Fixtures.WithCodeDirectory())).Items.Select(_ => _.IconName ?? "");
         await Assert.That(names).IsEquivalentTo(TrayMenu.Glyphs);
     }
 

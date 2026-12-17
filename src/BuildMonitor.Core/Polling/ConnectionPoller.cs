@@ -72,6 +72,22 @@ sealed class ConnectionPoller
     Dictionary<string, DateTimeOffset> unanswered = [];
     int branchFailures;
     DateTimeOffset branchesDue = DateTimeOffset.MinValue;
+    // When the pull requests are next polled, and how many polls of them have failed in a row. Their
+    // own rather than the connection's: a pull request search that fails leaves the builds right.
+    DateTimeOffset pullRequestsDue = DateTimeOffset.MinValue;
+    int pullRequestFailures;
+
+    /// <summary>
+    /// The least time between two pull request polls, however short the poll interval. A review
+    /// request is news on the scale of minutes, and every poll is a search of every repository.
+    /// </summary>
+    public static readonly TimeSpan PullRequestFloor = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// How often the pull requests are polled while nobody can see the window: hidden, minimized or
+    /// locked.
+    /// </summary>
+    public static readonly TimeSpan PullRequestUnseenInterval = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// The most failed branches a cycle asks about, so a first poll of an account with many of them
@@ -536,6 +552,7 @@ sealed class ConnectionPoller
         if (health is ConnectionHealth.Ok or ConnectionHealth.Error)
         {
             await AskBranches(provider, quiet, connection, cancel);
+            await PollPullRequests(provider, quiet, connection, everything, cancel);
         }
 
         Spend(descriptor);
@@ -546,7 +563,7 @@ sealed class ConnectionPoller
             ConnectionHealth.NeedsAuth => null,
             ConnectionHealth.RateLimited => retryAfter,
             _ when unauthorized is not null => after,
-            _ => Earliest(Earliest(RediscoverAt(), next), NextProbe(descriptor))
+            _ => Earliest(Earliest(Earliest(RediscoverAt(), next), NextProbe(descriptor)), NextPullRequests(descriptor))
         };
 
         if (plan.Fetch.Length > 0)
@@ -788,6 +805,95 @@ sealed class ConnectionPoller
         {
             host.Mutate(_ => MonitorSession.ApplyVerdicts(_, verdicts, clock()));
         }
+    }
+
+    /// <summary>
+    /// Polls the pull requests waiting on the user, where the service lists them and the option is
+    /// on: when due, or at once on a refresh. On its own cadence rather than a group's, every poll
+    /// interval but no sooner than <see cref="PullRequestFloor"/>, and every
+    /// <see cref="PullRequestUnseenInterval"/> while nobody can see the window.
+    /// <para>
+    /// A failure of any kind, a rate limit included, backs the pull requests off alone and keeps
+    /// those the last poll found. Thrown up to the cycle, a search refused for its own limit would
+    /// pause the builds of the whole connection, which were fine. While the request quota is in
+    /// debt it waits rather than spending more, and a refused token is the builds' to report.
+    /// </para>
+    /// </summary>
+    async Task PollPullRequests(IProvider provider, ProviderContext context, Connection connection, bool everything, Cancel cancel)
+    {
+        var now = clock();
+        var state = host.State;
+        if (!provider.Descriptor.ListsPullRequests ||
+            !state.Settings.ShowPullRequests)
+        {
+            // So turning the option on polls them at once.
+            pullRequestsDue = DateTimeOffset.MinValue;
+            return;
+        }
+
+        if (!everything &&
+            now < pullRequestsDue)
+        {
+            return;
+        }
+
+        var interval = PullRequestInterval(state);
+        if (bucket is {Tokens: < 0})
+        {
+            // Put off rather than left due, or the wake time would sit in the past and the loop
+            // would cycle without pause until the debt was paid.
+            pullRequestsDue = now + PullRequestFloor;
+            return;
+        }
+
+        IReadOnlyList<PullRequest> pullRequests;
+        try
+        {
+            pullRequests = await provider.FetchPullRequests(context, cancel);
+        }
+        catch (Exception exception) when (!cancel.IsCancellationRequested)
+        {
+            pullRequestFailures++;
+            var wait = Backoff.Next(interval, pullRequestFailures);
+            if (exception is RateLimitException {RetryAfter: { } retryAfter})
+            {
+                wait = Max(wait, retryAfter);
+            }
+
+            pullRequestsDue = now + wait;
+            Log.Warning(exception, "Polling {Connection} for pull requests failed", connection.Name);
+            host.Mutate(_ => MonitorSession.PullRequestsFailed(_, connectionId, exception.Message));
+            return;
+        }
+
+        pullRequestFailures = 0;
+        pullRequestsDue = now + interval;
+        host.Mutate(_ => MonitorSession.ApplyPullRequests(_, connectionId, pullRequests));
+    }
+
+    static TimeSpan PullRequestInterval(SessionState state)
+    {
+        var interval = Max(Interval(state.Settings), PullRequestFloor);
+        if (state.Unseen)
+        {
+            return Max(interval, PullRequestUnseenInterval);
+        }
+
+        return interval;
+    }
+
+    /// <summary>
+    /// When the pull requests are next polled, or null where they are not polled at all.
+    /// </summary>
+    DateTimeOffset? NextPullRequests(ProviderDescriptor descriptor)
+    {
+        if (!descriptor.ListsPullRequests ||
+            !host.State.Settings.ShowPullRequests)
+        {
+            return null;
+        }
+
+        return pullRequestsDue;
     }
 
     /// <summary>

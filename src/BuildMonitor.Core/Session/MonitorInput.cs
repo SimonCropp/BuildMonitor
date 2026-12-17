@@ -51,7 +51,11 @@ readonly record struct MonitorInput(
     // When the input was read, stamped by the loop rather than a head, so a click can be weighed
     // against how long ago a poll moved the row under it. A test that leaves it unset gets a time
     // before any poll, which no move is recent to.
-    DateTimeOffset At = default)
+    DateTimeOffset At = default,
+    // The list every row index above, the wheel and ScrollTo refer to, or null for the active one.
+    // Side by side, a click in a list focuses it, and the wheel scrolls the list under the pointer
+    // without taking the keyboard from the other. A head that draws one list leaves it null.
+    Pane? Pane = null)
 {
     /// <summary>
     /// Whether anything happened at all, which is what decides whether the status line's last

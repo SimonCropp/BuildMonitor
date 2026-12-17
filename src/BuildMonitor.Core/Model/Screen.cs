@@ -26,4 +26,11 @@ record Screen(
     // What the tray should pop this frame, or null.
     Notification? Notification = null,
     // The saved theme, not the draft on the options page, so the palette changes on save.
-    Theme Theme = Theme.System);
+    Theme Theme = Theme.System,
+    // How the builds page holds its two lists, or null where it holds the builds alone. Set only
+    // on the builds page.
+    PaneLayout? Panes = null,
+    // The pull requests waiting on the user, sliced to the visible rows as Builds is, or null where
+    // Panes is. Set in every arrangement but Single, the list a tab hides included, so a head can
+    // size its columns before the tab is shown.
+    BuildsPage? PullRequests = null);

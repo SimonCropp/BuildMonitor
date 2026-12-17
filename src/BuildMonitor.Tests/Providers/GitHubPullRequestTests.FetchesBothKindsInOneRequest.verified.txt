@@ -1,0 +1,59 @@
+﻿{
+  pullRequests: [
+    {
+      ConnectionId: github,
+      RepoName: VerifyTests/Verify,
+      RepoUrl: https://github.com/VerifyTests/Verify,
+      Number: 1412,
+      Title: Scrub inline guids,
+      Url: https://github.com/VerifyTests/Verify/pull/1412,
+      Author: jdoe,
+      Draft: false,
+      Checks: Failing,
+      Review: ChangesRequested,
+      Conflicts: false,
+      HeadBranch: scrub-guids,
+      HeadRepository: jdoe/Verify,
+      BaseBranch: main,
+      Created: DateTimeOffset_1,
+      Updated: DateTimeOffset_2
+    },
+    {
+      ConnectionId: github,
+      Role: Authored,
+      RepoName: SimonCropp/BuildMonitor,
+      RepoUrl: https://github.com/SimonCropp/BuildMonitor,
+      Number: 171,
+      Title: Pull request pane,
+      Url: https://github.com/SimonCropp/BuildMonitor/pull/171,
+      Author: SimonCropp,
+      Draft: true,
+      Checks: Pending,
+      Conflicts: true,
+      HeadBranch: pr-pane,
+      BaseBranch: main,
+      Created: DateTimeOffset_3,
+      Updated: DateTimeOffset_4
+    },
+    {
+      ConnectionId: github,
+      Role: Authored,
+      RepoName: SimonCropp/Polyfill,
+      RepoUrl: https://github.com/SimonCropp/Polyfill,
+      Number: 301,
+      Title: Add Lock polyfill,
+      Url: https://github.com/SimonCropp/Polyfill/pull/301,
+      Draft: false,
+      Review: Approved,
+      Conflicts: false,
+      HeadBranch: lock,
+      BaseBranch: main,
+      Created: DateTimeOffset_5,
+      Updated: DateTimeOffset_6
+    }
+  ],
+  Requests: [
+    POST https://api.github.com/graphql
+  {"query":"query{review:search(query:\u0022is:pr is:open archived:false review-requested:@me\u0022,type:ISSUE,first:50){nodes{...pr}}authored:search(query:\u0022is:pr is:open archived:false author:@me\u0022,type:ISSUE,first:50){nodes{...pr}}}fragment pr on PullRequest{number title url isDraft createdAt updatedAt reviewDecision mergeable headRefName baseRefName author{login} repository{nameWithOwner url} headRepository{nameWithOwner} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}"}
+  ]
+}

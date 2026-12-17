@@ -15,6 +15,10 @@ public class BmStructTests
     [Arguments(typeof(BmButton), 2 * 8 + 4)]
     [Arguments(typeof(BmMenuItem), 8 + 4)]
     [Arguments(typeof(BmPlacement), 6 * 4)]
+    // Two of the fours are padding: before the names' pointer, and at the end to the pointers'
+    // alignment, as a C compiler pads it.
+    [Arguments(typeof(BmList), 8 + 8 + 7 * 4 + 4 + 8 + 4 * 4 + 8 + 2 * 4 + 8 + 4 + 2 * 8 + 4)]
+    [Arguments(typeof(BmTab), 3 * 8 + 4)]
     public async Task Sizes(Type type, int expected) =>
         await Assert.That(Marshal.SizeOf(type)).IsEqualTo(expected);
 

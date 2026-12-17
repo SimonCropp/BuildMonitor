@@ -18,6 +18,9 @@ sealed unsafe class ScreenPayload
     List<BmButton> buttons = [];
     List<BmMenuItem> menu = [];
     BmScreen screen;
+    // Where the pull requests' rows, names, details and authors start in the lists the builds'
+    // start them in, which both share: one pin a kind rather than one a kind a list.
+    (int Rows, int Names, int Details, int Authors) pullRequestsStart;
     // Counts the builds, so the native side can tell a new screen from the one it drew last and
     // draws nothing while it is handed the same one.
     int generation;
@@ -57,9 +60,10 @@ sealed unsafe class ScreenPayload
             Title = Add(source.Title),
             Status = Add(source.Status),
             StatusTooltip = Add(source.StatusTooltip),
-            ScrollTop = 0,
-            TotalRows = 0,
-            SelectedRow = -1,
+            Layout = (int) (source.Panes?.Arrangement ?? PaneArrangement.Single),
+            ActiveList = (int) (source.Panes?.Active ?? Pane.Builds),
+            Builds = EmptyList(),
+            PullRequests = EmptyList(),
             MenuRow = -1,
             Theme = (int) source.Theme,
             Generation = ++generation
@@ -67,129 +71,35 @@ sealed unsafe class ScreenPayload
 
         if (source.Builds is { } builds)
         {
-            screen.Header = Add(builds.Header);
-            screen.ScrollTop = builds.ScrollTop;
-            screen.TotalRows = builds.TotalRows;
-            screen.SelectedRow = builds.SelectedRow;
-            screen.Loading = builds.Loading ? 1 : 0;
             screen.Search = Add(builds.Search);
-            screen.SearchTooltip = Add(builds.SearchTooltip);
-            screen.Empty = Add(builds.Empty);
-            screen.NameMarks = builds.NameMarks ? 1 : 0;
-            screen.DetailMarks = builds.DetailMarks ? 1 : 0;
-            screen.NameCount = builds.Names.Count;
-            screen.GroupNameCount = builds.GroupNames.Count;
-            foreach (var name in builds.Names.Concat(builds.GroupNames))
+            screen.Builds = AddList(builds);
+        }
+
+        pullRequestsStart = (rows.Count, names.Count, details.Count, authors.Count);
+        if (source.PullRequests is { } pullRequests)
+        {
+            screen.PullRequests = AddList(pullRequests);
+        }
+
+        if (source.Panes is { } panes)
+        {
+            foreach (var tab in panes.Tabs)
             {
-                names.Add(Add(name));
-            }
-
-            if (builds.MemberNames is { } memberNames)
-            {
-                screen.MemberNameCount = memberNames.Count;
-                foreach (var name in memberNames)
+                var added = new BmTab
                 {
-                    names.Add(Add(name));
-                }
-            }
-
-            if (builds.MarkedGroupNames is { } markedGroupNames)
-            {
-                screen.MarkedGroupNameCount = markedGroupNames.Count;
-                foreach (var name in markedGroupNames)
+                    Label = Add(tab.Label),
+                    Count = Add(tab.Count),
+                    Tooltip = Add(tab.Tooltip),
+                    Attention = tab.Attention ? 1 : 0
+                };
+                if (tab.Pane == Pane.PullRequests)
                 {
-                    names.Add(Add(name));
+                    screen.PullRequestsTab = added;
                 }
-            }
-
-            // The marked ones after the rest, as the member and marked group names follow the names.
-            screen.DetailCount = builds.Details.Count;
-            foreach (var detail in builds.Details)
-            {
-                details.Add(Add(detail));
-            }
-
-            if (builds.MarkedDetails is { } markedDetails)
-            {
-                screen.MarkedDetailCount = markedDetails.Count;
-                foreach (var detail in markedDetails)
+                else
                 {
-                    details.Add(Add(detail));
+                    screen.BuildsTab = added;
                 }
-            }
-
-            if (builds.Authors is { } authorNames)
-            {
-                foreach (var author in authorNames)
-                {
-                    authors.Add(Add(author));
-                }
-            }
-
-            foreach (var row in builds.Rows)
-            {
-                var chipOffset = chips.Count;
-                foreach (var chip in row.Chips)
-                {
-                    chips.Add(
-                        new()
-                        {
-                            Label = Add(chip.Label),
-                            Tooltip = Add(chip.Tooltip),
-                            Icon = Add(chip.Icon),
-                            Text = Add(chip.Text),
-                            Kind = (int) chip.Kind
-                        });
-                }
-
-                var spanOffset = spans.Count;
-                foreach (var span in row.Detail)
-                {
-                    spans.Add(
-                        new()
-                        {
-                            Text = Add(span.Text),
-                            Icon = Add(span.Icon),
-                            Link = (int) span.Link
-                        });
-                }
-
-                var tooltipOffset = tooltips.Count;
-                foreach (var tooltip in row.Tooltips)
-                {
-                    tooltips.Add(
-                        new()
-                        {
-                            Text = Add(tooltip.Text),
-                            Part = (int) tooltip.Part
-                        });
-                }
-
-                rows.Add(
-                    new()
-                    {
-                        Status = (int) row.Status,
-                        Flags = (row.Selected ? BmFlags.RowSelected : 0) |
-                                (row.Kind == RowKind.Group ? BmFlags.RowGroup : 0) |
-                                (row.Expanded ? BmFlags.RowExpanded : 0) |
-                                (row.Kind == RowKind.Member ? BmFlags.RowMember : 0),
-                        Name = Add(row.Name),
-                        Detail = Add(row.DetailText),
-                        NameIcon = Add(row.NameIcon),
-                        DetailIcon = Add(row.DetailIcon),
-                        Timing = Add(row.Timing),
-                        ChipOffset = chipOffset,
-                        ChipCount = row.Chips.Count,
-                        Progress = (float) row.Progress,
-                        NameLink = (int) row.NameLink,
-                        DetailIconLink = (int) row.DetailIconLink,
-                        StatusLink = (int) row.StatusLink,
-                        SpanOffset = spanOffset,
-                        SpanCount = row.Detail.Count,
-                        Author = Add(row.Author),
-                        TooltipOffset = tooltipOffset,
-                        TooltipCount = row.Tooltips.Count
-                    });
             }
         }
 
@@ -239,6 +149,7 @@ sealed unsafe class ScreenPayload
         {
             screen.MenuRow = overlay.Row;
             screen.MenuOverflow = overlay.Overflow ? 1 : 0;
+            screen.MenuList = (int) overlay.Pane;
             foreach (var item in overlay.Items)
             {
                 menu.Add(
@@ -249,6 +160,155 @@ sealed unsafe class ScreenPayload
                     });
             }
         }
+    }
+
+    static BmList EmptyList() =>
+        new()
+        {
+            SelectedRow = -1
+        };
+
+    /// <summary>
+    /// One list's rows and the texts its columns are sized from, appended to the lists every list
+    /// shares. Its pointers are set as those are pinned, from where the list starts in them.
+    /// </summary>
+    BmList AddList(BuildsPage page)
+    {
+        var list = new BmList
+        {
+            Header = Add(page.Header),
+            RowCount = page.Rows.Count,
+            ScrollTop = page.ScrollTop,
+            TotalRows = page.TotalRows,
+            SelectedRow = page.SelectedRow,
+            Loading = page.Loading ? 1 : 0,
+            SearchTooltip = Add(page.SearchTooltip),
+            Empty = Add(page.Empty),
+            NameMarks = page.NameMarks ? 1 : 0,
+            DetailMarks = page.DetailMarks ? 1 : 0,
+            NameCount = page.Names.Count,
+            GroupNameCount = page.GroupNames.Count
+        };
+        foreach (var name in page.Names.Concat(page.GroupNames))
+        {
+            names.Add(Add(name));
+        }
+
+        if (page.MemberNames is { } memberNames)
+        {
+            list.MemberNameCount = memberNames.Count;
+            foreach (var name in memberNames)
+            {
+                names.Add(Add(name));
+            }
+        }
+
+        if (page.MarkedGroupNames is { } markedGroupNames)
+        {
+            list.MarkedGroupNameCount = markedGroupNames.Count;
+            foreach (var name in markedGroupNames)
+            {
+                names.Add(Add(name));
+            }
+        }
+
+        // The marked ones after the rest, as the member and marked group names follow the names.
+        list.DetailCount = page.Details.Count;
+        foreach (var detail in page.Details)
+        {
+            details.Add(Add(detail));
+        }
+
+        if (page.MarkedDetails is { } markedDetails)
+        {
+            list.MarkedDetailCount = markedDetails.Count;
+            foreach (var detail in markedDetails)
+            {
+                details.Add(Add(detail));
+            }
+        }
+
+        if (page.Authors is { } authorNames)
+        {
+            list.AuthorCount = authorNames.Count;
+            foreach (var author in authorNames)
+            {
+                authors.Add(Add(author));
+            }
+        }
+
+        foreach (var row in page.Rows)
+        {
+            AddRow(row);
+        }
+
+        return list;
+    }
+
+    void AddRow(BuildRow row)
+    {
+        var chipOffset = chips.Count;
+        foreach (var chip in row.Chips)
+        {
+            chips.Add(
+                new()
+                {
+                    Label = Add(chip.Label),
+                    Tooltip = Add(chip.Tooltip),
+                    Icon = Add(chip.Icon),
+                    Text = Add(chip.Text),
+                    Kind = (int) chip.Kind
+                });
+        }
+
+        var spanOffset = spans.Count;
+        foreach (var span in row.Detail)
+        {
+            spans.Add(
+                new()
+                {
+                    Text = Add(span.Text),
+                    Icon = Add(span.Icon),
+                    Link = (int) span.Link
+                });
+        }
+
+        var tooltipOffset = tooltips.Count;
+        foreach (var tooltip in row.Tooltips)
+        {
+            tooltips.Add(
+                new()
+                {
+                    Text = Add(tooltip.Text),
+                    Part = (int) tooltip.Part
+                });
+        }
+
+        rows.Add(
+            new()
+            {
+                Status = (int) row.Status,
+                Flags = (row.Selected ? BmFlags.RowSelected : 0) |
+                        (row.Kind == RowKind.Group ? BmFlags.RowGroup : 0) |
+                        (row.Expanded ? BmFlags.RowExpanded : 0) |
+                        (row.Kind == RowKind.Member ? BmFlags.RowMember : 0),
+                Name = Add(row.Name),
+                Detail = Add(row.DetailText),
+                NameIcon = Add(row.NameIcon),
+                DetailIcon = Add(row.DetailIcon),
+                Timing = Add(row.Timing),
+                ChipOffset = chipOffset,
+                ChipCount = row.Chips.Count,
+                Progress = (float) row.Progress,
+                NameLink = (int) row.NameLink,
+                DetailIconLink = (int) row.DetailIconLink,
+                StatusLink = (int) row.StatusLink,
+                SpanOffset = spanOffset,
+                SpanCount = row.Detail.Count,
+                Author = Add(row.Author),
+                TooltipOffset = tooltipOffset,
+                TooltipCount = row.Tooltips.Count
+            });
     }
 
     BmString Add(string text)
@@ -293,12 +353,14 @@ sealed unsafe class ScreenPayload
             var frame = screen;
             frame.Strings = stringPointer;
             frame.StringsLength = strings.Count;
-            frame.Rows = rowPointer;
-            frame.RowCount = rows.Count;
-            frame.Names = namePointer;
-            frame.Details = detailPointer;
-            frame.Authors = authorPointer;
-            frame.AuthorCount = authors.Count;
+            frame.Builds.Rows = At(rowPointer, 0, frame.Builds.RowCount);
+            frame.Builds.Names = namePointer;
+            frame.Builds.Details = detailPointer;
+            frame.Builds.Authors = authorPointer;
+            frame.PullRequests.Rows = At(rowPointer, pullRequestsStart.Rows, frame.PullRequests.RowCount);
+            frame.PullRequests.Names = At(namePointer, pullRequestsStart.Names, names.Count - pullRequestsStart.Names);
+            frame.PullRequests.Details = At(detailPointer, pullRequestsStart.Details, details.Count - pullRequestsStart.Details);
+            frame.PullRequests.Authors = At(authorPointer, pullRequestsStart.Authors, frame.PullRequests.AuthorCount);
             frame.Chips = chipPointer;
             frame.ChipCount = chips.Count;
             frame.Spans = spanPointer;
@@ -318,32 +380,39 @@ sealed unsafe class ScreenPayload
     }
 
     /// <summary>
-    /// For the tests: the strings blob and what was flattened, as text.
+    /// Where a list's run starts in a pinned list it shares with the other, or null for an empty
+    /// one, rather than a pointer past the end of the list.
+    /// </summary>
+    static T* At<T>(T* start, int offset, int count)
+        where T : unmanaged =>
+        count == 0 ? null : start + offset;
+
+    /// <summary>
+    /// For the tests: the strings blob and what was flattened, as text. A screen of the builds alone
+    /// is described as it was before there were two lists.
     /// </summary>
     public string Describe()
     {
         var builder = new StringBuilder();
-        builder.AppendLine($"page: {screen.Page} rows: {rows.Count} details: {screen.DetailCount} chips: {chips.Count} spans: {spans.Count} fields: {fields.Count} options: {options.Count} buttons: {buttons.Count} menu: {menu.Count} strings: {strings.Count} bytes");
+        builder.AppendLine($"page: {screen.Page} rows: {rows.Count} details: {screen.Builds.DetailCount} chips: {chips.Count} spans: {spans.Count} fields: {fields.Count} options: {options.Count} buttons: {buttons.Count} menu: {menu.Count} strings: {strings.Count} bytes");
         var blob = strings.ToArray();
         string Text(BmString value) => Encoding.UTF8.GetString(blob, value.Offset, value.Length);
-        builder.AppendLine($"search='{Text(screen.Search)}' tip='{Text(screen.SearchTooltip)}' empty='{Text(screen.Empty)}'");
+        builder.AppendLine($"search='{Text(screen.Search)}' tip='{Text(screen.Builds.SearchTooltip)}' empty='{Text(screen.Builds.Empty)}'");
         builder.AppendLine($"status='{Text(screen.Status)}' tip='{Text(screen.StatusTooltip).Replace('\n', '/')}'");
-        foreach (var row in rows)
+        var single = screen.Layout == (int) PaneArrangement.Single;
+        if (!single)
         {
-            var rowChips = chips.Skip(row.ChipOffset).Take(row.ChipCount).Select(_ => $"{(ChipKind) _.Kind}:{Text(_.Label)}[{Text(_.Icon)}|{Text(_.Text)}]");
-            var rowSpans = spans.Skip(row.SpanOffset).Take(row.SpanCount).Select(_ => $"{(ChipKind) _.Link}:[{Text(_.Icon)}]'{Text(_.Text)}'");
-            builder.AppendLine($"row status={row.Status} flags={row.Flags} progress={row.Progress:0.00} '{Text(row.Name)}' link={(ChipKind) row.NameLink} status={(ChipKind) row.StatusLink} '{Text(row.Detail)}' spans={string.Join(',', rowSpans)} icon='{Text(row.NameIcon)}' detail={(ChipKind) row.DetailIconLink}:'{Text(row.DetailIcon)}' '{Text(row.Timing)}' author='{Text(row.Author)}' chips={string.Join(',', rowChips)}");
-            // A line each, and on their own lines: a tooltip runs to a sentence, and several of
-            // them joined onto the row would put what a link opens past the width of the snapshot.
-            foreach (var tooltip in tooltips.Skip(row.TooltipOffset).Take(row.TooltipCount))
+            builder.AppendLine($"layout: {(PaneArrangement) screen.Layout} active: {(Pane) screen.ActiveList} menu: {(Pane) screen.MenuList}:{screen.MenuRow}");
+            foreach (var tab in (ReadOnlySpan<BmTab>) [screen.BuildsTab, screen.PullRequestsTab])
             {
-                builder.AppendLine($"  tip {(RowPart) tooltip.Part}: {Text(tooltip.Text).Replace('\n', '/')}");
+                builder.AppendLine($"tab '{Text(tab.Label)}' '{Text(tab.Count)}' attention={tab.Attention} tip='{Text(tab.Tooltip).Replace('\n', '/')}'");
             }
+        }
 
-            foreach (var chip in chips.Skip(row.ChipOffset).Take(row.ChipCount))
-            {
-                builder.AppendLine($"  tip {(ChipKind) chip.Kind} chip: {Text(chip.Tooltip)}");
-            }
+        DescribeList(builder, Text, screen.Builds, 0, single ? null : Pane.Builds);
+        if (!single)
+        {
+            DescribeList(builder, Text, screen.PullRequests, pullRequestsStart.Rows, Pane.PullRequests);
         }
 
         foreach (var field in fields)
@@ -362,5 +431,31 @@ sealed unsafe class ScreenPayload
         }
 
         return builder.ToString();
+    }
+
+    void DescribeList(StringBuilder builder, Func<BmString, string> text, BmList list, int start, Pane? pane)
+    {
+        if (pane is { } kind)
+        {
+            builder.AppendLine($"list {kind}: '{text(list.Header)}' top={list.ScrollTop} total={list.TotalRows} selected={list.SelectedRow} loading={list.Loading} names={list.NameCount}+{list.GroupNameCount}+{list.MemberNameCount}+{list.MarkedGroupNameCount} details={list.DetailCount}+{list.MarkedDetailCount} authors={list.AuthorCount} marks={list.NameMarks}{list.DetailMarks} tip='{text(list.SearchTooltip)}' empty='{text(list.Empty)}'");
+        }
+
+        foreach (var row in rows.Skip(start).Take(list.RowCount))
+        {
+            var rowChips = chips.Skip(row.ChipOffset).Take(row.ChipCount).Select(_ => $"{(ChipKind) _.Kind}:{text(_.Label)}[{text(_.Icon)}|{text(_.Text)}]");
+            var rowSpans = spans.Skip(row.SpanOffset).Take(row.SpanCount).Select(_ => $"{(ChipKind) _.Link}:[{text(_.Icon)}]'{text(_.Text)}'");
+            builder.AppendLine($"row status={row.Status} flags={row.Flags} progress={row.Progress:0.00} '{text(row.Name)}' link={(ChipKind) row.NameLink} status={(ChipKind) row.StatusLink} '{text(row.Detail)}' spans={string.Join(',', rowSpans)} icon='{text(row.NameIcon)}' detail={(ChipKind) row.DetailIconLink}:'{text(row.DetailIcon)}' '{text(row.Timing)}' author='{text(row.Author)}' chips={string.Join(',', rowChips)}");
+            // A line each, and on their own lines: a tooltip runs to a sentence, and several of
+            // them joined onto the row would put what a link opens past the width of the snapshot.
+            foreach (var tooltip in tooltips.Skip(row.TooltipOffset).Take(row.TooltipCount))
+            {
+                builder.AppendLine($"  tip {(RowPart) tooltip.Part}: {text(tooltip.Text).Replace('\n', '/')}");
+            }
+
+            foreach (var chip in chips.Skip(row.ChipOffset).Take(row.ChipCount))
+            {
+                builder.AppendLine($"  tip {(ChipKind) chip.Kind} chip: {text(chip.Tooltip)}");
+            }
+        }
     }
 }

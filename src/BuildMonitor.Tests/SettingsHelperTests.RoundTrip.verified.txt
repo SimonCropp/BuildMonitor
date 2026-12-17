@@ -4,6 +4,7 @@
   ShowOtherBranches: true,
   ShowForksAndCollaborations: false,
   NotifyOnFailure: true,
+  ShowPullRequests: false,
   PollIntervalSeconds: 45,
   RunningPollIntervalSeconds: 10,
   HistoryDays: 30,

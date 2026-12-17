@@ -165,6 +165,58 @@ record TriageFilesDto(
 
 record SkippedArtifactDto(string Name, long? Bytes, string Reason);
 
+/// <summary>
+/// What list_pull_requests returns: the pull requests, and what may be missing from them.
+/// <para>
+/// Watching is said rather than left to an empty list, which reads as nothing waiting on the user:
+/// the option is off by default, and an assistant told so can tell the user where to turn it on.
+/// </para>
+/// </summary>
+record PullRequestListDto(
+    // Whether the tray polls pull requests at all, which the user turns on in its options under
+    // Pull requests. False, the list is empty for that reason alone.
+    bool Watching,
+    // Those waiting on the user's review first, longest waiting first; then their own, those
+    // waiting on them first.
+    List<PullRequestDto> PullRequests,
+    // A connection that has not answered yet, or whose last poll failed, and why. What it found
+    // before a failure is still listed. Absent when every connection answered.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    List<string>? Problems = null);
+
+/// <summary>
+/// One open pull request, with what the host says of its checks and its review.
+/// </summary>
+record PullRequestDto(
+    // Review: the user was asked to review it. Authored: they opened it.
+    string Role,
+    string Connection,
+    string Repo,
+    string Number,
+    string Title,
+    string Url,
+    string? Author,
+    bool Draft,
+    // Every check and status on the head commit together: Passing, Failing, Pending, or None where
+    // nothing has reported.
+    string Checks,
+    // Approved, ChangesRequested, Required where a required review is missing, or None where the
+    // repository requires none.
+    string Review,
+    // Whether the host found it cannot merge cleanly.
+    bool Conflicts,
+    string Branch,
+    string BaseBranch,
+    DateTimeOffset Created,
+    DateTimeOffset Updated,
+    // The fork the branch is in, as owner/name. Absent for a branch of Repo itself: to check the
+    // branch out, fetch it from here.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? HeadRepository = null,
+    // Where Repo is checked out under the code directory, or absent, as on a build.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Directory = null);
+
 [JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(TriageFilesDto))]
 [JsonSerializable(typeof(BuildDto))]
@@ -172,4 +224,5 @@ record SkippedArtifactDto(string Name, long? Bytes, string Reason);
 [JsonSerializable(typeof(List<ConnectionDto>))]
 [JsonSerializable(typeof(List<PipelineDto>))]
 [JsonSerializable(typeof(SummaryDto))]
+[JsonSerializable(typeof(PullRequestListDto))]
 partial class DtoContext : JsonSerializerContext;

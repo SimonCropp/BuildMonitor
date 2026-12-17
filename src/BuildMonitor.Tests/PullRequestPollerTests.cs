@@ -1,0 +1,137 @@
+/// <summary>
+/// The pull request step of a connection's cycle: on its own cadence, and never the builds' problem.
+/// </summary>
+public class PullRequestPollerTests
+{
+    const string graphUrl = "https://api.github.com/graphql";
+
+    const string onePullRequest =
+        """
+        {"data":{"review":{"nodes":[
+          {"number":1412,"title":"Scrub inline guids","url":"https://github.com/VerifyTests/Verify/pull/1412","createdAt":"2025-12-29T10:00:00Z","updatedAt":"2026-01-01T09:00:00Z","headRefName":"scrub-guids","baseRefName":"main","repository":{"nameWithOwner":"VerifyTests/Verify","url":"https://github.com/VerifyTests/Verify"}}
+        ]},"authored":{"nodes":[]}}}
+        """;
+
+    static FakeHttpHandler Handler(string? graph = onePullRequest, HttpStatusCode status = HttpStatusCode.OK)
+    {
+        var handler = new FakeHttpHandler()
+            .Get("https://api.github.com/user/repos?per_page=100&sort=pushed&affiliation=owner,organization_member&page=1",
+                """[{"full_name":"VerifyTests/DiffEngine","html_url":"https://github.com/VerifyTests/DiffEngine","archived":false,"disabled":false,"pushed_at":"2099-01-01T00:00:00Z"}]""")
+            .Get("https://api.github.com/repos/VerifyTests/DiffEngine/actions/workflows?per_page=100",
+                """{"total_count":1,"workflows":[{"id":10,"name":"Test","path":".github/workflows/test.yml","state":"active"}]}""")
+            .Get("https://api.github.com/repos/VerifyTests/DiffEngine/actions/runs?per_page=5",
+                """
+                {"total_count":1,"workflow_runs":[
+                  {"id":499,"workflow_id":10,"run_number":1,"status":"completed","conclusion":"success","head_branch":"main","html_url":"https://github.com/x/499","created_at":"2026-01-01T11:00:00Z","updated_at":"2026-01-01T11:05:00Z","run_started_at":"2026-01-01T11:00:00Z","pull_requests":[]}
+                ]}
+                """);
+        if (graph is not null)
+        {
+            handler.Map("POST", graphUrl, graph, status);
+        }
+
+        return handler;
+    }
+
+    static (SessionHost Host, MemorySecretStore Secrets) Setup(bool watching = true)
+    {
+        var settings = new Settings
+        {
+            Connections = [Fixtures.GitHub],
+            ShowPullRequests = watching
+        };
+        var host = new SessionHost(SessionState.Start(settings));
+        var secrets = new MemorySecretStore();
+        secrets.Write(SecretKeys.Token(Fixtures.GitHub.Id), "token");
+        return (host, secrets);
+    }
+
+    static int Searches(FakeHttpHandler handler) =>
+        handler.Requests.Count(_ => _.StartsWith($"POST {graphUrl}", StringComparison.Ordinal));
+
+    [Test]
+    public async Task AWatchingPollBringsThePullRequests()
+    {
+        var (host, secrets) = Setup();
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, new(), Handler(), null, () => Fixtures.Now);
+
+        await poller.PollOnce(Cancel.None);
+
+        var state = host.State;
+        await Assert.That(state.PullRequests.Single().Url).IsEqualTo("https://github.com/VerifyTests/Verify/pull/1412");
+        await Assert.That(state.PullRequestPolls[Fixtures.GitHub.Id].Error).IsNull();
+    }
+
+    [Test]
+    public async Task NotWatchingAsksNothing()
+    {
+        var (host, secrets) = Setup(watching: false);
+        var handler = Handler();
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, new(), handler, null, () => Fixtures.Now);
+
+        await poller.PollOnce(Cancel.None);
+
+        await Assert.That(Searches(handler)).IsEqualTo(0);
+        await Assert.That(host.State.PullRequests).IsEmpty();
+    }
+
+    /// <summary>
+    /// The builds were fine, so the connection stays Ok, and only the pull requests say they failed.
+    /// </summary>
+    [Test]
+    public async Task AFailedPullRequestPollLeavesTheBuildsHealthy()
+    {
+        var (host, secrets) = Setup();
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, new(), Handler("upstream gone", HttpStatusCode.BadGateway), null, () => Fixtures.Now);
+
+        var health = await poller.PollOnce(Cancel.None);
+
+        await Assert.That(health).IsEqualTo(ConnectionHealth.Ok);
+        await Assert.That(host.State.Builds).IsNotEmpty();
+        await Assert.That(host.State.PullRequestPolls[Fixtures.GitHub.Id].Error).Contains("502");
+    }
+
+    /// <summary>
+    /// A secondary limit on the search pauses the pull requests alone. Thrown up to the cycle, it
+    /// would have paused every build of the connection, which were fine.
+    /// </summary>
+    [Test]
+    public async Task ARateLimitedSearchDoesNotPauseTheConnection()
+    {
+        var (host, secrets) = Setup();
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, new(), Handler("""{"message":"You have exceeded a secondary rate limit."}""", HttpStatusCode.Forbidden), null, () => Fixtures.Now);
+
+        var health = await poller.PollOnce(Cancel.None);
+
+        await Assert.That(health).IsEqualTo(ConnectionHealth.Ok);
+        await Assert.That(host.State.Connection(Fixtures.GitHub.Id)!.Health).IsEqualTo(ConnectionHealth.Ok);
+        await Assert.That(host.State.PullRequestPolls[Fixtures.GitHub.Id].Error).IsNotNull();
+    }
+
+    /// <summary>
+    /// A scheduled cycle soon after asks again only once the floor has passed, while a refresh asks
+    /// at once.
+    /// </summary>
+    [Test]
+    public async Task PullRequestsWaitForTheirFloorButNotForARefresh()
+    {
+        var (host, secrets) = Setup();
+        var handler = Handler();
+        var now = Fixtures.Now;
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, new(), handler, null, () => now);
+
+        await poller.PollDue(Cancel.None);
+        await Assert.That(Searches(handler)).IsEqualTo(1);
+
+        now += TimeSpan.FromSeconds(10);
+        await poller.PollDue(Cancel.None);
+        await Assert.That(Searches(handler)).IsEqualTo(1);
+
+        now += ConnectionPoller.PullRequestFloor;
+        await poller.PollDue(Cancel.None);
+        await Assert.That(Searches(handler)).IsEqualTo(2);
+
+        await poller.PollOnce(Cancel.None);
+        await Assert.That(Searches(handler)).IsEqualTo(3);
+    }
+}

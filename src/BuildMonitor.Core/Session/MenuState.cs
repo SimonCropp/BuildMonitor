@@ -3,7 +3,10 @@
 /// labels and reports an index; the command behind it is resolved here, so the three heads
 /// cannot disagree about what a click meant.
 /// </summary>
-record MenuState(int Row, ImmutableArray<MenuItem> Items, bool Overflow = false);
+/// <param name="Pane">The list <paramref name="Row"/> counts in. A menu opened on a pull request
+/// names one by its row in that list, and read as a build's row, it would act on whichever build
+/// sat at the same index.</param>
+record MenuState(int Row, ImmutableArray<MenuItem> Items, bool Overflow = false, Pane Pane = Pane.Builds);
 
 /// <param name="Target">What the command acts on where the row it was opened on does not say it:
 /// which of the offered prefixes a Group by prefix item stands for. Null for every item whose

@@ -1,0 +1,67 @@
+/// <summary>
+/// Which pull requests are shown, and in what order: the one rule every reader of
+/// <see cref="SessionState.PullRequests"/> goes through, as <see cref="RowProjection"/> is for the
+/// builds.
+/// </summary>
+static class PullRequestList
+{
+    /// <summary>
+    /// The pull requests the filters leave, those waiting on the user's review first. Of those, the
+    /// longest waiting comes first, since it has waited on them longest. Of their own, those waiting
+    /// on the user come first, sent back by a reviewer, failing their checks or in conflict, and
+    /// then the rest, most recently touched first. Empty while the option is off, so nothing polled
+    /// before it was turned off is served after.
+    /// </summary>
+    public static ImmutableArray<PullRequest> Shown(SessionState state)
+    {
+        if (!state.Settings.ShowPullRequests)
+        {
+            return [];
+        }
+
+        var filters = state.Settings.Filters;
+        var shown = state.PullRequests
+            .Where(_ => !Filters.ExcludesRepo(filters, _.RepoName))
+            .ToList();
+        return
+        [
+            .. shown
+                .Where(_ => _.Role == PullRequestRole.Review)
+                .OrderBy(_ => _.Created)
+                .ThenBy(_ => _.Url, StringComparer.Ordinal),
+            .. shown
+                .Where(_ => _.Role == PullRequestRole.Authored)
+                .OrderByDescending(WaitsOnAuthor)
+                .ThenByDescending(_ => _.Updated)
+                .ThenBy(_ => _.Url, StringComparer.Ordinal)
+        ];
+    }
+
+    /// <summary>
+    /// Whether the author has something to do before anyone else does.
+    /// </summary>
+    public static bool WaitsOnAuthor(PullRequest pullRequest) =>
+        pullRequest.Review == PullRequestReview.ChangesRequested ||
+        pullRequest.Checks == PullRequestChecks.Failing ||
+        pullRequest.Conflicts;
+
+    /// <summary>
+    /// Whether one of the user's own waits only on others: a review the repository requires is
+    /// still to come, and nothing is the author's to do first. Not one approved, nor one needing no
+    /// review, either of which the author can merge, and not a draft, which is theirs to finish:
+    /// passing checks alone would have put those out of sight.
+    /// </summary>
+    public static bool WaitsOnReview(PullRequest pullRequest) =>
+        pullRequest is {Role: PullRequestRole.Authored, Review: PullRequestReview.Required, Draft: false} &&
+        !WaitsOnAuthor(pullRequest);
+
+    public static PullRequestSection SectionOf(PullRequest pullRequest)
+    {
+        if (pullRequest.Role == PullRequestRole.Review)
+        {
+            return PullRequestSection.Review;
+        }
+
+        return WaitsOnReview(pullRequest) ? PullRequestSection.Waiting : PullRequestSection.Yours;
+    }
+}

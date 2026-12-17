@@ -120,6 +120,13 @@ static class Progress
     /// </summary>
     public static readonly string[] Widest = ["00:00:00 left", "+00:00:00", "queued 000d"];
 
+    /// <summary>
+    /// The longest <see cref="Age"/> a row shows, for the column of a list whose timing is an age
+    /// alone, as a pull request's is. Its own rather than <see cref="Widest"/>, which sized that
+    /// column for a countdown no pull request has.
+    /// </summary>
+    public const string WidestAge = "000d";
+
     public static string Age(TimeSpan span)
     {
         if (span < TimeSpan.FromMinutes(1))

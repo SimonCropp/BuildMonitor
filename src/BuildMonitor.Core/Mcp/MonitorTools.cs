@@ -129,6 +129,37 @@ sealed class MonitorTools(IProtocolClient client)
             .ToList();
     }
 
+    /// <summary>
+    /// The open pull requests waiting on the user, or with <paramref name="role"/> only those they
+    /// were asked to review ("review") or only their own ("authored").
+    /// </summary>
+    public async Task<PullRequestListDto> ListPullRequests(string? role, Cancel cancel)
+    {
+        var response = await client.Send(new(Verb.PullRequests), cancel);
+        if (!response.Ok)
+        {
+            throw Refused(response, "list pull requests: quit the tray from its menu and start BuildMonitor again");
+        }
+
+        var list = response.Read(DtoContext.Default.PullRequestListDto) ??
+                   throw new InvalidOperationException("Empty response");
+        if (string.IsNullOrWhiteSpace(role))
+        {
+            return list;
+        }
+
+        if (!Enum.TryParse<PullRequestRole>(role.Trim(), ignoreCase: true, out var parsed) ||
+            !Enum.IsDefined(parsed))
+        {
+            throw new InvalidOperationException($"Unknown role {role}: pass review or authored, or nothing for both.");
+        }
+
+        return list with
+        {
+            PullRequests = [.. list.PullRequests.Where(_ => _.Role == parsed.ToString())]
+        };
+    }
+
     public Task<BuildDto> GetBuild(string key, Cancel cancel) =>
         Read(new(Verb.Get, key), DtoContext.Default.BuildDto, cancel);
 

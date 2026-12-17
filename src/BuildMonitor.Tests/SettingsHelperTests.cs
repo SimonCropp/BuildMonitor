@@ -87,6 +87,27 @@ public class SettingsHelperTests :
         await Assert.That(read.RecentPasses).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task AFileWrittenBeforeShowPullRequestsGetsTheDefault()
+    {
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(AppPaths.Settings, """{"PollIntervalSeconds": 12}""");
+        var read = SettingsHelper.Read();
+        await Assert.That(read.ShowPullRequests).IsTrue();
+    }
+
+    /// <summary>
+    /// Turned off on the options page, it stays off.
+    /// </summary>
+    [Test]
+    public async Task ShowPullRequestsOffIsKept()
+    {
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(AppPaths.Settings, """{"ShowPullRequests": false}""");
+        var read = SettingsHelper.Read();
+        await Assert.That(read.ShowPullRequests).IsFalse();
+    }
+
     /// <summary>
     /// A string the file does not name reads as null rather than the empty the initializer says,
     /// which is what every scan and every options page would then have to guard against.

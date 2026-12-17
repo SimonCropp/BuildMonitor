@@ -46,6 +46,11 @@
 /// building them, so a connection to it can be asked what became of a failed branch in one: its pull
 /// request merged or closed, or the branch deleted. Asked for any service's builds of a repository on
 /// its host; see <see cref="BranchHosts"/>.</param>
+/// <param name="ListsPullRequests">Whether the service can list the open pull requests waiting on
+/// the user's review and those they opened, across every repository the credential sees, which the
+/// pull request view shows. Apart from <paramref name="HasPullRequests"/>, which says that a build's
+/// run carries the number of the pull request it built: AppVeyor's do, and it holds no pull
+/// requests to list.</param>
 record ProviderDescriptor(
     string Id,
     string Name,
@@ -76,7 +81,8 @@ record ProviderDescriptor(
     string? QueuePermission = null,
     AuthScheme? SignInScheme = null,
     string? SignInNote = null,
-    bool HostsRepositories = false)
+    bool HostsRepositories = false,
+    bool ListsPullRequests = false)
 {
     /// <summary>
     /// The provider's page in the docs, which the connection editor links so the server and scope

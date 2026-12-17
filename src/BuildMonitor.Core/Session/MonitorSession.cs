@@ -6,26 +6,56 @@
 /// </summary>
 static class MonitorSession
 {
-    public static SessionState Resize(SessionState state, int columns, int rows) =>
-        Clamp(state with
+    public static SessionState Resize(SessionState state, int columns, int rows)
+    {
+        var resized = Clamp(state with
         {
             Columns = Math.Max(40, columns),
             Rows = Math.Max(10, rows)
         });
+        return MovePullRequests(resized, resized.PullRequestPosition);
+    }
 
     public static int BodyRows(SessionState state) =>
         Math.Max(1, state.Rows - ScreenBuilder.Chrome);
 
-    // Scrolling
+    // Scrolling. Each acts on the active list unless told which: a key goes to the list that has the
+    // keyboard, and the wheel to the one under the pointer.
 
     public static SessionState Scroll(SessionState state, int delta) =>
-        Clamp(
-            state with
+        Scroll(state, state.ActivePane, delta);
+
+    public static SessionState Scroll(SessionState state, Pane pane, int delta)
+    {
+        if (pane == Pane.PullRequests)
+        {
+            var position = state.PullRequestPosition;
+            return MovePullRequests(state, position with
             {
-                ScrollTop = state.ScrollTop + delta
+                ScrollTop = position.ScrollTop + delta
             });
+        }
+
+        return ScrollBuildsTo(state, state.ScrollTop + delta);
+    }
 
     public static SessionState ScrollTo(SessionState state, int top) =>
+        ScrollTo(state, state.ActivePane, top);
+
+    public static SessionState ScrollTo(SessionState state, Pane pane, int top)
+    {
+        if (pane == Pane.PullRequests)
+        {
+            return MovePullRequests(state, state.PullRequestPosition with
+            {
+                ScrollTop = top
+            });
+        }
+
+        return ScrollBuildsTo(state, top);
+    }
+
+    static SessionState ScrollBuildsTo(SessionState state, int top) =>
         Clamp(
             state with
             {
@@ -46,17 +76,35 @@ static class MonitorSession
 
     // Selection
 
+    /// <summary>
+    /// Selects a row of the builds, whichever list is active: every caller that names a build's row
+    /// means the builds. <see cref="SelectPullRequestRow"/> is the other list's.
+    /// </summary>
     public static SessionState SelectRow(SessionState state, int row) =>
         EnsureVisible(Clamp(state with
         {
             SelectedRow = row
         }));
 
-    public static SessionState NextRow(SessionState state) =>
-        SelectRow(state, state.SelectedRow + 1);
+    public static SessionState NextRow(SessionState state)
+    {
+        if (state.ActivePane == Pane.PullRequests)
+        {
+            return SelectPullRequestRow(state, state.PullRequestPosition.SelectedRow + 1);
+        }
 
-    public static SessionState PreviousRow(SessionState state) =>
-        SelectRow(state, state.SelectedRow - 1);
+        return SelectRow(state, state.SelectedRow + 1);
+    }
+
+    public static SessionState PreviousRow(SessionState state)
+    {
+        if (state.ActivePane == Pane.PullRequests)
+        {
+            return SelectPullRequestRow(state, state.PullRequestPosition.SelectedRow - 1);
+        }
+
+        return SelectRow(state, state.SelectedRow - 1);
+    }
 
     /// <summary>
     /// Selects the row of the build with that key, and scrolls it into view. Unchanged where the
@@ -86,12 +134,12 @@ static class MonitorSession
         var body = BodyRows(state);
         if (state.SelectedRow < state.ScrollTop)
         {
-            return ScrollTo(state, state.SelectedRow);
+            return ScrollBuildsTo(state, state.SelectedRow);
         }
 
         if (state.SelectedRow >= state.ScrollTop + body)
         {
-            return ScrollTo(state, state.SelectedRow - body + 1);
+            return ScrollBuildsTo(state, state.SelectedRow - body + 1);
         }
 
         return state;
@@ -158,7 +206,7 @@ static class MonitorSession
         {
             SelectedRow = Locate(previous, rows, indexes, before.SelectedRow)
         }, rows.Length);
-        if (followed.Menu is { } menu &&
+        if (followed.Menu is {Pane: Pane.Builds} menu &&
             (followed.ScrollTop != before.ScrollTop ||
              menu.Row >= previous.Length ||
              !indexes.TryGetValue(Identity(previous[menu.Row]), out var row) ||
@@ -254,8 +302,18 @@ static class MonitorSession
         return (null, null, null, row.Group!.Id);
     }
 
+    /// <summary>
+    /// The selected build's row, or null while the pull requests have the keyboard: every command
+    /// that reads this acts on a build, and with the builds out of sight, Retry from the keyboard
+    /// retried whichever one was last selected there.
+    /// </summary>
     public static Row? SelectedRow(SessionState state)
     {
+        if (state.ActivePane != Pane.Builds)
+        {
+            return null;
+        }
+
         var rows = RowProjection.Rows(state);
         if (state.SelectedRow < 0 ||
             state.SelectedRow >= rows.Length)
@@ -286,10 +344,11 @@ static class MonitorSession
             return state;
         }
 
-        return EnsureVisible(Follow(state, state with
+        var searched = EnsureVisible(Follow(state, state with
         {
             Search = text
         }));
+        return FollowPullRequests(state, searched);
     }
 
     // Groups
@@ -675,7 +734,11 @@ static class MonitorSession
     /// repaint every row, sixty times a second. See <see cref="ScreenCache"/>.
     /// </para>
     /// </summary>
-    public static SessionState Hover(SessionState state, int row, ChipKind chip)
+    public static SessionState Hover(SessionState state, int row, ChipKind chip) =>
+        Hover(state, Pane.Builds, row, chip);
+
+    /// <param name="pane">The list <paramref name="row"/> counts in.</param>
+    public static SessionState Hover(SessionState state, Pane pane, int row, ChipKind chip)
     {
         if (row < 0 ||
             chip == ChipKind.None)
@@ -693,14 +756,15 @@ static class MonitorSession
 
         if (state.Hover is { } hover &&
             hover.Row == row &&
-            hover.Chip == chip)
+            hover.Chip == chip &&
+            hover.Pane == pane)
         {
             return state;
         }
 
         return state with
         {
-            Hover = new(row, chip)
+            Hover = new(row, chip, Pane: pane)
         };
     }
 
@@ -722,6 +786,313 @@ static class MonitorSession
                 Clicked = true
             }
         };
+    }
+
+    // Panes
+
+    /// <summary>
+    /// Shows a list behind the tabs, or gives it the keyboard side by side. Nothing where the page
+    /// holds the builds alone, so a stale tab click cannot leave the keyboard on a list no one can
+    /// see. A menu or a hover belongs to the list it was on, and goes with the switch.
+    /// </summary>
+    public static SessionState ShowPane(SessionState state, Pane pane)
+    {
+        if (state.Pane == pane ||
+            Panes.Arrangement(state) == PaneArrangement.Single)
+        {
+            return state;
+        }
+
+        return state with
+        {
+            Pane = pane,
+            Menu = null,
+            Hover = null
+        };
+    }
+
+    public static SessionState NextPane(SessionState state)
+    {
+        if (state.ActivePane == Pane.Builds)
+        {
+            return ShowPane(state, Pane.PullRequests);
+        }
+
+        return ShowPane(state, Pane.Builds);
+    }
+
+    // Pull request list
+
+    public static SessionState SelectPullRequestRow(SessionState state, int row) =>
+        MovePullRequests(state, state.PullRequestPosition with
+        {
+            SelectedRow = row
+        }, ensureVisible: true);
+
+    public static PullRequestRow? SelectedPullRequestRow(SessionState state)
+    {
+        var rows = PullRequestProjection.Rows(state);
+        var selected = state.PullRequestPosition.SelectedRow;
+        if (selected < 0 ||
+            selected >= rows.Length)
+        {
+            return null;
+        }
+
+        return rows[selected];
+    }
+
+    public static PullRequest? SelectedPullRequest(SessionState state) =>
+        SelectedPullRequestRow(state)?.PullRequest;
+
+    /// <summary>
+    /// Keeps the pull request list's position inside its rows, and with
+    /// <paramref name="ensureVisible"/> scrolls the least amount that brings the selection into the
+    /// body. The same state where nothing moved, since the clock rebuilds the screen for a new one.
+    /// </summary>
+    static SessionState MovePullRequests(SessionState state, ListPosition position, bool ensureVisible = false)
+    {
+        var total = PullRequestProjection.Rows(state).Length;
+        var body = BodyRows(state);
+        var selected = Math.Clamp(position.SelectedRow, 0, Math.Max(0, total - 1));
+        var top = position.ScrollTop;
+        if (ensureVisible)
+        {
+            if (selected < top)
+            {
+                top = selected;
+            }
+            else if (selected >= top + body)
+            {
+                top = selected - body + 1;
+            }
+        }
+
+        var clamped = new ListPosition(selected, Math.Clamp(top, 0, Math.Max(0, total - body)));
+        if (clamped == state.PullRequestPosition)
+        {
+            return state;
+        }
+
+        return state with
+        {
+            PullRequestPosition = clamped
+        };
+    }
+
+    /// <summary>
+    /// Re-applies the pull request list's selection to rows that changed, as <see cref="Follow"/>
+    /// does the builds': a poll re-sorts the list, and a filter or an exclude takes rows out, so the
+    /// row at the selected index is often another one afterwards. The selection keeps its pull
+    /// request, or its section's header, else stays at its index. A menu on the list closes unless
+    /// its row is still where it was drawn, since moved, it would put another item under the
+    /// pointer.
+    /// </summary>
+    static SessionState FollowPullRequests(SessionState before, SessionState after)
+    {
+        var previous = PullRequestProjection.Rows(before);
+        var rows = PullRequestProjection.Rows(after);
+        if (previous == rows)
+        {
+            return after;
+        }
+
+        var selected = before.PullRequestPosition.SelectedRow;
+        var index = IndexOf(rows, previous, selected);
+        var followed = MovePullRequests(after, after.PullRequestPosition with
+        {
+            SelectedRow = index < 0 ? selected : index
+        }, ensureVisible: index >= 0);
+        if (followed.Menu is {Pane: Pane.PullRequests} menu &&
+            (followed.PullRequestPosition.ScrollTop != before.PullRequestPosition.ScrollTop ||
+             IndexOf(rows, previous, menu.Row) != menu.Row))
+        {
+            followed = CloseMenu(followed);
+        }
+
+        return followed;
+    }
+
+    /// <summary>
+    /// Where the row at <paramref name="index"/> of <paramref name="previous"/> is in
+    /// <paramref name="rows"/>, by its pull request or its section, or -1 where it is gone.
+    /// </summary>
+    static int IndexOf(ImmutableArray<PullRequestRow> rows, ImmutableArray<PullRequestRow> previous, int index)
+    {
+        if (index < 0 ||
+            index >= previous.Length)
+        {
+            return -1;
+        }
+
+        var row = previous[index];
+        for (var candidate = 0; candidate < rows.Length; candidate++)
+        {
+            var other = rows[candidate];
+            if (row.PullRequest is { } pullRequest)
+            {
+                if (string.Equals(other.PullRequest?.Url, pullRequest.Url, StringComparison.OrdinalIgnoreCase))
+                {
+                    return candidate;
+                }
+
+                continue;
+            }
+
+            if (other is {PullRequest: null} &&
+                other.Section == row.Section)
+            {
+                return candidate;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Opens a section of the pull request list or closes it, and selects its header, since the
+    /// rows under the cursor change either way and a pull request's row would vanish on closing.
+    /// </summary>
+    public static SessionState ToggleSection(SessionState state, PullRequestSection section)
+    {
+        var opened = state.ClosedSections.Remove(section);
+        var closed = ReferenceEquals(opened, state.ClosedSections)
+            ? state.ClosedSections.Add(section)
+            : opened;
+        var next = state with
+        {
+            ClosedSections = closed
+        };
+        var rows = PullRequestProjection.Rows(next);
+        for (var index = 0; index < rows.Length; index++)
+        {
+            if (rows[index] is {PullRequest: null} header &&
+                header.Section == section)
+            {
+                return SelectPullRequestRow(next, index);
+            }
+        }
+
+        return MovePullRequests(next, next.PullRequestPosition);
+    }
+
+    /// <summary>
+    /// The context menu of a row of the pull request list. A pull request's row offers what its
+    /// links and chips do, its URL to copy, and the excludes a build's row offers for its
+    /// repository, which take its builds with it: the filters are one list for both. Nothing that
+    /// changes a service's builds, since a pull request's row stands for none.
+    /// </summary>
+    public static SessionState OpenPullRequestMenu(SessionState state, int row)
+    {
+        var rows = PullRequestProjection.Rows(state);
+        if (row < 0 ||
+            row >= rows.Length)
+        {
+            return state;
+        }
+
+        var target = rows[row];
+        var items = ImmutableArray.CreateBuilder<MenuItem>();
+        if (target.PullRequest is not { } pullRequest)
+        {
+            items.Add(new(target.Expanded ? "Collapse" : "Expand", CommandKind.ToggleGroup));
+            items.Add(new("Refresh", CommandKind.Refresh));
+        }
+        else
+        {
+            items.Add(new("Open pull request", CommandKind.OpenPullRequest));
+            items.Add(new("Open repo", CommandKind.OpenRepo));
+            items.Add(new("Copy pull request URL", CommandKind.CopyBuildUrl));
+            if (PullRequestChips.Directory(state, pullRequest) is not null)
+            {
+                items.Add(new("Open directory", CommandKind.OpenRepoDirectory));
+            }
+            else if (GitHubDesktop.CloneLink(state, pullRequest) is not null)
+            {
+                items.Add(new("Clone in GitHub Desktop", CommandKind.CloneRepo));
+            }
+
+            items.Add(new($"Collapse {SectionName(target.Section)}", CommandKind.ToggleGroup));
+            items.Add(new("Refresh", CommandKind.Refresh));
+            items.Add(new($"Exclude repo: {pullRequest.RepoName}", CommandKind.ExcludeRepo));
+            if (PullRequestOrg(state, pullRequest) is { } org)
+            {
+                items.Add(new($"Exclude {org.Noun}: {org.Name}", CommandKind.ExcludeOrg));
+            }
+        }
+
+        return SelectPullRequestRow(state, row) with
+        {
+            Menu = new(row, Divided(items.ToImmutable()), Pane: Pane.PullRequests)
+        };
+    }
+
+    /// <summary>
+    /// The drop down of the chips a narrow pull request row had no room for, from the pull request
+    /// as it is now, as <see cref="OpenOverflow"/> is for a build's.
+    /// </summary>
+    public static SessionState OpenPullRequestOverflow(SessionState state, int row, ChipKind from)
+    {
+        if (PullRequestProjection.At(state, row) is not { } pullRequest)
+        {
+            return state;
+        }
+
+        var items = RowChips.From(PullRequestChips.Of(state, pullRequest), from)
+            .Select(_ => new MenuItem(_.Label, RowChips.Command(_.Kind)))
+            .ToImmutableArray();
+        if (items.Length == 0)
+        {
+            return state;
+        }
+
+        return SelectPullRequestRow(state, row) with
+        {
+            Menu = new(row, items, Overflow: true, Pane: Pane.PullRequests)
+        };
+    }
+
+    /// <summary>
+    /// What a section's header calls it, and its menu's Collapse.
+    /// </summary>
+    public static string SectionName(PullRequestSection section) =>
+        section switch
+        {
+            PullRequestSection.Review => "To review",
+            PullRequestSection.Yours => "Yours",
+            _ => "Waiting on review"
+        };
+
+    /// <summary>
+    /// The context menu's "Exclude repo" on a pull request's row. The rule is the one a build's row
+    /// adds, so the repository's builds go with it.
+    /// </summary>
+    public static SessionState ExcludePullRequestRepo(SessionState state, PullRequest pullRequest) =>
+        Exclude(state, FilterTarget.Repo, pullRequest.RepoName, $"{pullRequest.RepoName} repo");
+
+    public static SessionState ExcludePullRequestOrg(SessionState state, PullRequest pullRequest)
+    {
+        if (PullRequestOrg(state, pullRequest) is not { } org)
+        {
+            return state;
+        }
+
+        return Exclude(state, FilterTarget.Org, org.Name, $"{org.Name} {org.Noun}");
+    }
+
+    /// <summary>
+    /// The org the pull request's repository sits under, in its service's word, as
+    /// <see cref="Org"/> finds a build's.
+    /// </summary>
+    static (string Noun, string Name)? PullRequestOrg(SessionState state, PullRequest pullRequest)
+    {
+        if (ProviderDescriptors.OrgNoun(state.Connection(pullRequest.ConnectionId)?.Connection.ProviderId) is not { } noun ||
+            OrgName.Of(pullRequest.RepoName) is not { } name)
+        {
+            return null;
+        }
+
+        return (noun, name);
     }
 
     // Pages
@@ -753,6 +1124,7 @@ static class MonitorSession
         values[FormFields.GroupPrefixes] = string.Join(", ", settings.GroupPrefixes);
         values[FormFields.GroupByOrg] = Flag(settings.GroupByOrg);
         values[FormFields.RecentPasses] = settings.RecentPasses.ToString();
+        values[FormFields.ShowPullRequests] = Flag(settings.ShowPullRequests);
         values[FormFields.Theme] = settings.Theme.ToString();
         values[FormFields.PollInterval] = settings.PollIntervalSeconds.ToString();
         values[FormFields.RunningPollInterval] = settings.RunningPollIntervalSeconds.ToString();
@@ -1542,12 +1914,24 @@ static class MonitorSession
             })
             .ToImmutableArray();
         var ids = settings.Connections.Select(_ => _.Id).ToHashSet();
-        return Follow(state, state with
+        var applied = Follow(state, state with
         {
             Settings = settings,
             Connections = connections,
-            Builds = [.. state.Builds.Where(_ => ids.Contains(_.ConnectionId))]
+            Builds = [.. state.Builds.Where(_ => ids.Contains(_.ConnectionId))],
+            // All of them while the option is off, so turning it on again starts from a poll
+            // rather than from what was polled before.
+            PullRequests = settings.ShowPullRequests ? [.. state.PullRequests.Where(_ => ids.Contains(_.ConnectionId))] : [],
+            PullRequestPolls = settings.ShowPullRequests ? state.PullRequestPolls.RemoveRange(state.PullRequestPolls.Keys.Where(_ => !ids.Contains(_))) : state.PullRequestPolls.Clear()
         });
+        // A menu on a list that is no longer shown would hang over the other one.
+        if (applied.Menu is {Pane: Pane.PullRequests} &&
+            Panes.Arrangement(applied) == PaneArrangement.Single)
+        {
+            applied = CloseMenu(applied);
+        }
+
+        return FollowPullRequests(state, applied);
     }
 
     public static SessionState AddConnection(SessionState state, Connection connection) =>
@@ -1959,6 +2343,63 @@ static class MonitorSession
                 Verdicts = next.ToImmutable()
             },
             now);
+    }
+
+    /// <summary>
+    /// A connection's pull requests as its poll found them, in place of those it found before. One
+    /// another connection already lists is left to it, so two connections to one host show each
+    /// pull request once. The same state where nothing changed, so a poll that found what the last
+    /// one did builds no screen. Dropped while the option is off: a poll that was in flight when it
+    /// was turned off lands after the settings that emptied the list.
+    /// </summary>
+    public static SessionState ApplyPullRequests(SessionState state, string connectionId, IReadOnlyList<PullRequest> pullRequests)
+    {
+        if (!state.Settings.ShowPullRequests ||
+            state.Connection(connectionId) is null)
+        {
+            return state;
+        }
+
+        var others = state.PullRequests
+            .Where(_ => _.ConnectionId != connectionId)
+            .ToList();
+        var listed = others
+            .Select(_ => _.Url)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var own = pullRequests
+            .Where(_ => listed.Add(_.Url))
+            .ToList();
+        var polled = state.PullRequestPolls.GetValueOrDefault(connectionId);
+        if (polled is {Error: null} &&
+            own.SequenceEqual(state.PullRequests.Where(_ => _.ConnectionId == connectionId)))
+        {
+            return state;
+        }
+
+        return FollowPullRequests(state, state with
+        {
+            PullRequests = [.. others, .. own],
+            PullRequestPolls = state.PullRequestPolls.SetItem(connectionId, new(null))
+        });
+    }
+
+    /// <summary>
+    /// A connection's pull request poll failed. Its pull requests stay as the last poll found them,
+    /// and the error says they may be stale.
+    /// </summary>
+    public static SessionState PullRequestsFailed(SessionState state, string connectionId, string error)
+    {
+        if (!state.Settings.ShowPullRequests ||
+            state.Connection(connectionId) is null ||
+            state.PullRequestPolls.GetValueOrDefault(connectionId)?.Error == error)
+        {
+            return state;
+        }
+
+        return state with
+        {
+            PullRequestPolls = state.PullRequestPolls.SetItem(connectionId, new(error))
+        };
     }
 
     /// <summary>

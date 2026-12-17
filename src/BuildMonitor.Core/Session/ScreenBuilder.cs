@@ -22,9 +22,30 @@ static class ScreenBuilder
         var status = Status(state, now);
         return state.Page switch
         {
-            Page.Builds when state.Hidden => HiddenScreen(state, now, counts, tray, status),
-            Page.Builds => BuildsScreen(state, now, pipelines, counts, tray, status),
+            Page.Builds when state.Hidden => WithPanes(state, now, HiddenScreen(state, now, counts, tray, status), hidden: true),
+            Page.Builds => WithPanes(state, now, BuildsScreen(state, now, pipelines, counts, tray, status), hidden: false),
             _ => FormScreen(state, now, tray, status)
+        };
+    }
+
+    /// <summary>
+    /// The builds page with its second list, where it has one. Left as it was where it holds the
+    /// builds alone, so a head that predates the second list draws exactly what it always did.
+    /// </summary>
+    static Screen WithPanes(SessionState state, DateTimeOffset now, Screen screen, bool hidden)
+    {
+        var arrangement = Panes.Arrangement(state);
+        if (arrangement == PaneArrangement.Single)
+        {
+            return screen;
+        }
+
+        var pullRequests = PullRequestScreen.Page(state, now, hidden);
+        return screen with
+        {
+            Panes = PullRequestScreen.Layout(state, arrangement, screen.Builds!, pullRequests),
+            PullRequests = pullRequests,
+            Menu = screen.Menu ?? PullRequestScreen.Menu(state, pullRequests)
         };
     }
 
@@ -67,7 +88,7 @@ static class ScreenBuilder
             ? state.SelectedRow - top
             : -1;
         MenuOverlay? menu = null;
-        if (state.Menu is { } open &&
+        if (state.Menu is {Pane: Pane.Builds} open &&
             open.Row >= top &&
             open.Row < top + visible.Count)
         {
@@ -993,7 +1014,13 @@ static class ScreenBuilder
                 }
 
                 return $"Sign in required for {_.Connection.Name}";
-            })
+            }),
+        // After the connections, which a broken one takes the pull requests down with: a search
+        // that fails while the builds poll is the one failure the rest of the screen cannot show,
+        // since the list keeps what the last search found.
+        .. state.Connections
+            .Where(_ => state.PullRequestPolls.GetValueOrDefault(_.Connection.Id)?.Error is not null)
+            .Select(_ => $"{_.Connection.Name} pull requests: {state.PullRequestPolls[_.Connection.Id].Error}")
     ];
 
     /// <summary>
@@ -1378,6 +1405,10 @@ static class ScreenBuilder
             new(FormFields.GroupPrefixes, FieldKind.Text, "Group passing builds by prefix", form.Value(FormFields.GroupPrefixes), Hint: "Comma separated, eg TheProject"),
             new(FormFields.GroupByOrg, FieldKind.Checkbox, "Group passing builds by organisation", form.Value(FormFields.GroupByOrg)),
             new(FormFields.RecentPasses, FieldKind.Number, "Recent passes kept out of groups", form.Value(FormFields.RecentPasses), Note: "0 groups every pass."),
+            Heading(FormFields.PullRequestsHeading, "Pull requests"),
+            // Which service in the label, since no head draws a checkbox's note: someone watching only
+            // another service would otherwise tick it and wait for a tab that never comes.
+            new(FormFields.ShowPullRequests, FieldKind.Checkbox, "Show GitHub pull requests", form.Value(FormFields.ShowPullRequests)),
             Heading(FormFields.PollingHeading, "Polling"),
             new(FormFields.PollInterval, FieldKind.Number, "Poll interval (seconds)", form.Value(FormFields.PollInterval)),
             new(FormFields.RunningPollInterval, FieldKind.Number, "Poll interval while a build is running (seconds)", form.Value(FormFields.RunningPollInterval)),
@@ -1643,12 +1674,22 @@ static class ScreenBuilder
 
         List<TrayMenuItem> items =
         [
-            new(TrayMenu.Open, "Open", IconName: "open"),
+            new(TrayMenu.Open, "Open", IconName: "open")
+        ];
+        // Beside Open, being the other way into the window, and only where the window has the list
+        // to open on.
+        if (Panes.Arrangement(state) != PaneArrangement.Single)
+        {
+            items.Add(new(TrayMenu.PullRequests, "Pull requests", IconName: "pull-request"));
+        }
+
+        items.AddRange(
+        [
             new(TrayMenu.Refresh, "Refresh", Enabled: state.Connections.Length > 0, IconName: "refresh"),
             new(TrayMenu.Connections, "Connections", IconName: "connections"),
             new(TrayMenu.Options, "Options", IconName: "options"),
             new(TrayMenu.Filters, "Filters", IconName: "filters")
-        ];
+        ]);
         // Above Open logs, the other item that opens a folder. Left out entirely rather than
         // disabled where the option is unset: an item that opens nothing is worse than one that is
         // not there, and most users never set it.
@@ -1704,10 +1745,14 @@ static class ScreenBuilder
         // What raised the icon leads, as Unhealthy orders them: a rate limit raises no Attention.
         var problems = MonitorSession.Unhealthy(state).Select(TrayProblem).ToList();
         var lead = problems.Count == 0 ? "" : $"{FirstOf(problems)}. ";
+        // Last, and counted rather than named: a review waiting is worth a hover's notice, but the
+        // icon is the builds', and the names are the failures'.
+        var reviews = PullRequestList.Shown(state).Count(_ => _.Role == PullRequestRole.Review);
+        var requested = reviews == 0 ? "" : $", {Plural(reviews, "review")} requested";
         var tooltip = "";
         for (var shown = MostThatCouldFit(names); shown >= 0; shown--)
         {
-            tooltip = $"{Title}: {lead}{Failing(names, shown, failed)}, {running} running";
+            tooltip = $"{Title}: {lead}{Failing(names, shown, failed)}, {running} running{requested}";
             if (tooltip.Length <= TrayTooltipLimit)
             {
                 return tooltip;

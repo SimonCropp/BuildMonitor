@@ -89,6 +89,29 @@ public class MonitorFormTests
     public Task Narrow() =>
         Capture(Fixtures.WithBuilds(), width: 760);
 
+    // Pull requests watched in a window too narrow for both lists: the builds behind their tab,
+    // the pull requests' beside it marked for the reviews waiting.
+    [Test]
+    public Task BuildsTab() =>
+        Capture(PullRequestFixtures.WithPullRequests());
+
+    // The pull requests' tab: the two sections, each row's checks, review mark and age, and the
+    // folder chip on the one checked out under the code directory.
+    [Test]
+    public Task PullRequests() =>
+        Capture(PullRequestFixtures.OnPullRequests(Fixtures.WithLocalRepos()));
+
+    // The tabs on the light theme, whose header and list are all but one grey, so the shown tab's
+    // edge is most of what says it is a tab.
+    [Test]
+    public Task PullRequestsLight() =>
+        Capture(PullRequestFixtures.OnPullRequests(Fixtures.WithLocalRepos()), Theme.Light);
+
+    // Wide enough for both lists side by side, each tab over its own.
+    [Test]
+    public Task Split() =>
+        Capture(PullRequestFixtures.Split(), width: 1600);
+
     // No page disables a form button yet, so the field is disabled here: WinForms draws a disabled
     // flat button's label near black on the dark chip, and nothing else would show that returning.
     [Test]

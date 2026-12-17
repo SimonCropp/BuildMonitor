@@ -1,0 +1,355 @@
+/// <summary>
+/// The pull request list as a <see cref="BuildsPage"/>, and the tabs over the two lists. A pull
+/// request's row is composed as a build's is, into a <see cref="BuildRow"/>, so every head draws
+/// the second list with the code that draws the first: its columns, marks, links, chips, hovers,
+/// menu and scroll bar. What each cell holds is decided here, so no head reads a pull request.
+/// </summary>
+static class PullRequestScreen
+{
+    /// <summary>
+    /// What the filter box says on hover while this list has the keyboard: the same text is tried
+    /// against both lists, and each list's rows say different things.
+    /// </summary>
+    const string searchTooltip = "Filter by repository, number, title, author or branch";
+
+    /// <summary>
+    /// The list, sliced to the visible rows. <paramref name="hidden"/> leaves the rows out, as the
+    /// builds page does while no one can see it.
+    /// </summary>
+    public static BuildsPage Page(SessionState state, DateTimeOffset now, bool hidden = false)
+    {
+        var shown = PullRequestList.Shown(state);
+        var header = Header(state, shown);
+        if (hidden)
+        {
+            return new(header, [], 0, 0, -1, 0, 0, [], [], [], false, state.Search, searchTooltip, "");
+        }
+
+        var rows = PullRequestProjection.Rows(state);
+        var body = MonitorSession.BodyRows(state);
+        var position = state.PullRequestPosition;
+        var top = Math.Clamp(position.ScrollTop, 0, Math.Max(0, rows.Length - body));
+        // Across every pull request rather than the visible rows, and the ones a filter hides, so
+        // the columns hold still while scrolling and typing, as the builds' do.
+        var authors = AuthorNames.Of(shown
+            .Where(_ => _.Role == PullRequestRole.Review)
+            .Select(_ => _.Author));
+        var visible = rows.Skip(top).Take(body).ToList();
+        var composed = new List<BuildRow>(visible.Count);
+        for (var index = 0; index < visible.Count; index++)
+        {
+            composed.Add(Compose(state, visible[index], top + index == position.SelectedRow, now, authors));
+        }
+
+        var selected = position.SelectedRow >= top && position.SelectedRow < top + visible.Count
+            ? position.SelectedRow - top
+            : -1;
+        var loading = Loading(state, rows.Length);
+        var names = shown
+            .Select(_ => BuildExtensions.ShortRepoName(_.RepoName))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var marks = shown
+            .Select(ReviewMarks.Of)
+            .Where(_ => _.Length > 0)
+            .ToList();
+        return new(
+            header,
+            composed,
+            top,
+            rows.Length,
+            selected,
+            shown.Count(_ => _.Checks == PullRequestChecks.Failing),
+            shown.Count(_ => _.Checks == PullRequestChecks.Pending),
+            names,
+            [.. rows.Where(_ => _.PullRequest is null).Select(_ => MonitorSession.SectionName(_.Section))],
+            [
+                .. shown
+                    .Select(DetailText)
+                    .Concat(rows.Where(_ => _.PullRequest is null).Select(_ => SectionDetail(_.Count)))
+                    .Distinct(StringComparer.Ordinal)
+            ],
+            loading,
+            state.Search,
+            searchTooltip,
+            Empty(state, shown, rows.Length, loading),
+            authors.Values.Distinct().ToList(),
+            MemberNames: names,
+            MarkedGroupNames: [],
+            MarkedDetails: [],
+            NameMarks: shown.Any(_ => RepoHosts.MarkOf(_.RepoUrl).Length > 0),
+            DetailMarks: marks.Count > 0,
+            Providers: marks.Count > 0);
+    }
+
+    /// <summary>
+    /// What the list's header, and its tab, count: one number for each section, as its header
+    /// names it, so the count of the user's own waiting on them is not swollen by those waiting on
+    /// a reviewer. The last is left out at none, as the builds' header leaves out none failing. All
+    /// of them rather than those a filter leaves, as the builds' header counts every pipeline.
+    /// Before the first answer it says so, since "0 to review" then claimed a quiet morning the poll
+    /// had not yet looked for.
+    /// </summary>
+    static string Header(SessionState state, ImmutableArray<PullRequest> shown)
+    {
+        if (Loading(state, shown.Length))
+        {
+            return "loading";
+        }
+
+        var review = shown.Count(_ => _.Role == PullRequestRole.Review);
+        var waiting = shown.Count(PullRequestList.WaitsOnReview);
+        var header = $"{review} to review, {shown.Length - review - waiting} yours";
+        return waiting > 0 ? $"{header}, {waiting} waiting" : header;
+    }
+
+    /// <summary>
+    /// No rows because a connection that lists pull requests has not been asked yet, rather than
+    /// because nothing is waiting. A connection that cannot be polled at all, signed out or
+    /// failing, is never asked, and its spinner would turn for good: the footer says why instead.
+    /// </summary>
+    static bool Loading(SessionState state, int rows) =>
+        rows == 0 &&
+        state.Connections.Any(_ => ProviderDescriptors.Get(_.Connection.ProviderId).ListsPullRequests &&
+                                   !state.PullRequestPolls.ContainsKey(_.Connection.Id) &&
+                                   _.Health is ConnectionHealth.Unpolled or ConnectionHealth.Polling or ConnectionHealth.Ok);
+
+    /// <summary>
+    /// What the body says with no rows: still asking, a connection that could not say, nothing
+    /// matching the filter, or nothing waiting. An empty list is the answer this list exists to
+    /// give, so it is only said where every connection that lists pull requests has answered.
+    /// </summary>
+    static string Empty(SessionState state, ImmutableArray<PullRequest> shown, int rows, bool loading)
+    {
+        if (rows > 0)
+        {
+            return "";
+        }
+
+        if (loading)
+        {
+            return "Loading pull requests";
+        }
+
+        var search = state.Search.Trim();
+        if (search.Length > 0 &&
+            shown.Length > 0)
+        {
+            return $"No pull requests match \"{search}\"";
+        }
+
+        foreach (var connection in state.Connections)
+        {
+            if (state.PullRequestPolls.GetValueOrDefault(connection.Connection.Id)?.Error is { } error)
+            {
+                return $"{connection.Connection.Name}: {error}";
+            }
+
+            if (Unasked(state, connection) is { } unasked)
+            {
+                return unasked;
+            }
+        }
+
+        return "Nothing is waiting on you";
+    }
+
+    /// <summary>
+    /// Why a connection that lists pull requests has never been asked for them: it is signed out or
+    /// failing, and is not polled until that is put right. Left to the fall through, its list said
+    /// nothing was waiting, of a search nobody had run.
+    /// </summary>
+    static string? Unasked(SessionState state, ConnectionState connection)
+    {
+        var name = connection.Connection.Name;
+        if (state.PullRequestPolls.ContainsKey(connection.Connection.Id) ||
+            !ProviderDescriptors.Get(connection.Connection.ProviderId).ListsPullRequests)
+        {
+            return null;
+        }
+
+        return connection.Health switch
+        {
+            ConnectionHealth.NeedsAuth => $"Sign in to {name} to see its pull requests",
+            ConnectionHealth.RateLimited => $"{name} is rate limited, so its pull requests have not been asked for yet",
+            ConnectionHealth.Error => $"{name} is failing to poll, so its pull requests have not been asked for yet",
+            _ => null
+        };
+    }
+
+    static BuildRow Compose(SessionState state, PullRequestRow row, bool selected, DateTimeOffset now, IReadOnlyDictionary<string, string> authors)
+    {
+        if (row.PullRequest is not { } pullRequest)
+        {
+            return ComposeSection(row, selected);
+        }
+
+        var mark = ReviewMarks.Of(pullRequest);
+        var author = pullRequest is {Role: PullRequestRole.Review, Author: { } login} &&
+                     authors.TryGetValue(login.Trim(), out var shown)
+            ? shown
+            : "";
+        return new(
+            RowKind.Member,
+            StatusOf(pullRequest.Checks),
+            BuildExtensions.ShortRepoName(pullRequest.RepoName),
+            ChipKind.Repo,
+            RepoHosts.MarkOf(pullRequest.RepoUrl),
+            // The square is the checks, and the pull request's page is where they are listed.
+            ChipKind.PullRequest,
+            [new(DetailText(pullRequest), ChipKind.PullRequest)],
+            mark,
+            mark.Length > 0 ? ChipKind.PullRequest : ChipKind.None,
+            // The text renderer cannot draw the mark, so it writes the word in the column it keeps for
+            // what the pixel heads draw as pictures.
+            ReviewMarks.Word(mark),
+            -1,
+            Progress.Age(now - Waiting(pullRequest)),
+            selected,
+            false,
+            PullRequestChips.Of(state, pullRequest),
+            TooltipsOf(pullRequest, mark, now),
+            author);
+    }
+
+    /// <summary>
+    /// A section's header: its name and how many it holds, behind the arrow a group of builds has.
+    /// No square of its own, since its pull requests' checks are not one state, and no chips.
+    /// </summary>
+    static BuildRow ComposeSection(PullRequestRow row, bool selected) =>
+        new(
+            RowKind.Group,
+            BuildStatus.Unknown,
+            MonitorSession.SectionName(row.Section),
+            ChipKind.None,
+            "",
+            ChipKind.None,
+            [new(SectionDetail(row.Count))],
+            "",
+            ChipKind.None,
+            "",
+            -1,
+            "",
+            selected,
+            row.Expanded,
+            [],
+            [new(RowPart.Row, SectionTooltip(row.Section))]);
+
+    static string SectionTooltip(PullRequestSection section) =>
+        section switch
+        {
+            PullRequestSection.Review => "Pull requests waiting on your review, the longest waiting first",
+            PullRequestSection.Yours => "Your open pull requests where the next move is yours, those sent back, failing or in conflict first",
+            _ => "Your open pull requests waiting on a review, with nothing for you to do until it comes"
+        };
+
+    static string SectionDetail(int count) =>
+        count == 1 ? "1 pull request" : $"{count} pull requests";
+
+    /// <summary>
+    /// The number and the title, which is how GitHub's own lists name a pull request, a draft's
+    /// title led by the word GitHub's lists put there.
+    /// </summary>
+    static string DetailText(PullRequest pullRequest)
+    {
+        var draft = pullRequest.Draft ? "Draft: " : "";
+        return $"#{pullRequest.Number} {draft}{pullRequest.Title}";
+    }
+
+    /// <summary>
+    /// What the row's age counts from: how long a review request has waited, which is the order
+    /// its section is in, and how long since one of the user's own last moved.
+    /// </summary>
+    static DateTimeOffset Waiting(PullRequest pullRequest) =>
+        pullRequest.Role == PullRequestRole.Review ? pullRequest.Created : pullRequest.Updated;
+
+    /// <summary>
+    /// The checks as the square a build's status is drawn as, so a head colours them with the
+    /// palette it already has: still running reads as a build running.
+    /// </summary>
+    static BuildStatus StatusOf(PullRequestChecks checks) =>
+        checks switch
+        {
+            PullRequestChecks.Passing => BuildStatus.Succeeded,
+            PullRequestChecks.Failing => BuildStatus.Failed,
+            PullRequestChecks.Pending => BuildStatus.Running,
+            _ => BuildStatus.Unknown
+        };
+
+    static string ChecksText(PullRequestChecks checks) =>
+        checks switch
+        {
+            PullRequestChecks.Passing => "Checks passing",
+            PullRequestChecks.Failing => "Checks failing",
+            PullRequestChecks.Pending => "Checks running",
+            _ => "No checks"
+        };
+
+    static IReadOnlyList<RowTooltip> TooltipsOf(PullRequest pullRequest, string mark, DateTimeOffset now)
+    {
+        var head = pullRequest.HeadRepository is { } fork
+            ? $"{fork}:{pullRequest.HeadBranch}"
+            : pullRequest.HeadBranch;
+        List<string> lines =
+        [
+            pullRequest.Title,
+            $"{head} into {pullRequest.BaseBranch}",
+            ChecksText(pullRequest.Checks)
+        ];
+        if (ReviewMarks.Tooltip(mark) is {Length: > 0} review)
+        {
+            lines.Add(review);
+        }
+
+        var opened = pullRequest.Author is null
+            ? $"Opened {Progress.Age(now - pullRequest.Created)} ago"
+            : $"Opened by {pullRequest.Author} {Progress.Age(now - pullRequest.Created)} ago";
+        lines.Add(opened);
+        lines.Add($"Updated {Progress.Age(now - pullRequest.Updated)} ago");
+        List<RowTooltip> tooltips =
+        [
+            new(RowPart.Row, string.Join('\n', lines)),
+            new(RowPart.Status, $"{ChecksText(pullRequest.Checks)}: open the pull request"),
+            new(RowPart.Name, $"Open {pullRequest.RepoName}"),
+            new(RowPart.Pipeline, $"Open pull request #{pullRequest.Number}"),
+            new(RowPart.Timing, pullRequest.Role == PullRequestRole.Review ? opened : $"Updated {Progress.Age(now - pullRequest.Updated)} ago")
+        ];
+        if (ReviewMarks.Tooltip(mark) is {Length: > 0} marked)
+        {
+            tooltips.Add(new(RowPart.DetailIcon, marked));
+        }
+
+        return tooltips;
+    }
+
+    /// <summary>
+    /// The open menu, where it was opened on this list and its row is in view.
+    /// </summary>
+    public static MenuOverlay? Menu(SessionState state, BuildsPage page)
+    {
+        if (state.Menu is not {Pane: Pane.PullRequests} open ||
+            open.Row < page.ScrollTop ||
+            open.Row >= page.ScrollTop + page.Rows.Count)
+        {
+            return null;
+        }
+
+        return new(open.Row - page.ScrollTop, open.Items.Select(_ => new MenuEntry(_.Label, _.SeparatorAbove)).ToList(), open.Overflow, Pane.PullRequests);
+    }
+
+    /// <summary>
+    /// The tabs over the two lists, the builds first.
+    /// </summary>
+    public static PaneLayout Layout(SessionState state, PaneArrangement arrangement, BuildsPage builds, BuildsPage pullRequests)
+    {
+        var shown = PullRequestList.Shown(state);
+        var waiting = shown.Any(_ => _.Role == PullRequestRole.Review || PullRequestList.WaitsOnAuthor(_));
+        return new(
+            arrangement,
+            state.ActivePane,
+            [
+                new(Pane.Builds, "Builds", builds.Header, builds.FailingCount > 0, "The builds of every connection"),
+                new(Pane.PullRequests, "Pull requests", pullRequests.Header, waiting, "Pull requests waiting on your review, and your own")
+            ]);
+    }
+}

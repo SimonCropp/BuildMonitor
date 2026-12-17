@@ -12,11 +12,25 @@ import Foundation
 /// side hands bm_init, and cells fixed for one size crowd or clip the text at a larger one.
 final class BuildsRenderer {
     /// A chip, a link in a row's text, the provider icon, or an overflow chip, which carries the
-    /// first of the chips it stands in for.
+    /// first of the chips it stands in for. `list` is the BmListKind whose rows `row` indexes.
     struct Hit {
+        var list: Int
         var row: Int
         var chip: Int32
         var overflow: Bool
+        var rect: CGRect
+    }
+
+    /// Where a visible row of a list was drawn.
+    struct RowRect {
+        var list: Int
+        var row: Int
+        var rect: CGRect
+    }
+
+    /// Where a list's tab was drawn, which a click shows the list of.
+    struct TabRect {
+        var list: Int
         var rect: CGRect
     }
 
@@ -44,6 +58,15 @@ final class BuildsRenderer {
     let searchWidth: CGFloat = 240
     /// Stands in for the chips a row has no room for, and opens the drop down that holds them.
     let overflowLabel = "…"
+    /// A tab's parts, as the WinForms head's TabButton spaces them.
+    let tabPadding: CGFloat = 12
+    let tabDot: CGFloat = 8
+    let tabDotGap: CGFloat = 8
+    let tabCountGap: CGFloat = 8
+    let tabCorner: CGFloat = 6
+    /// Between two lists side by side, with a line down its middle.
+    let divider: CGFloat = 10
+    /// The width a list's scroller takes at its right, which its rows leave room for.
     var rightInset: CGFloat = 0
 
     let font: NSFont
@@ -60,9 +83,15 @@ final class BuildsRenderer {
     let chipHeight: CGFloat
     let buttonHeight: CGFloat
     let searchHeight: CGFloat
+    /// The average advance of a to z and A to Z, which BmInput.columns counts the window's width in.
+    let averageAdvance: CGFloat
 
-    private(set) var rowRects: [CGRect] = []
+    private(set) var rowRects: [RowRect] = []
     private(set) var chips: [Hit] = []
+    private(set) var tabRects: [TabRect] = []
+    /// Where each list's rows were drawn, by BmListKind, short of its scroller, and empty for a
+    /// list not shown.
+    private(set) var listRects: [CGRect] = [.zero, .zero]
     private(set) var buttonRects: [CGRect] = []
     /// Where each hover text belongs, in the order drawn. The view registers these as tool tip
     /// rects; a later one wins where they overlap, so a cell's own text beats the row's.
@@ -90,10 +119,17 @@ final class BuildsRenderer {
         chipHeight = lineHeight + 2
         buttonHeight = lineHeight + 10
         searchHeight = lineHeight + 6
+        let sample = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        averageAdvance = (sample as NSString).size(withAttributes: [.font: font]).width / CGFloat(sample.count)
     }
 
     var bodyRows: Int {
         max(1, Int(bodyRect.height / rowHeight))
+    }
+
+    /// The window's width in characters of its font, as BmInput.columns reports it.
+    func columns(width: CGFloat) -> Int32 {
+        averageAdvance > 0 ? Int32(width / averageAdvance) : 0
     }
 
     func layout(size: CGSize) {
@@ -102,6 +138,41 @@ final class BuildsRenderer {
             y: headerHeight,
             width: size.width - rightInset,
             height: max(0, size.height - headerHeight - footerHeight))
+    }
+
+    /// Where the builds' half ends side by side, halved as the managed side halves the columns.
+    private func buildsWidth(_ size: CGSize) -> CGFloat {
+        ((size.width - divider) / 2).rounded(.down)
+    }
+
+    /// Each list's rows, short of its scroller: the builds alone across the body, the list behind
+    /// the tab shown across it, or the two halves of it side by side.
+    private func layoutLists(_ frame: Frame, size: CGSize) {
+        listRects = [.zero, .zero]
+        guard !frame.isForm else {
+            return
+        }
+
+        guard frame.isSplit else {
+            listRects[frame.active] = bodyRect
+            return
+        }
+
+        let half = buildsWidth(size)
+        listRects[Frame.builds] = CGRect(x: 0, y: bodyRect.minY, width: max(0, half - rightInset), height: bodyRect.height)
+        let pullRequestsX = half + divider
+        listRects[Frame.pullRequests] = CGRect(x: pullRequestsX, y: bodyRect.minY, width: max(0, size.width - pullRequestsX - rightInset), height: bodyRect.height)
+    }
+
+    /// Where a list's scroller goes: beside its rows, the height of the body.
+    func scrollerRect(_ kind: Int, width: CGFloat) -> CGRect {
+        let rows = listRects[kind]
+        return CGRect(x: rows.maxX, y: bodyRect.minY, width: width, height: max(1, bodyRect.height))
+    }
+
+    /// Where a visible row of a list was drawn, or nil for one that was not.
+    func rowRect(list: Int, row: Int) -> CGRect? {
+        rowRects.first { $0.list == list && $0.row == row }?.rect
     }
 
     /// Where the filter box goes: the right of the header, centred in it. One rect for the search
@@ -119,8 +190,10 @@ final class BuildsRenderer {
     /// is what makes a snapshot show them.
     func draw(_ frame: Frame, in context: CGContext, size: CGSize, staticControls: Bool = false) {
         layout(size: size)
+        layoutLists(frame, size: size)
         rowRects.removeAll()
         chips.removeAll()
+        tabRects.removeAll()
         buttonRects.removeAll()
         tips.removeAll()
 
@@ -133,17 +206,37 @@ final class BuildsRenderer {
 
         // Short of the filter box on the builds page, so a long header runs out rather than under it.
         let search = searchRect(size: size)
-        let headerWidth = frame.isForm ? size.width - 2 * padding : search.minX - gap - padding
-        drawText(frame.isForm ? frame.formTitle : frame.header, at: CGPoint(x: padding, y: (headerHeight - lineHeight) / 2), font: font, colour: Palette.dim, width: max(0, headerWidth))
-        if !frame.isForm && staticControls {
-            drawSearch(frame.search, in: search)
+        let tabbed = !frame.isForm && !frame.isSingle
+        if tabbed {
+            // The strip the tabs stand on, in the WinForms head's header colour, and the line along
+            // its foot, both first, so a tab joined to its list is drawn over the line and breaks it.
+            Palette.surface.setFill()
+            CGRect(x: 0, y: 0, width: size.width, height: headerHeight - 1).fill()
         }
 
         Palette.border.setFill()
         CGRect(x: 0, y: headerHeight - 1, width: size.width, height: 1).fill()
+        if tabbed {
+            drawTabs(frame, size: size, right: search.minX - gap)
+        } else {
+            let headerWidth = frame.isForm ? size.width - 2 * padding : search.minX - gap - padding
+            drawText(frame.isForm ? frame.formTitle : frame.lists[Frame.builds].header, at: CGPoint(x: padding, y: (headerHeight - lineHeight) / 2), font: font, colour: Palette.dim, width: max(0, headerWidth))
+        }
+
+        if !frame.isForm && staticControls {
+            drawSearch(frame.search, in: search, onStrip: tabbed)
+        }
 
         if !frame.isForm {
-            drawRows(frame)
+            for kind in frame.lists.indices where frame.shows(kind) {
+                drawList(frame.lists[kind], kind: kind, in: listRects[kind])
+            }
+
+            if frame.isSplit {
+                // Down the middle of the gap between the two, the height of the body.
+                Palette.border.setFill()
+                CGRect(x: (buildsWidth(size) + divider / 2).rounded(.down), y: bodyRect.minY, width: 1, height: bodyRect.height).fill()
+            }
         } else if staticControls {
             // Clipped to the body, so fields past the bottom are cut off the way the window's
             // scroll view cuts them off, rather than drawn over the footer.
@@ -158,19 +251,130 @@ final class BuildsRenderer {
     }
 
     /// The filter box as a capture shows it: its text, or the placeholder the search field shows.
-    private func drawSearch(_ search: String, in rect: CGRect) {
-        Palette.surface.setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
+    /// On the tabs' strip it takes the list's colour and an edge, as the WinForms head draws it: in
+    /// the strip's own colour it would vanish into it.
+    private func drawSearch(_ search: String, in rect: CGRect, onStrip: Bool) {
+        let box = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+        (onStrip ? Palette.background : Palette.surface).setFill()
+        box.fill()
+        if onStrip {
+            Palette.border.setStroke()
+            box.lineWidth = 1
+            box.stroke()
+        }
+
         let shown = search.isEmpty ? "Filter" : search
         drawText(shown, at: CGPoint(x: rect.minX + 8, y: rect.midY - lineHeight / 2), font: font, colour: search.isEmpty ? Palette.dim : Palette.text, width: rect.width - 16)
     }
 
-    private func drawRows(_ frame: Frame) {
-        if frame.rows.isEmpty {
+    /// The width that shows all of a tab's name and its count.
+    private func tabWanted(_ tab: Frame.Tab) -> CGFloat {
+        var width = 2 * tabPadding + measure(tab.label).rounded(.up)
+        if tab.attention {
+            width += tabDot + tabDotGap
+        }
+
+        if !tab.count.isEmpty {
+            width += tabCountGap + measure(tab.count).rounded(.up)
+        }
+
+        return width
+    }
+
+    /// The two tabs in place of the header's text, short of `right`, where the filter box starts.
+    /// Side by side each stands over its own list, the pull requests' from where that list starts;
+    /// behind tabs they sit together from the left, and the second gives way first, though never
+    /// below half.
+    private func drawTabs(_ frame: Frame, size: CGSize, right: CGFloat) {
+        let lead: CGFloat = 4
+        let buildsWanted = tabWanted(frame.tabs[Frame.builds])
+        let pullRequestsWanted = tabWanted(frame.tabs[Frame.pullRequests])
+        if frame.isSplit {
+            let pullRequestsX = listRects[Frame.pullRequests].minX + lead
+            drawTab(frame, kind: Frame.builds, x: lead, width: min(buildsWanted, buildsWidth(size) - lead))
+            drawTab(frame, kind: Frame.pullRequests, x: pullRequestsX, width: min(pullRequestsWanted, right - pullRequestsX))
+            return
+        }
+
+        let spacing: CGFloat = 2
+        let room = max(0, right - lead - spacing)
+        let second = min(pullRequestsWanted, max(room / 2, room - buildsWanted))
+        let first = min(buildsWanted, room - second)
+        drawTab(frame, kind: Frame.builds, x: lead, width: first)
+        drawTab(frame, kind: Frame.pullRequests, x: lead + first + spacing, width: second)
+    }
+
+    /// One tab: a dot while its list wants attention, its name, and what it counts, cut short first
+    /// since the name already says which list the tab is for. Drawn as Windows' own tabs are, and as
+    /// the WinForms head draws them: the tab of a list on screen is a card in the list's colour with
+    /// rounded top corners, outlined and open at the bottom, reaching the foot of the header so it
+    /// joins its list, and any other sits flat on the strip. Filled with no edge, the shown tab read
+    /// as a label a shade lighter than the one beside it. The name is brighter on the tab of the list
+    /// that has the keyboard, which side by side is the only thing telling the two apart.
+    private func drawTab(_ frame: Frame, kind: Int, x start: CGFloat, width: CGFloat) {
+        guard width > 0 else {
+            return
+        }
+
+        let tab = frame.tabs[kind]
+        let keyboard = kind == frame.active
+        let top = (headerHeight - searchHeight) / 2
+        let rect = CGRect(x: start, y: top, width: width, height: headerHeight - top)
+        tabRects.append(TabRect(list: kind, rect: rect))
+        tip(rect, tab.tooltip)
+        if frame.shows(kind) {
+            // Half a pixel in, so the one pixel edge lands on whole pixels rather than across two.
+            let left = rect.minX.rounded(.down) + 0.5
+            let right = rect.maxX.rounded(.down) - 0.5
+            let edgeTop = rect.minY.rounded(.down) + 0.5
+            let card = NSBezierPath()
+            card.move(to: CGPoint(x: left, y: rect.maxY))
+            card.line(to: CGPoint(x: left, y: edgeTop + tabCorner))
+            card.appendArc(from: CGPoint(x: left, y: edgeTop), to: CGPoint(x: left + tabCorner, y: edgeTop), radius: tabCorner)
+            card.line(to: CGPoint(x: right - tabCorner, y: edgeTop))
+            card.appendArc(from: CGPoint(x: right, y: edgeTop), to: CGPoint(x: right, y: edgeTop + tabCorner), radius: tabCorner)
+            card.line(to: CGPoint(x: right, y: rect.maxY))
+            // A fill closes the path along the bottom; the stroke leaves it open where the tab meets
+            // its list.
+            Palette.background.setFill()
+            card.fill()
+            Palette.border.setStroke()
+            card.lineWidth = 1
+            card.stroke()
+        }
+
+        var x = rect.minX + tabPadding
+        let right = rect.maxX - tabPadding
+        let textY = rect.midY - lineHeight / 2
+        if tab.attention && x + tabDot <= right {
+            // A failing build's colour on the builds' tab, and the link colour on the pull requests',
+            // whose mark means a review is waiting: nothing there has broken, and red said it had.
+            (kind == Frame.pullRequests ? Palette.chipText : Palette.status(Int32(BM_STATUS_FAILED.rawValue))).setFill()
+            NSBezierPath(ovalIn: CGRect(x: x, y: rect.midY - tabDot / 2, width: tabDot, height: tabDot)).fill()
+            x += tabDot + tabDotGap
+        }
+
+        guard x < right else {
+            return
+        }
+
+        drawText(tab.label, at: CGPoint(x: x, y: textY), font: font, colour: keyboard ? Palette.text : Palette.dim, width: right - x)
+        x += measure(tab.label).rounded(.up) + tabCountGap
+        if x < right && !tab.count.isEmpty {
+            drawText(tab.count, at: CGPoint(x: x, y: textY), font: font, colour: Palette.dim, width: right - x)
+        }
+    }
+
+    /// One list, its rows in `area`. Each list is drawn by this, the pull requests as the builds,
+    /// differing only where their columns do: no bar, an age for the timing, and the one chip
+    /// they can carry.
+    private func drawList(_ list: Frame.List, kind: Int, in area: CGRect) {
+        let pullRequests = kind == Frame.pullRequests
+        if list.rows.isEmpty {
             // Where the first row would be.
-            let line = CGRect(x: 0, y: bodyRect.minY + gap, width: bodyRect.width, height: rowHeight)
-            var x = gap
-            if frame.loading {
+            let line = CGRect(x: area.minX, y: area.minY + gap, width: area.width, height: rowHeight)
+            var x = area.minX + gap
+            if list.loading {
                 // An arc turning once a second, from the clock: while it shows, the view is drawn every frame.
                 let size: CGFloat = 18
                 let angle = CGFloat(Date().timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)) * 360
@@ -182,32 +386,37 @@ final class BuildsRenderer {
                 x += size + gap
             }
 
-            drawText(frame.empty, at: CGPoint(x: x, y: line.midY - lineHeight / 2), font: font, colour: Palette.dim)
+            drawText(list.empty, at: CGPoint(x: x, y: line.midY - lineHeight / 2), font: font, colour: Palette.dim, width: max(0, area.maxX - x))
             return
         }
 
-        let width = bodyRect.width
+        let width = area.width
         let barWidth: CGFloat = 110
         // Measured rather than fixed, so each cell holds its widest text at whatever size the font
-        // is: a countdown past an hour, and the widest set of chips a row carries.
-        let timingWidth = measure("0:00:00 left")
+        // is: a countdown past an hour, and the widest set of chips a row carries. A pull request's
+        // timing is how long ago it was last touched, never wider than "000d".
+        let timingWidth = measure(pullRequests ? "000d" : "0:00:00 left")
         // Every chip the widest row can carry, with a gap between each, so the columns before
         // them do not move as builds gain and lose chips: a failed pull request build with a
         // checkout carries every one of them. Cancel is not among them; it never shares a row
-        // with Retry, and a row that has it has nothing else.
-        let widestChips = [("pull-request", "9999"), ("retry", ""), ("log", ""), ("folder", ""), ("triage", "")]
+        // with Retry, and a row that has it has nothing else. A pull request carries one chip at
+        // most, its checkout's folder or the clone that stands in for it.
+        let widest = pullRequests
+            ? [("folder", "")]
+            : [("pull-request", "9999"), ("retry", ""), ("log", ""), ("folder", ""), ("triage", "")]
+        let widestChips = widest
             .map { chipWidth($0.0, $0.1) }
-            .reduce(0, +) + 4 * chipGap
+            .reduce(0, +) + CGFloat(widest.count - 1) * chipGap
         let overflowWidth = chipWidth("", overflowLabel)
         // Reserved on every row once any row has one, so a group's row, which has no provider
         // logo, keeps its name in line with the rows under it, and the names line up where a
         // provider gave no repository URL to read a host mark from. Any row of the page rather
         // than of those in view, or the columns move as a row with one scrolls in or out.
-        let iconWidth: CGFloat = frame.detailMarks ? logoSize + gap : 0
-        let markWidth: CGFloat = frame.nameMarks ? logoSize + gap : 0
+        let iconWidth: CGFloat = list.detailMarks ? logoSize + gap : 0
+        let markWidth: CGFloat = list.nameMarks ? logoSize + gap : 0
         // The author of a failed build, as wide as the widest name up to twenty characters, and gone
         // with its gap when no failed build names anyone.
-        let authorWidth = min(frame.authors.map { measure($0).rounded(.up) }.max() ?? 0, measure(String(repeating: "0", count: 20)))
+        let authorWidth = min(list.authors.map { measure($0).rounded(.up) }.max() ?? 0, measure(String(repeating: "0", count: 20)))
         let textX = rowHeight + gap
         // What the name, the detail, the bar and the chips share: the row less the square, the timing,
         // the author when shown, and a gap after each cell.
@@ -220,20 +429,20 @@ final class BuildsRenderer {
         // drawn behind, and a group's behind that arrow, with the mark where its row has one. A
         // member's blank cell draws nothing, so it wants no room. Every name taken as a member's
         // gave the column an indent's width that no row drew in.
-        let indent: CGFloat = frame.groupNames.isEmpty ? 0 : measure("▼ ").rounded(.up)
+        let indent: CGFloat = list.groupNames.isEmpty ? 0 : measure("▼ ").rounded(.up)
         let nameWanted: CGFloat = max(
-            frame.names.map { markWidth + measure($0).rounded(.up) }.max() ?? 0,
-            frame.memberNames.filter { !$0.isEmpty }.map { markWidth + indent + measure($0).rounded(.up) }.max() ?? 0,
-            frame.groupNames.map { indent + measure($0).rounded(.up) }.max() ?? 0,
-            frame.markedGroupNames.map { markWidth + indent + measure($0).rounded(.up) }.max() ?? 0)
+            list.names.map { markWidth + measure($0).rounded(.up) }.max() ?? 0,
+            list.memberNames.filter { !$0.isEmpty }.map { markWidth + indent + measure($0).rounded(.up) }.max() ?? 0,
+            list.groupNames.map { indent + measure($0).rounded(.up) }.max() ?? 0,
+            list.markedGroupNames.map { markWidth + indent + measure($0).rounded(.up) }.max() ?? 0)
         // The details are text alone, so the branch's mark is added to those that carry one.
         let longestDetail = measure(String(repeating: "0", count: 40))
         let detailWanted: CGFloat = iconWidth + max(
-            frame.details.map { min(measure($0).rounded(.up), longestDetail) }.max() ?? 0,
-            frame.markedDetails.map { spanIconWidth + min(measure($0).rounded(.up), longestDetail) }.max() ?? 0)
+            list.details.map { min(measure($0).rounded(.up), longestDetail) }.max() ?? 0,
+            list.markedDetails.map { spanIconWidth + min(measure($0).rounded(.up), longestDetail) }.max() ?? 0)
         // The bar gives way before anything else, since the timing beside it says the same: it shows
         // only while the names, the detail and every chip still fit.
-        let showBar = shared - barWidth - gap - nameWanted - detailWanted >= widestChips
+        let showBar = !pullRequests && shared - barWidth - gap - nameWanted - detailWanted >= widestChips
         let available = showBar ? shared - barWidth - gap : shared
         // Then the chips: a row without room for all of them puts the last behind an
         // overflow chip, rather than the names being cut short. Only once no chip but that one fits
@@ -244,9 +453,9 @@ final class BuildsRenderer {
         let nameWidth = min(max(nameWanted, 40), max(40, names - min(120, detailWanted)))
         let detailWidth = names - nameWidth
 
-        for (index, row) in frame.rows.enumerated() {
-            let rect = CGRect(x: 0, y: bodyRect.minY + CGFloat(index) * rowHeight, width: width, height: rowHeight)
-            rowRects.append(rect)
+        for (index, row) in list.rows.enumerated() {
+            let rect = CGRect(x: area.minX, y: area.minY + CGFloat(index) * rowHeight, width: width, height: rowHeight)
+            rowRects.append(RowRect(list: kind, row: index, rect: rect))
             // First, so every cell drawn after it covers it where it has something of its own.
             tip(rect, row.tooltip(BM_PART_ROW))
             if row.isSelected {
@@ -264,11 +473,11 @@ final class BuildsRenderer {
             // The square opens the run: an AppVeyor row, whose pipeline is left out of the detail,
             // has no other part that does. A group's square reports nothing: it stands for several.
             if row.statusLink != Int32(BM_CHIP_NONE.rawValue) {
-                chips.append(Hit(row: index, chip: row.statusLink, overflow: false, rect: square))
+                chips.append(Hit(list: kind, row: index, chip: row.statusLink, overflow: false, rect: square))
                 tip(square, row.tooltip(BM_PART_STATUS))
             }
 
-            var x = textX
+            var x = area.minX + textX
             // The arrow is drawn before the name but is no part of it: it is what opens and closes
             // the group, so it stays in the ordinary colour and outside the link, and a click on it
             // reaches the row. Inside the link it left a closed group with no way to expand.
@@ -319,7 +528,7 @@ final class BuildsRenderer {
                     nameRect = CGRect(x: markX, y: rect.midY - logoSize / 2, width: nameX - markX + linkWidth, height: logoSize)
                 }
 
-                chips.append(Hit(row: index, chip: row.nameLink, overflow: false, rect: nameRect))
+                chips.append(Hit(list: kind, row: index, chip: row.nameLink, overflow: false, rect: nameRect))
                 tip(nameRect, row.tooltip(BM_PART_NAME))
             } else {
                 drawText(row.name, at: CGPoint(x: nameX, y: textY), font: font, colour: Palette.text, width: nameRoom)
@@ -331,11 +540,11 @@ final class BuildsRenderer {
             if let icon = RowIcons.images[row.detailIcon] {
                 let iconRect = CGRect(x: x, y: rect.midY - logoSize / 2, width: logoSize, height: logoSize)
                 icon.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-                chips.append(Hit(row: index, chip: row.detailIconLink, overflow: false, rect: iconRect))
+                chips.append(Hit(list: kind, row: index, chip: row.detailIconLink, overflow: false, rect: iconRect))
                 tip(iconRect, row.tooltip(BM_PART_DETAIL_ICON))
             }
 
-            drawDetail(row, index: index, from: x + iconWidth, width: detailWidth - iconWidth, textY: textY)
+            drawDetail(row, list: kind, index: index, from: x + iconWidth, width: detailWidth - iconWidth, textY: textY)
             x += detailWidth + gap
             if showBar {
                 if row.progress >= 0 {
@@ -358,7 +567,7 @@ final class BuildsRenderer {
                 x += authorWidth + gap
             }
 
-            drawChips(row, index: index, from: x, to: x + chipsWidth, rowRect: rect, overflowWidth: overflowWidth)
+            drawChips(row, list: kind, index: index, from: x, to: x + chipsWidth, rowRect: rect, overflowWidth: overflowWidth)
         }
     }
 
@@ -372,7 +581,7 @@ final class BuildsRenderer {
     /// what is left of the cell cut short with an ellipsis, and a run's icon before its text. Each
     /// link records its icon and only what showed of its text, so a click resolves against what is
     /// on screen.
-    private func drawDetail(_ row: Frame.Row, index: Int, from start: CGFloat, width: CGFloat, textY: CGFloat) {
+    private func drawDetail(_ row: Frame.Row, list kind: Int, index: Int, from start: CGFloat, width: CGFloat, textY: CGFloat) {
         let right = start + width
         var x = start
         for span in row.spans {
@@ -402,7 +611,7 @@ final class BuildsRenderer {
             drawText(span.text, at: CGPoint(x: x, y: textY), font: font, colour: span.isLink ? Palette.chipText : Palette.dim, width: max(0, right - x))
             if span.isLink {
                 let spanRect = CGRect(x: spanStart, y: textY, width: min(x + spanWidth, right) - spanStart, height: lineHeight)
-                chips.append(Hit(row: index, chip: span.link, overflow: false, rect: spanRect))
+                chips.append(Hit(list: kind, row: index, chip: span.link, overflow: false, rect: spanRect))
                 tip(spanRect, row.tooltip(span.link == Int32(BM_CHIP_BRANCH.rawValue) ? BM_PART_BRANCH : BM_PART_PIPELINE))
             }
 
@@ -413,20 +622,20 @@ final class BuildsRenderer {
     /// The chips that fit, from the left, then an overflow chip in place of the rest. A chip is drawn
     /// only with room after it for the overflow chip, unless it is the last, so the overflow chip
     /// always fits where the first chip that did not would have gone.
-    private func drawChips(_ row: Frame.Row, index: Int, from start: CGFloat, to right: CGFloat, rowRect: CGRect, overflowWidth: CGFloat) {
+    private func drawChips(_ row: Frame.Row, list kind: Int, index: Int, from start: CGFloat, to right: CGFloat, rowRect: CGRect, overflowWidth: CGFloat) {
         var x = start
         for (position, chip) in row.chips.enumerated() {
             let reserve = position == row.chips.count - 1 ? 0 : chipGap + overflowWidth
             if x + width(of: chip) + reserve > right {
                 let chipRect = drawChip("", overflowLabel, x: x, rowRect: rowRect, fill: Palette.chip, textColour: Palette.text)
-                chips.append(Hit(row: index, chip: chip.kind, overflow: true, rect: chipRect))
+                chips.append(Hit(list: kind, row: index, chip: chip.kind, overflow: true, rect: chipRect))
                 tip(chipRect, "More actions")
                 return
             }
 
             let (fill, textColour) = colours(chip.kind)
             let chipRect = drawChip(chip.icon, chip.text, x: x, rowRect: rowRect, fill: fill, textColour: textColour)
-            chips.append(Hit(row: index, chip: chip.kind, overflow: false, rect: chipRect))
+            chips.append(Hit(list: kind, row: index, chip: chip.kind, overflow: false, rect: chipRect))
             tip(chipRect, chip.tooltip)
             x = chipRect.maxX + chipGap
         }

@@ -4,6 +4,7 @@
 static class TrayMenu
 {
     public const string Open = "open";
+    public const string PullRequests = "pullRequests";
     public const string Refresh = "refresh";
     public const string Connections = "connections";
     public const string Options = "options";
@@ -19,5 +20,5 @@ static class TrayMenu
     /// platform's tray asks for a glyph by name as the menu first names it, so one missing from the
     /// pictures is drawn as no glyph rather than failing.
     /// </summary>
-    public static readonly IReadOnlyList<string> Glyphs = ["open", "refresh", "connections", "options", "filters", "folder", "logs", "issue", "update", "exit"];
+    public static readonly IReadOnlyList<string> Glyphs = ["open", "pull-request", "refresh", "connections", "options", "filters", "folder", "logs", "issue", "update", "exit"];
 }

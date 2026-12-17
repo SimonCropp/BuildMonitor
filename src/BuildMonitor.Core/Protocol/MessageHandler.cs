@@ -30,6 +30,8 @@ sealed class MessageHandler(SessionHost host, Poller poller, Action<string> open
                 return Response.Success(Snapshot.Failing(state, now), context.ListBuildDto);
             case Verb.Deferred:
                 return Response.Success(Snapshot.Deferred(state, now), context.ListBuildDto);
+            case Verb.PullRequests:
+                return Response.Success(Snapshot.PullRequests(state), context.PullRequestListDto);
             case Verb.Get:
             {
                 if (message.Key is null ||

@@ -8,6 +8,9 @@ public class PixelTests
 {
     const int width = 1000;
     const int height = 640;
+    // Where the Linux head lays the lists side by side: its font is larger than the Windows head's,
+    // so it reports Panes.SplitColumns at about 1950 pixels rather than 1530.
+    const int splitWidth = 1960;
 
     static IMonitorWindow? window;
 
@@ -113,6 +116,32 @@ public class PixelTests
     public Task PrefixGroup() =>
         Capture(MonitorSession.ToggleGroup(Fixtures.WithPrefixGroup(), Fixtures.VerifyPassing));
 
+    // Pull requests watched in a window too narrow for both lists: the builds behind their tab,
+    // the pull requests' beside it marked for the reviews waiting. The tabs take the header's
+    // place, and no other baseline draws them.
+    [Test]
+    [PixelTest]
+    [NotInParallel(nameof(PixelTests), Order = 10)]
+    public Task BuildsTab() =>
+        Capture(PullRequestFixtures.WithPullRequests());
+
+    // The pull requests' tab: the two sections, each row's checks, review mark and age, and the
+    // folder chip on the one checked out under the code directory. Drawn by the code that draws a
+    // build's row, less the bar, and with a narrower timing and chip column.
+    [Test]
+    [PixelTest]
+    [NotInParallel(nameof(PixelTests), Order = 11)]
+    public Task PullRequests() =>
+        Capture(PullRequestFixtures.OnPullRequests(Fixtures.WithLocalRepos()));
+
+    // Both lists side by side, each under its own tab, the two halved as the managed side halves
+    // them. Wider than the other captures, as a window has to be before it lays the lists out so.
+    [Test]
+    [PixelTest]
+    [NotInParallel(nameof(PixelTests), Order = 12)]
+    public Task Split() =>
+        Capture(PullRequestFixtures.Split(), splitWidth);
+
     /// <summary>
     /// raylib does three things at the end of a frame it has drawn, behind one flag: puts it on the
     /// screen, reads input, and waits for the next frame. raylib 6.0's CMake turned that flag on, and
@@ -135,7 +164,7 @@ public class PixelTests
     [Test]
     [PixelTest]
     [RunOn(TUnit.Core.Enums.OS.Linux)]
-    [NotInParallel(nameof(PixelTests), Order = 10)]
+    [NotInParallel(nameof(PixelTests), Order = 13)]
     public async Task PresentWaitsForTheNextFrame()
     {
         // The same rows built twice. The head tells one screen from the next by whether it is the
@@ -173,7 +202,7 @@ public class PixelTests
         await Assert.That(elapsed).IsGreaterThan(TimeSpan.FromMilliseconds(750));
     }
 
-    static async Task Capture(SessionState state)
+    static async Task Capture(SessionState state, int captureWidth = width)
     {
         // Pinned rather than System, so a capture does not depend on the theme of whoever ran it.
         var screen = ScreenBuilder.Build(
@@ -186,7 +215,7 @@ public class PixelTests
             },
             Fixtures.Now);
         using var path = new TempFile("png");
-        var captured = owner!.Run(() => window!.Capture(screen, width, height, path));
+        var captured = owner!.Run(() => window!.Capture(screen, captureWidth, height, path));
         await Assert.That(captured).IsTrue();
         await VerifyFile(path)
             .UniqueForOSPlatform();
