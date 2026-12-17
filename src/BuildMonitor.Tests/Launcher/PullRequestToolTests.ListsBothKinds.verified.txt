@@ -17,6 +17,7 @@
       BaseBranch: main,
       Created: DateTimeOffset_1,
       Updated: DateTimeOffset_2,
+      Modified: DateTimeOffset_3,
       HeadRepository: jdoe/Verify,
       Directory: C:\Code\Verify
     },
@@ -35,7 +36,8 @@
       Branch: branch-171,
       BaseBranch: main,
       Created: DateTimeOffset_1,
-      Updated: DateTimeOffset_2
+      Updated: DateTimeOffset_2,
+      Modified: DateTimeOffset_3
     }
   ]
 }

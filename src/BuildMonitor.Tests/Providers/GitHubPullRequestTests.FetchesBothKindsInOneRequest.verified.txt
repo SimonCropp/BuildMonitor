@@ -16,7 +16,8 @@
       HeadRepository: jdoe/Verify,
       BaseBranch: main,
       Created: DateTimeOffset_1,
-      Updated: DateTimeOffset_2
+      Updated: DateTimeOffset_2,
+      Modified: DateTimeOffset_1
     },
     {
       ConnectionId: github,
@@ -33,7 +34,8 @@
       HeadBranch: pr-pane,
       BaseBranch: main,
       Created: DateTimeOffset_3,
-      Updated: DateTimeOffset_4
+      Updated: DateTimeOffset_4,
+      Modified: DateTimeOffset_3
     },
     {
       ConnectionId: github,
@@ -49,11 +51,12 @@
       HeadBranch: lock,
       BaseBranch: main,
       Created: DateTimeOffset_5,
-      Updated: DateTimeOffset_6
+      Updated: DateTimeOffset_6,
+      Modified: DateTimeOffset_5
     }
   ],
   Requests: [
     POST https://api.github.com/graphql
-  {"query":"query{review:search(query:\u0022is:pr is:open archived:false review-requested:@me\u0022,type:ISSUE,first:50){nodes{...pr}}authored:search(query:\u0022is:pr is:open archived:false author:@me\u0022,type:ISSUE,first:50){nodes{...pr}}}fragment pr on PullRequest{number title url isDraft createdAt updatedAt reviewDecision mergeable headRefName baseRefName author{login} repository{nameWithOwner url} headRepository{nameWithOwner} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}"}
+  {"query":"query{review:search(query:\u0022is:pr is:open archived:false review-requested:@me\u0022,type:ISSUE,first:50){nodes{...pr}}authored:search(query:\u0022is:pr is:open archived:false author:@me\u0022,type:ISSUE,first:50){nodes{...pr}}}fragment pr on PullRequest{number title url isDraft createdAt updatedAt reviewDecision mergeable headRefName baseRefName author{login} repository{nameWithOwner url} headRepository{nameWithOwner} commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} comments(last:1){nodes{createdAt}} reviews(last:1,states:[APPROVED,CHANGES_REQUESTED,COMMENTED,DISMISSED]){nodes{submittedAt}}}"}
   ]
 }

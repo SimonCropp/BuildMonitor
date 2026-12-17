@@ -120,6 +120,88 @@ public class PullRequestStateTests
     }
 
     /// <summary>
+    /// By Modified, the most recently pushed to, commented on or reviewed first in every section,
+    /// the review requests too, and of the user's own, those waiting on them still come first.
+    /// </summary>
+    [Test]
+    public async Task ModifiedPutsTheMostRecentlyChangedFirst()
+    {
+        var quiet = PullRequestFixtures.Make(1) with
+        {
+            Created = Fixtures.Now - TimeSpan.FromDays(5),
+            Modified = Fixtures.Now - TimeSpan.FromDays(2)
+        };
+        var pushedTo = PullRequestFixtures.Make(2) with
+        {
+            Created = Fixtures.Now - TimeSpan.FromDays(3),
+            Modified = Fixtures.Now - TimeSpan.FromMinutes(5)
+        };
+        var relabelled = PullRequestFixtures.Make(3, PullRequestRole.Authored) with
+        {
+            Updated = Fixtures.Now - TimeSpan.FromMinutes(1),
+            Modified = Fixtures.Now - TimeSpan.FromDays(3)
+        };
+        var answered = PullRequestFixtures.Make(4, PullRequestRole.Authored) with
+        {
+            Updated = Fixtures.Now - TimeSpan.FromDays(2),
+            Modified = Fixtures.Now - TimeSpan.FromHours(1)
+        };
+        var sentBack = PullRequestFixtures.Make(5, PullRequestRole.Authored) with
+        {
+            Review = PullRequestReview.ChangesRequested,
+            Modified = Fixtures.Now - TimeSpan.FromDays(4)
+        };
+        var created = MonitorSession.ApplyPullRequests(PullRequestFixtures.Watching(), "gh", [relabelled, quiet, sentBack, answered, pushedTo]);
+        await Assert.That(string.Join(",", PullRequestList.Shown(created).Select(_ => _.Number))).IsEqualTo("1,2,5,3,4");
+
+        var modified = MonitorSession.ApplySettings(created, created.Settings with
+        {
+            PullRequestOrder = PullRequestOrder.Modified
+        });
+        await Assert.That(string.Join(",", PullRequestList.Shown(modified).Select(_ => _.Number))).IsEqualTo("2,1,5,4,3");
+    }
+
+    /// <summary>
+    /// Created, the order before there was a choice, is the default, and the options page saves the
+    /// one picked.
+    /// </summary>
+    [Test]
+    public async Task TheOrderIsChosenInTheOptions()
+    {
+        await Assert.That(new Settings().PullRequestOrder).IsEqualTo(PullRequestOrder.Created);
+        await Assert.That(Fixtures.OptionsForm(Fixtures.Options()).Value(FormFields.PullRequestOrder)).IsEqualTo("Created");
+
+        var state = MonitorSession.FieldChanged(Fixtures.Options(), FormFields.PullRequestOrder, "Modified");
+        var built = OptionsDraft.TryBuild(Fixtures.OptionsForm(state), state.Settings, out var settings, out _);
+        await Assert.That(built).IsTrue();
+        await Assert.That(settings!.PullRequestOrder).IsEqualTo(PullRequestOrder.Modified);
+    }
+
+    /// <summary>
+    /// A row's age counts from what its list is ordered by, so the column reads in the list's
+    /// order.
+    /// </summary>
+    [Test]
+    [Arguments("Created", "Review", 72)]
+    [Arguments("Created", "Authored", 1)]
+    [Arguments("Modified", "Review", 5)]
+    [Arguments("Modified", "Authored", 5)]
+    public async Task TheAgeCountsFromWhatTheListIsOrderedBy(string order, string role, int hours)
+    {
+        var pullRequest = PullRequestFixtures.Make(1, Enum.Parse<PullRequestRole>(role)) with
+        {
+            Created = Fixtures.Now - TimeSpan.FromHours(72),
+            Updated = Fixtures.Now - TimeSpan.FromHours(1),
+            Modified = Fixtures.Now - TimeSpan.FromHours(5)
+        };
+        var settings = new Settings
+        {
+            PullRequestOrder = Enum.Parse<PullRequestOrder>(order)
+        };
+        await Assert.That(PullRequestList.AgeFrom(settings, pullRequest)).IsEqualTo(Fixtures.Now - TimeSpan.FromHours(hours));
+    }
+
+    /// <summary>
     /// One of the user's own waits only on others while a review it needs is still to come and
     /// nothing is theirs to do first. Approved or needing no review, the author can merge it, and a
     /// draft is theirs to finish, whatever its checks say.

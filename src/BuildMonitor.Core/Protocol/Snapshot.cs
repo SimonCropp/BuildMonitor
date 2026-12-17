@@ -301,8 +301,9 @@ static class Snapshot
             pullRequest.BaseBranch,
             pullRequest.Created,
             pullRequest.Updated,
+            pullRequest.Modified,
             pullRequest.HeadRepository,
-            LocalRepos.Find(state.LocalRepos, pullRequest.RepoName));
+            LocalRepos.Find(state.LocalRepos, pullRequest));
 
     public static List<ConnectionDto> Connections(SessionState state) =>
         state.Connections

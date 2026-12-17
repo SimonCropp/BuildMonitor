@@ -41,20 +41,46 @@ static class GitHubDesktop
     /// <param name="scanned">The code directory <paramref name="localRepos"/> was scanned from, or
     /// null.</param>
     public static string? CloneLink(bool installed, string? scanned, ImmutableDictionary<string, string> localRepos, Build build) =>
-        CloneLink(installed, scanned, localRepos, build.RepoName, build.RepoUrl);
+        CloneLink(installed, scanned, build.RepoUrl, LocalRepos.Find(localRepos, build));
 
     /// <summary>
-    /// The same rule for a pull request's repository, which is named and linked as a build's is.
+    /// The same rule for a pull request, offered only where neither the fork its branch is in nor
+    /// the repository it merges into is checked out, and handing over <see cref="CloneUrl"/>.
     /// </summary>
     public static string? CloneLink(SessionState state, PullRequest pullRequest) =>
-        CloneLink(state.GitHubDesktop, state.ScannedCodeDirectory, state.LocalRepos, pullRequest.RepoName, pullRequest.RepoUrl);
+        CloneLink(state.GitHubDesktop, state.ScannedCodeDirectory, CloneUrl(pullRequest), LocalRepos.Find(state.LocalRepos, pullRequest));
 
-    static string? CloneLink(bool installed, string? scanned, ImmutableDictionary<string, string> localRepos, string repoName, string? repoUrl)
+    /// <summary>
+    /// What a clone of <paramref name="pullRequest"/> is of: the fork its branch is in, where it
+    /// is from one, and otherwise the repository it merges into. The fork is where the branch is
+    /// pushed, so a clone of the repository it merges into has nothing of the branch to check out
+    /// and nowhere to push a fix to. A fork is on its repository's host, so its page is that host
+    /// and the fork's owner/name, as a run's branch link is built.
+    /// </summary>
+    public static string CloneUrl(PullRequest pullRequest)
+    {
+        if (pullRequest.HeadRepository is not { } fork ||
+            !Uri.TryCreate(pullRequest.RepoUrl, UriKind.Absolute, out var page))
+        {
+            return pullRequest.RepoUrl;
+        }
+
+        return $"{page.GetLeftPart(UriPartial.Authority)}/{fork}";
+    }
+
+    /// <summary>
+    /// The owner/name of what <see cref="CloneUrl"/> is the page of.
+    /// </summary>
+    public static string CloneName(PullRequest pullRequest) =>
+        pullRequest.HeadRepository ?? pullRequest.RepoName;
+
+    /// <param name="checkout">Where the repository is checked out already, or null.</param>
+    static string? CloneLink(bool installed, string? scanned, string? repoUrl, string? checkout)
     {
         if (!installed ||
             string.IsNullOrEmpty(scanned) ||
             !RepoHosts.IsGitHub(repoUrl) ||
-            LocalRepos.Find(localRepos, repoName) is not null)
+            checkout is not null)
         {
             return null;
         }

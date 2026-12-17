@@ -39,6 +39,36 @@ public class GitHubPullRequestTests
         });
     }
 
+    const string dated =
+        """
+        {"data":{
+          "review":{"nodes":[]},
+          "authored":{"nodes":[
+            {"number":1,"title":"Reviewed last","url":"https://github.com/SimonCropp/Polyfill/pull/1","createdAt":"2025-12-01T10:00:00Z","updatedAt":"2026-01-01T10:00:00Z","headRefName":"a","baseRefName":"main","repository":{"nameWithOwner":"SimonCropp/Polyfill","url":"https://github.com/SimonCropp/Polyfill"},"commits":{"nodes":[{"commit":{"committedDate":"2025-12-02T10:00:00Z"}}]},"comments":{"nodes":[{"createdAt":"2025-12-03T10:00:00Z"}]},"reviews":{"nodes":[{"submittedAt":"2025-12-04T10:00:00Z"}]}},
+            {"number":2,"title":"Commented on last","url":"https://github.com/SimonCropp/Polyfill/pull/2","createdAt":"2025-12-01T10:00:00Z","updatedAt":"2026-01-01T10:00:00Z","headRefName":"b","baseRefName":"main","repository":{"nameWithOwner":"SimonCropp/Polyfill","url":"https://github.com/SimonCropp/Polyfill"},"commits":{"nodes":[{"commit":{"committedDate":"2025-12-02T10:00:00Z"}}]},"comments":{"nodes":[{"createdAt":"2025-12-05T10:00:00Z"}]},"reviews":{"nodes":[{"submittedAt":"2025-12-04T10:00:00Z"}]}},
+            {"number":3,"title":"Pushed to last","url":"https://github.com/SimonCropp/Polyfill/pull/3","createdAt":"2025-12-01T10:00:00Z","updatedAt":"2026-01-01T10:00:00Z","headRefName":"c","baseRefName":"main","repository":{"nameWithOwner":"SimonCropp/Polyfill","url":"https://github.com/SimonCropp/Polyfill"},"commits":{"nodes":[{"commit":{"committedDate":"2025-12-06T10:00:00Z"}}]},"comments":{"nodes":[]},"reviews":{"nodes":[]}},
+            {"number":4,"title":"Opened from old commits","url":"https://github.com/SimonCropp/Polyfill/pull/4","createdAt":"2025-12-01T10:00:00Z","updatedAt":"2026-01-01T10:00:00Z","headRefName":"d","baseRefName":"main","repository":{"nameWithOwner":"SimonCropp/Polyfill","url":"https://github.com/SimonCropp/Polyfill"},"commits":{"nodes":[{"commit":{"committedDate":"2025-11-01T10:00:00Z"}}]},"comments":{"nodes":[]},"reviews":{"nodes":[]}}
+          ]}
+        }}
+        """;
+
+    /// <summary>
+    /// Modified is the latest of the head commit, the last comment and the last review, and never
+    /// before the pull request was opened. GitHub's own updatedAt, later than all of them here, as a
+    /// label added since would make it, is not one of them.
+    /// </summary>
+    [Test]
+    public async Task ModifiedIsTheLatestCommitCommentOrReview()
+    {
+        var handler = new FakeHttpHandler().Map("POST", graphUrl, dated);
+        var context = ProviderTestHelpers.Context("github", handler);
+        var pullRequests = await ProviderTestHelpers.Provider("github").FetchPullRequests(context, Cancel.None);
+        await Assert.That(pullRequests.Select(_ => _.Modified)).IsEquivalentTo([December(4), December(5), December(6), December(1)]);
+    }
+
+    static DateTimeOffset December(int day) =>
+        new(2025, 12, day, 10, 0, 0, TimeSpan.Zero);
+
     [Test]
     public async Task AConnectionNamedForAnOwnerKeepsOnlyItsPullRequests()
     {

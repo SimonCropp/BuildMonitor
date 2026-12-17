@@ -19,4 +19,6 @@ class GitHubGraphPullRequest
     // Null once the fork the head branch was in is deleted.
     public GitHubGraphRepository? HeadRepository { get; init; }
     public GitHubGraphCommits? Commits { get; init; }
+    public GitHubGraphComments? Comments { get; init; }
+    public GitHubGraphReviews? Reviews { get; init; }
 }

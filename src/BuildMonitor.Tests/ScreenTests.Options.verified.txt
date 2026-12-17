@@ -15,6 +15,7 @@
 | Recent passes kept out of groups: [0     ] (0 groups every pass.)                                                    |
 | Pull requests                                                                                                        |
 | [ ] Show GitHub pull requests                                                                                        |
+| Order pull requests by: <Created>                                                                                    |
 | Polling                                                                                                              |
 | Poll interval (seconds): [30    ]                                                                                    |
 | Poll interval while a build is running (seconds): [10    ]                                                           |
@@ -22,7 +23,6 @@
 | Code directory: [                                        ] [ Browse ] (Where your checkouts live)                    |
 | Triage prompt: <First AI app found>                                                                                  |
 | Local port: [3796  ] (Used by the launcher and the MCP server. Takes effect after a restart.)                        |
-|                                                                                                                      |
 |                                                                                                                      |
 |                                                                                                                      |
 +----------------------------------------------------------------------------------------------------------------------+

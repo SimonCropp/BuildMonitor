@@ -308,7 +308,7 @@ static class InputApplier
                 }
 
                 actions.OpenUrl(link);
-                return MonitorSession.SetStatus(state, $"Opened GitHub Desktop to clone {pullRequest.RepoName}");
+                return MonitorSession.SetStatus(state, $"Opened GitHub Desktop to clone {GitHubDesktop.CloneName(pullRequest)}");
             }
             case CommandKind.ExcludeRepo:
                 if (pullRequest is null)

@@ -179,6 +179,24 @@ static class LocalRepos
         return shared;
     }
 
+    /// <summary>
+    /// Where <paramref name="pullRequest"/> is checked out, or null: a checkout whose origin is the
+    /// fork its branch is in, then one of the repository it merges into, found as a build's is. The
+    /// fork is matched on its origin alone, since its last segment is usually the repository's own
+    /// name, and matched on that first it could take a folder of the same name over the checkout
+    /// whose origin is the repository itself.
+    /// </summary>
+    public static string? Find(ImmutableDictionary<string, string> index, PullRequest pullRequest)
+    {
+        if (pullRequest.HeadRepository is { } fork &&
+            index.TryGetValue(fork, out var directory))
+        {
+            return directory;
+        }
+
+        return Find(index, pullRequest.RepoName);
+    }
+
     public static string? Find(ImmutableDictionary<string, string> index, string repoName)
     {
         if (index.Count == 0 ||

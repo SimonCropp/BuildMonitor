@@ -176,8 +176,10 @@ record PullRequestListDto(
     // Whether the tray polls pull requests at all, which the user turns on in its options under
     // Pull requests. False, the list is empty for that reason alone.
     bool Watching,
-    // Those waiting on the user's review first, longest waiting first; then their own, those
-    // waiting on them first.
+    // Those waiting on the user's review first, then their own, those waiting on them first. Within
+    // each, in the order the user chose in the tray's options: by Created, the review requests
+    // longest waiting first and their own most recently updated first; by Modified, the most
+    // recently modified first in both.
     List<PullRequestDto> PullRequests,
     // A connection that has not answered yet, or whose last poll failed, and why. What it found
     // before a failure is still listed. Absent when every connection answered.
@@ -208,12 +210,16 @@ record PullRequestDto(
     string Branch,
     string BaseBranch,
     DateTimeOffset Created,
+    // When the host last saw anything change on it, a label or a review request included.
     DateTimeOffset Updated,
+    // When its branch last got a commit, or anyone last commented on it or reviewed it.
+    DateTimeOffset Modified,
     // The fork the branch is in, as owner/name. Absent for a branch of Repo itself: to check the
     // branch out, fetch it from here.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? HeadRepository = null,
-    // Where Repo is checked out under the code directory, or absent, as on a build.
+    // Where HeadRepository, or else Repo, is checked out under the code directory, or absent, as on
+    // a build.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? Directory = null);
 
