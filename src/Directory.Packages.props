@@ -7,7 +7,7 @@
     <PackageVersion Include="Argon" Version="0.41.0" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="IconifyBundle.Lucide" Version="1.4.0" />
-    <PackageVersion Include="IconifyBundle.SimpleIcons" Version="1.4.0" />
+    <PackageVersion Include="IconifyBundle.SimpleIcons" Version="1.5.0" />
     <PackageVersion Include="MarkdownSnippets.MsBuild" Version="31.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="11.0.1" />
