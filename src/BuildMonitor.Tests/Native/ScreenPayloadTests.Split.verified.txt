@@ -1,4 +1,4 @@
-﻿page: 0 rows: 14 details: 5 chips: 7 spans: 20 fields: 0 options: 0 buttons: 5 menu: 7 strings: 4906 bytes
+﻿page: 0 rows: 14 details: 5 chips: 7 spans: 20 fields: 0 options: 0 buttons: 5 menu: 10 strings: 4941 bytes
 search='' tip='Filter by organisation, repository, pipeline or branch' empty=''
 status='Polled 5s ago' tip=''
 layout: Split active: Builds menu: PullRequests:2
@@ -105,5 +105,8 @@ menu flags=0 'Open repo'
 menu flags=0 'Copy pull request URL'
 menu flags=1 'Collapse To review'
 menu flags=0 'Refresh'
+menu flags=1 'Defer 1 day'
+menu flags=0 'Defer 3 days'
+menu flags=0 'Defer 7 days'
 menu flags=1 'Exclude repo: VerifyTests/Verify'
 menu flags=0 'Exclude org: VerifyTests'

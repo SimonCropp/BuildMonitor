@@ -12,13 +12,13 @@
 |                                                                                                  |   | Collapse To review               |                                                            |
 |                                                                                                  |   | Refresh                          |                                                            |
 |                                                                                                  |   |----------------------------------|                                                            |
+|                                                                                                  |   | Defer 1 day                      |                                                            |
+|                                                                                                  |   | Defer 3 days                     |                                                            |
+|                                                                                                  |   | Defer 7 days                     |                                                            |
+|                                                                                                  |   |----------------------------------|                                                            |
 |                                                                                                  |   | Exclude repo: VerifyTests/Verify |                                                            |
 |                                                                                                  |   | Exclude org: VerifyTests         |                                                            |
 |                                                                                                  |   +----------------------------------+                                                            |
-|                                                                                                  |                                                                                                   |
-|                                                                                                  |                                                                                                   |
-|                                                                                                  |                                                                                                   |
-|                                                                                                  |                                                                                                   |
 |                                                                                                  |                                                                                                   |
 |                                                                                                  |                                                                                                   |
 |                                                                                                  |                                                                                                   |

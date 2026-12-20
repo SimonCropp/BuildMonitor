@@ -244,7 +244,7 @@ static class InputApplier
     /// build selected in the other list is out of sight, or out of mind beside it. Null for every
     /// other command, which does what it does on any list.
     /// </summary>
-    static SessionState? PullRequestCommand(SessionState state, CommandKind command, MonitorActions actions, IMonitorWindow? window)
+    static SessionState? PullRequestCommand(SessionState state, CommandKind command, string? target, MonitorActions actions, IMonitorWindow? window)
     {
         var row = MonitorSession.SelectedPullRequestRow(state);
         var pullRequest = row?.PullRequest;
@@ -336,6 +336,14 @@ static class InputApplier
                 }
 
                 return Excluded(state, MonitorSession.ExcludePullRequestOrg(state, pullRequest), actions);
+            case CommandKind.Defer:
+                if (pullRequest is null ||
+                    !int.TryParse(target, NumberStyles.None, CultureInfo.InvariantCulture, out var days))
+                {
+                    return state;
+                }
+
+                return Deferred(state, MonitorSession.DeferPullRequest(state, pullRequest, days, DateTimeOffset.UtcNow), days, actions);
             case CommandKind.OpenBranch:
             case CommandKind.OpenPipeline:
             case CommandKind.CopyLog:
@@ -346,7 +354,6 @@ static class InputApplier
             case CommandKind.RunNext:
             case CommandKind.ExcludePipeline:
             case CommandKind.ExcludeBranch:
-            case CommandKind.Defer:
             case CommandKind.GroupByPrefix:
             case CommandKind.RemoveGroupPrefix:
             case CommandKind.ToggleGroupByOrg:
@@ -510,7 +517,7 @@ static class InputApplier
                 Page: Page.Builds,
                 ActivePane: Pane.PullRequests
             } &&
-            PullRequestCommand(state, command, actions, window) is { } done)
+            PullRequestCommand(state, command, target, actions, window) is { } done)
         {
             return done;
         }
@@ -802,14 +809,7 @@ static class InputApplier
                     return state;
                 }
 
-                var deferred = MonitorSession.Defer(state, failed, days, DateTimeOffset.UtcNow);
-                if (deferred.Undo?.Deferral is not { } deferral)
-                {
-                    return deferred;
-                }
-
-                actions.SaveSettings(deferred.Settings);
-                return MonitorSession.SetStatus(deferred, $"Deferred the {deferral.Name} for {Deferrals.Span(days)}");
+                return Deferred(state, MonitorSession.Defer(state, failed, days, DateTimeOffset.UtcNow), days, actions);
             }
             case CommandKind.UndoExclude:
             {
@@ -1031,6 +1031,23 @@ static class InputApplier
     /// Undo for as long as that message stands. An exclusion that added nothing, its filter being
     /// there already, has nothing to save, to report or to take back.
     /// </summary>
+    /// <summary>
+    /// Saves a deferral that was made and says so. One that was not, such as of a build that is no
+    /// longer failing, leaves nothing to save or report, even where the Undo still holds an earlier
+    /// deferral, which would otherwise be announced again.
+    /// </summary>
+    static SessionState Deferred(SessionState before, SessionState after, int days, MonitorActions actions)
+    {
+        if (ReferenceEquals(after.Settings, before.Settings) ||
+            after.Undo?.Deferral is not { } deferral)
+        {
+            return after;
+        }
+
+        actions.SaveSettings(after.Settings);
+        return MonitorSession.SetStatus(after, $"Deferred the {deferral.Name} for {Deferrals.Span(days)}");
+    }
+
     static SessionState Excluded(SessionState before, SessionState after, MonitorActions actions)
     {
         if (ReferenceEquals(after.Settings, before.Settings) ||

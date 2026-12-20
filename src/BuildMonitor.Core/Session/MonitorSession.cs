@@ -978,9 +978,10 @@ static class MonitorSession
 
     /// <summary>
     /// The context menu of a row of the pull request list. A pull request's row offers what its
-    /// links and chips do, its URL to copy, and the excludes a build's row offers for its
-    /// repository, which take its builds with it: the filters are one list for both. Nothing that
-    /// changes a service's builds, since a pull request's row stands for none.
+    /// links and chips do, its URL to copy, the deferrals a failed build's row offers, and the
+    /// excludes a build's row offers for its repository, which take its builds with it: the filters
+    /// are one list for both. Nothing that changes a service's builds, since a pull request's row
+    /// stands for none.
     /// </summary>
     public static SessionState OpenPullRequestMenu(SessionState state, int row)
     {
@@ -1016,6 +1017,11 @@ static class MonitorSession
 
             items.Add(new($"Collapse {SectionName(target.Section)}", CommandKind.ToggleGroup));
             items.Add(new("Refresh", CommandKind.Refresh));
+            foreach (var days in Deferrals.Days)
+            {
+                items.Add(new(Deferrals.Label(days), CommandKind.Defer, days.ToString(CultureInfo.InvariantCulture)));
+            }
+
             items.Add(new($"Exclude repo: {pullRequest.RepoName}", CommandKind.ExcludeRepo));
             if (PullRequestOrg(state, pullRequest) is { } org)
             {
@@ -1876,6 +1882,36 @@ static class MonitorSession
     }
 
     /// <summary>
+    /// The pull request menu's "Defer": hides the pull request until <paramref name="days"/> from
+    /// <paramref name="now"/>, or until it is pushed to, commented on or reviewed after what the
+    /// last poll found, and replaces a deferral of it already standing as <see cref="Defer"/> does
+    /// a failed build's.
+    /// </summary>
+    public static SessionState DeferPullRequest(SessionState state, PullRequest pullRequest, int days, DateTimeOffset now)
+    {
+        if (days < 1)
+        {
+            return state;
+        }
+
+        var name = $"{pullRequest.RepoName} pull request #{pullRequest.Number}";
+        var deferral = new Deferral(pullRequest.Url, name, now.AddDays(days), pullRequest.Modified);
+        var deferred = FollowPullRequests(
+            state,
+            state with
+            {
+                Settings = state.Settings with
+                {
+                    Deferrals = [.. state.Settings.Deferrals.Where(_ => !string.Equals(_.Key, deferral.Key, StringComparison.OrdinalIgnoreCase)), deferral]
+                }
+            });
+        return deferred with
+        {
+            Undo = new(null, name, deferral)
+        };
+    }
+
+    /// <summary>
     /// Takes back the exclude or deferral the status line reported. Only what it added comes out,
     /// so a filter the user already had, of the same rows or others, stays.
     /// </summary>
@@ -2268,7 +2304,7 @@ static class MonitorSession
         }
 
         // A deferral falling due is lifted by the apply of whichever poll comes after it.
-        if (Deferrals.Standing(state.Settings.Deferrals, state.Builds, now) != state.Settings.Deferrals)
+        if (Deferrals.Standing(state.Settings.Deferrals, state.Builds, state.PullRequests, now) != state.Settings.Deferrals)
         {
             return true;
         }
@@ -2374,7 +2410,9 @@ static class MonitorSession
     /// another connection already lists is left to it, so two connections to one host show each
     /// pull request once. The same state where nothing changed, so a poll that found what the last
     /// one did builds no screen. Dropped while the option is off: a poll that was in flight when it
-    /// was turned off lands after the settings that emptied the list.
+    /// was turned off lands after the settings that emptied the list. A deferral of one found pushed
+    /// to, commented on or reviewed since ends here, not saved: the poller saves the settings when
+    /// these differ from the ones it was handed.
     /// </summary>
     public static SessionState ApplyPullRequests(SessionState state, string connectionId, IReadOnlyList<PullRequest> pullRequests)
     {
@@ -2400,11 +2438,26 @@ static class MonitorSession
             return state;
         }
 
-        return FollowPullRequests(state, state with
+        var next = state with
         {
             PullRequests = [.. others, .. own],
             PullRequestPolls = state.PullRequestPolls.SetItem(connectionId, new(null))
-        });
+        };
+        // Swapped only when one ended, so the settings every projection is cached against stay the
+        // same instance across a poll that ended none.
+        var quiet = Deferrals.Quiet(state.Settings.Deferrals, next.PullRequests);
+        if (quiet != state.Settings.Deferrals)
+        {
+            next = next with
+            {
+                Settings = state.Settings with
+                {
+                    Deferrals = quiet
+                }
+            };
+        }
+
+        return FollowPullRequests(state, next);
     }
 
     /// <summary>
@@ -2440,14 +2493,14 @@ static class MonitorSession
     }
 
     /// <summary>
-    /// Ends the deferrals that are due or whose pipeline has passed since, with the poll that
-    /// brought the builds saying so. Checked on a poll because a poll is what can end one early,
+    /// Ends the deferrals that are due, whose pipeline has passed since or whose pull request has
+    /// moved since, with the poll that brought the builds saying so. Checked on a poll because a poll is what can end one early,
     /// and the next one is never more than an interval away from one falling due. Not saved here:
     /// the poller saves the settings when these differ from the ones it was handed.
     /// </summary>
     public static SessionState LiftDeferrals(SessionState state, DateTimeOffset now)
     {
-        var standing = Deferrals.Standing(state.Settings.Deferrals, state.Builds, now);
+        var standing = Deferrals.Standing(state.Settings.Deferrals, state.Builds, state.PullRequests, now);
         if (standing == state.Settings.Deferrals)
         {
             return state;

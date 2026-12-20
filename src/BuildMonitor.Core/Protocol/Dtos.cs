@@ -179,7 +179,7 @@ record PullRequestListDto(
     // Those waiting on the user's review first, then their own, those waiting on them first. Within
     // each, in the order the user chose in the tray's options: by Created, the review requests
     // longest waiting first and their own most recently updated first; by Modified, the most
-    // recently modified first in both.
+    // recently modified first in both. Those the user deferred are left out, as the window does.
     List<PullRequestDto> PullRequests,
     // A connection that has not answered yet, or whose last poll failed, and why. What it found
     // before a failure is still listed. Absent when every connection answered.

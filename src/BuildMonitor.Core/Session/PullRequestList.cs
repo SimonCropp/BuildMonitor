@@ -6,11 +6,11 @@
 static class PullRequestList
 {
     /// <summary>
-    /// The pull requests the filters leave, those waiting on the user's review first, then their
-    /// own, of which those waiting on them come first, sent back by a reviewer, failing their checks
-    /// or in conflict. Within each, by <see cref="Settings.PullRequestOrder"/>: by
-    /// <see cref="PullRequestOrder.Created"/>, the review requests waiting longest first, since they
-    /// have waited on the user longest, and their own most recently touched first; by
+    /// The pull requests the filters and the deferrals leave, those waiting on the user's review
+    /// first, then their own, of which those waiting on them come first, sent back by a reviewer,
+    /// failing their checks or in conflict. Within each, by <see cref="Settings.PullRequestOrder"/>:
+    /// by <see cref="PullRequestOrder.Created"/>, the review requests waiting longest first, since
+    /// they have waited on the user longest, and their own most recently touched first; by
     /// <see cref="PullRequestOrder.Modified"/>, the most recently pushed to, commented on or
     /// reviewed first in both. Empty while the option is off, so nothing polled before it was
     /// turned off is served after.
@@ -23,8 +23,10 @@ static class PullRequestList
         }
 
         var filters = state.Settings.Filters;
+        var deferrals = state.Settings.Deferrals;
         var shown = state.PullRequests
-            .Where(_ => !Filters.ExcludesRepo(filters, _.RepoName))
+            .Where(_ => !Filters.ExcludesRepo(filters, _.RepoName) &&
+                        !Deferrals.HidesPullRequest(deferrals, _))
             .ToList();
         var reviews = shown.Where(_ => _.Role == PullRequestRole.Review);
         var authored = shown

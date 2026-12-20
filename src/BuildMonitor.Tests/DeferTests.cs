@@ -251,7 +251,7 @@ public class DeferTests
     public async Task TheLogSaysItFellDue()
     {
         var builds = Fixtures.WithBuilds();
-        var reason = DeferralLog.Reason(MadeFor3Days(builds), [], builds.Builds, Fixtures.Now.AddDays(3));
+        var reason = DeferralLog.Reason(MadeFor3Days(builds), [], builds.Builds, [], Fixtures.Now.AddDays(3));
         await Assert.That(reason).IsEqualTo("it fell due");
     }
 
@@ -267,7 +267,7 @@ public class DeferTests
             Started = Fixtures.Now,
             Finished = Fixtures.Now
         };
-        var reason = DeferralLog.Reason(MadeFor3Days(builds), [], [..builds.Builds, passed], Fixtures.Now);
+        var reason = DeferralLog.Reason(MadeFor3Days(builds), [], [..builds.Builds, passed], [], Fixtures.Now);
         await Assert.That(reason).IsEqualTo("run 78 passed");
     }
 
@@ -276,7 +276,7 @@ public class DeferTests
     {
         var builds = Fixtures.WithBuilds();
         var deferral = MadeFor3Days(builds);
-        var reason = DeferralLog.Reason(deferral, [deferral with {Until = Fixtures.Now.AddDays(7)}], builds.Builds, Fixtures.Now);
+        var reason = DeferralLog.Reason(deferral, [deferral with {Until = Fixtures.Now.AddDays(7)}], builds.Builds, [], Fixtures.Now);
         await Assert.That(reason).IsEqualTo("deferred again");
     }
 
@@ -287,7 +287,7 @@ public class DeferTests
     public async Task TheLogSaysItWasTakenOff()
     {
         var builds = Fixtures.WithBuilds();
-        var reason = DeferralLog.Reason(MadeFor3Days(builds), [], builds.Builds, Fixtures.Now);
+        var reason = DeferralLog.Reason(MadeFor3Days(builds), [], builds.Builds, [], Fixtures.Now);
         await Assert.That(reason).IsEqualTo("taken off by Undo or the filters page");
     }
 

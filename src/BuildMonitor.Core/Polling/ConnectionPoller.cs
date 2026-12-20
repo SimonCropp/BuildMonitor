@@ -522,23 +522,7 @@ sealed class ConnectionPoller
             !ReferenceEquals(medians, current.Medians) ||
             MonitorSession.FetchChanges(current, connectionId, outcome, clock()))
         {
-            (ImmutableArray<Deferral> Before, SessionState After, DateTimeOffset At)? lifted = null;
-            host.Mutate(_ =>
-            {
-                var now = clock();
-                var next = MonitorSession.ApplyMedians(MonitorSession.ApplyFetch(_, connectionId, outcome, now), medians);
-                if (next.Settings.Deferrals != _.Settings.Deferrals)
-                {
-                    lifted = (_.Settings.Deferrals, next, now);
-                }
-
-                return next;
-            });
-            if (lifted is { } ended)
-            {
-                DeferralLog.Changed(ended.Before, ended.After.Settings.Deferrals, ended.After.Builds, ended.At);
-                await SaveLifted(ended.After.Settings);
-            }
+            await MutateLifting((state, now) => MonitorSession.ApplyMedians(MonitorSession.ApplyFetch(state, connectionId, outcome, now), medians));
         }
         else if (fetched.Count > 0 &&
                  !current.Hidden)
@@ -868,7 +852,33 @@ sealed class ConnectionPoller
 
         pullRequestFailures = 0;
         pullRequestsDue = now + interval;
-        host.Mutate(_ => MonitorSession.ApplyPullRequests(_, connectionId, pullRequests));
+        await MutateLifting((state, _) => MonitorSession.ApplyPullRequests(state, connectionId, pullRequests));
+    }
+
+    /// <summary>
+    /// Applies a poll and, where it ended deferrals, logs why and saves the settings without them.
+    /// Nothing else would save them: the poll changed them, not the user, so a restart would bring
+    /// back what had ended.
+    /// </summary>
+    async Task MutateLifting(Func<SessionState, DateTimeOffset, SessionState> apply)
+    {
+        (ImmutableArray<Deferral> Before, SessionState After, DateTimeOffset At)? lifted = null;
+        host.Mutate(_ =>
+        {
+            var now = clock();
+            var next = apply(_, now);
+            if (next.Settings.Deferrals != _.Settings.Deferrals)
+            {
+                lifted = (_.Settings.Deferrals, next, now);
+            }
+
+            return next;
+        });
+        if (lifted is { } ended)
+        {
+            DeferralLog.Changed(ended.Before, ended.After.Settings.Deferrals, ended.After.Builds, ended.After.PullRequests, ended.At);
+            await SaveLifted(ended.After.Settings);
+        }
     }
 
     static TimeSpan PullRequestInterval(SessionState state)

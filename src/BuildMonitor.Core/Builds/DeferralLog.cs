@@ -26,7 +26,7 @@ static class DeferralLog
     /// Every deferral in <paramref name="after"/> that was not in <paramref name="before"/> as
     /// made, and every one the other way round as ended, with <see cref="Reason"/>.
     /// </summary>
-    public static void Changed(ImmutableArray<Deferral> before, ImmutableArray<Deferral> after, ImmutableArray<Build> builds, DateTimeOffset now)
+    public static void Changed(ImmutableArray<Deferral> before, ImmutableArray<Deferral> after, ImmutableArray<Build> builds, ImmutableArray<PullRequest> pullRequests, DateTimeOffset now)
     {
         if (before == after)
         {
@@ -54,7 +54,7 @@ static class DeferralLog
                     deferral.Name,
                     deferral.Key,
                     deferral.Until.ToLocalTime(),
-                    Reason(deferral, after, builds, now));
+                    Reason(deferral, after, builds, pullRequests, now));
             }
         }
     }
@@ -64,7 +64,7 @@ static class DeferralLog
     /// tray's own reasons are ruled out is the user's doing: the Undo beside the status line, or the
     /// filters page.
     /// </summary>
-    public static string Reason(Deferral deferral, ImmutableArray<Deferral> after, ImmutableArray<Build> builds, DateTimeOffset now)
+    public static string Reason(Deferral deferral, ImmutableArray<Deferral> after, ImmutableArray<Build> builds, ImmutableArray<PullRequest> pullRequests, DateTimeOffset now)
     {
         if (after.Any(_ => _.Key == deferral.Key))
         {
@@ -79,6 +79,11 @@ static class DeferralLog
         if (Deferrals.Passed(deferral, builds) is { } passed)
         {
             return $"run {passed.RunNumber} passed";
+        }
+
+        if (Deferrals.Active(deferral, pullRequests) is { } active)
+        {
+            return $"it was pushed to, commented on or reviewed at {active.Modified.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}";
         }
 
         return "taken off by Undo or the filters page";
