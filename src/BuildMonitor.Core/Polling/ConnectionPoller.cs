@@ -860,7 +860,7 @@ sealed class ConnectionPoller
     /// Nothing else would save them: the poll changed them, not the user, so a restart would bring
     /// back what had ended.
     /// </summary>
-    async Task MutateLifting(Func<SessionState, DateTimeOffset, SessionState> apply)
+    Task MutateLifting(Func<SessionState, DateTimeOffset, SessionState> apply)
     {
         (ImmutableArray<Deferral> Before, SessionState After, DateTimeOffset At)? lifted = null;
         host.Mutate(_ =>
@@ -877,8 +877,10 @@ sealed class ConnectionPoller
         if (lifted is { } ended)
         {
             DeferralLog.Changed(ended.Before, ended.After.Settings.Deferrals, ended.After.Builds, ended.After.PullRequests, ended.At);
-            await SaveLifted(ended.After.Settings);
+            return SaveLifted(ended.After.Settings);
         }
+
+        return Task.CompletedTask;
     }
 
     static TimeSpan PullRequestInterval(SessionState state)

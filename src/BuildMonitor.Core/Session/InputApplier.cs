@@ -245,8 +245,11 @@ static class InputApplier
     /// </summary>
     static MonitorInput Picking(MonitorInput input)
     {
-        if (!input.ClickToggles &&
-            !input.ClickExtends)
+        if (input is
+            {
+                ClickToggles: false,
+                ClickExtends: false
+            })
         {
             return input;
         }
