@@ -26,11 +26,19 @@ static class ChannelText
     /// <summary>
     /// What watch_build answers at once, before the event: which run it is watching.
     /// </summary>
-    public static string Watching(BuildDto build, bool nextRun, WaitScope scope)
+    public static string Watching(BuildDto build, bool nextRun, string? commit, WaitScope scope)
     {
         var what = $"{build.Pipeline} {build.Run}";
-        if (nextRun &&
-            !IsActive(build.Status))
+        if (commit is not null)
+        {
+            if (build.Commit is null ||
+                !MonitorTools.SameCommit(build.Commit, commit))
+            {
+                what = $"the run of {build.Pipeline} at {Short(commit)}";
+            }
+        }
+        else if (nextRun &&
+                 !IsActive(build.Status))
         {
             what = $"the run after {what}";
         }

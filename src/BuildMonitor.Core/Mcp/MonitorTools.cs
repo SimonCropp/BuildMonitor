@@ -248,17 +248,34 @@ sealed class MonitorTools(IProtocolClient client)
     /// connection for this one.
     /// </para>
     /// <para>
+    /// With <paramref name="commit"/>, the run is the key's run of the commit a push made, found
+    /// rather than inferred: see <see cref="RunOfCommit"/>. nextRun alone cannot tell the last run
+    /// before a push from the push's own once that has finished, so a wait begun after the tray had
+    /// polled the push's run passed over it, and sat until its timeout for a run no push would start.
+    /// </para>
+    /// <para>
     /// With a <paramref name="scope"/> of a push, the wait is for every run of the push that run
     /// was part of, across the repository's pipelines: see <see cref="WaitForPush"/>.
     /// </para>
     /// </summary>
     /// <param name="waiting">Told how long the wait has run and what it is waiting on, before each pause.</param>
-    public async Task<BuildWaitDto> WaitForBuild(string key, bool nextRun, WaitScope scope, TimeSpan timeout, Action<TimeSpan, string>? waiting, Cancel cancel)
+    public async Task<BuildWaitDto> WaitForBuild(string key, bool nextRun, string? commit, WaitScope scope, TimeSpan timeout, Action<TimeSpan, string>? waiting, Cancel cancel)
     {
+        CheckStart(nextRun, commit);
         var watch = Stopwatch.StartNew();
         var build = await Latest(key, cancel);
-        if (nextRun &&
-            !IsActive(build))
+        if (commit is not null)
+        {
+            var (timedOut, found) = await RunOfCommit(key, commit, build, watch, timeout, waiting, cancel);
+            if (timedOut)
+            {
+                return new(true, found);
+            }
+
+            build = found;
+        }
+        else if (nextRun &&
+                 !IsActive(build))
         {
             // The answer goes unread. A tray older than the verb refuses it as unreadable, and
             // the wait still works, only as slowly as it did before there was a nudge.
@@ -292,6 +309,93 @@ sealed class MonitorTools(IProtocolClient client)
         }
 
         return new(false, build);
+    }
+
+    /// <summary>
+    /// Refuses a wait told both the commit a push made and to pass over a finished run. Found by its
+    /// commit, the push's run may be one that has finished, which nextRun would pass over, back into
+    /// the wait for a run no push would start. A retry runs the same commit again, so it is told
+    /// apart by nextRun, and a push by its commit.
+    /// </summary>
+    public static void CheckStart(bool nextRun, string? commit)
+    {
+        if (nextRun &&
+            commit is not null)
+        {
+            throw new InvalidOperationException("Pass commit after a push, or nextRun after a retry, not both: the push's run may already have finished, and nextRun would pass over it.");
+        }
+    }
+
+    /// <summary>
+    /// The key's run of <paramref name="commit"/>: the run the key shows, one among the pipeline's
+    /// runs that a newer one has since taken the place of, or, where the tray has yet to poll it, the
+    /// one that shows up once it has, for which the tray is asked to poll the pipeline now, as
+    /// nextRun does. A run that finished before the wait began is the answer: that is what tells it
+    /// from nextRun, which a wait begun minutes after the push could not use.
+    /// </summary>
+    async Task<(bool TimedOut, BuildDto Build)> RunOfCommit(string key, string commit, BuildDto shown, Stopwatch watch, TimeSpan timeout, Action<TimeSpan, string>? waiting, Cancel cancel)
+    {
+        // Without a commit to compare, no run would ever match, and the wait would sit until its
+        // timeout as the one this guards against did.
+        if (shown.Commit is null)
+        {
+            throw new InvalidOperationException($"Run {shown.Run} of {key} has no commit, so its run of {commit} cannot be told from another");
+        }
+
+        if (await RunOf(key, commit, cancel) is { } found)
+        {
+            return (false, found);
+        }
+
+        // The answer goes unread, as nextRun's nudge does.
+        await client.Send(new(Verb.Nudge, key), cancel);
+        while (true)
+        {
+            if (!await Pause($"Waiting for the run of {shown.Pipeline} at {Short(commit)}", watch, timeout, waiting, cancel))
+            {
+                return (true, shown);
+            }
+
+            if (await RunOf(key, commit, cancel) is { } later)
+            {
+                return (false, later);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The newest run of the key at <paramref name="commit"/>, or null where the tray holds none.
+    /// </summary>
+    async Task<BuildDto?> RunOf(string key, string commit, Cancel cancel)
+    {
+        if (await Shown(key, cancel) is { Commit: { } reported } shown &&
+            SameCommit(reported, commit))
+        {
+            return shown;
+        }
+
+        var runs = await ListRuns(key, cancel);
+        return runs.FirstOrDefault(_ => _.Key == key &&
+                                        _.Commit is { } reported &&
+                                        SameCommit(reported, commit));
+    }
+
+    /// <summary>
+    /// Whether a commit as its service reported it is the one given. Either may be abbreviated, as
+    /// git's seven characters are, so the shorter need only begin the longer, once it is long enough
+    /// to name one commit. Shorter than that, as a changeset number is, the two must be equal: "12"
+    /// is not changeset 123.
+    /// </summary>
+    public static bool SameCommit(string reported, string given)
+    {
+        if (string.Equals(reported, given, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var (shorter, longer) = reported.Length < given.Length ? (reported, given) : (given, reported);
+        return shorter.Length >= 7 &&
+               longer.StartsWith(shorter, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

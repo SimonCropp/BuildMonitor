@@ -68,14 +68,15 @@ sealed class ChannelFeed(MonitorTools tools, Func<ChannelEvent, Cancel, Task> se
     /// from a task nothing awaited, and the watch ended there rather than by being cancelled.
     /// </para>
     /// </summary>
-    public async Task<BuildDto> Watch(string key, bool nextRun, WaitScope scope, Cancel cancel)
+    public async Task<BuildDto> Watch(string key, bool nextRun, string? commit, WaitScope scope, Cancel cancel)
     {
+        MonitorTools.CheckStart(nextRun, commit);
         var build = await tools.Current(key, cancel);
-        _ = Run(key, nextRun, scope, stopping.Token);
+        _ = Run(key, nextRun, commit, scope, stopping.Token);
         return build;
     }
 
-    async Task Run(string key, bool nextRun, WaitScope scope, Cancel cancel)
+    async Task Run(string key, bool nextRun, string? commit, WaitScope scope, Cancel cancel)
     {
         // Off the caller's call before the first look: a tray that answers at once and a wait that
         // does not pause would otherwise keep the call from returning until the build finished.
@@ -83,7 +84,7 @@ sealed class ChannelFeed(MonitorTools tools, Func<ChannelEvent, Cancel, Task> se
         ChannelEvent result;
         try
         {
-            var wait = await tools.WaitForBuild(key, nextRun, scope, WatchTimeout, null, cancel);
+            var wait = await tools.WaitForBuild(key, nextRun, commit, scope, WatchTimeout, null, cancel);
             result = ChannelText.Finished(wait, WatchTimeout);
         }
         catch (OperationCanceledException)

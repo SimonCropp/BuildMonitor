@@ -139,7 +139,7 @@ public class WaitForBuildTests
     {
         var (tools, _) = Create();
         var said = new List<string>();
-        var result = await tools.WaitForBuild(inline, false, WaitScope.Run, timeout, Steps(said), Cancel.None);
+        var result = await tools.WaitForBuild(inline, false, null, WaitScope.Run, timeout, Steps(said), Cancel.None);
         await Assert.That(result.TimedOut).IsFalse();
         await Assert.That(result.Build.Run).IsEqualTo("77");
         await Assert.That(result.Build.Status).IsEqualTo(nameof(BuildStatus.Failed));
@@ -154,6 +154,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             diffEngine,
             false,
+            null,
             WaitScope.Run,
             timeout,
             Steps(
@@ -182,6 +183,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             diffEngine,
             false,
+            null,
             WaitScope.Run,
             timeout,
             Steps(
@@ -209,6 +211,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             dependabot,
             false,
+            null,
             WaitScope.Run,
             timeout,
             Steps(
@@ -226,7 +229,7 @@ public class WaitForBuildTests
     {
         var (tools, _) = Create();
         var said = new List<string>();
-        var result = await tools.WaitForBuild(diffEngine, false, WaitScope.Run, TimeSpan.Zero, Steps(said), Cancel.None);
+        var result = await tools.WaitForBuild(diffEngine, false, null, WaitScope.Run, TimeSpan.Zero, Steps(said), Cancel.None);
         await Assert.That(result.TimedOut).IsTrue();
         await Assert.That(result.Build.Status).IsEqualTo(nameof(BuildStatus.Running));
         await Assert.That(said).IsEmpty();
@@ -238,7 +241,7 @@ public class WaitForBuildTests
         var (tools, _) = Create();
         using var source = new CancelSource();
         await source.CancelAsync();
-        await Assert.That(async () => await tools.WaitForBuild(diffEngine, false, WaitScope.Run, timeout, null, source.Token))
+        await Assert.That(async () => await tools.WaitForBuild(diffEngine, false, null, WaitScope.Run, timeout, null, source.Token))
             .Throws<OperationCanceledException>();
     }
 
@@ -254,6 +257,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             verifyMain,
             true,
+            null,
             WaitScope.Run,
             timeout,
             Steps(
@@ -279,6 +283,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             inline,
             true,
+            null,
             WaitScope.Run,
             timeout,
             Steps(
@@ -308,6 +313,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             inline,
             true,
+            null,
             WaitScope.Run,
             timeout,
             Steps(
@@ -329,6 +335,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             diffEngine,
             true,
+            null,
             WaitScope.Run,
             timeout,
             Steps(
@@ -347,7 +354,7 @@ public class WaitForBuildTests
     public async Task NextRunTimesOutWithTheLastRunFlagged()
     {
         var (tools, _) = Create();
-        var result = await tools.WaitForBuild(inline, true, WaitScope.Run, TimeSpan.Zero, Steps([]), Cancel.None);
+        var result = await tools.WaitForBuild(inline, true, null, WaitScope.Run, TimeSpan.Zero, Steps([]), Cancel.None);
         await Assert.That(result.TimedOut).IsTrue();
         await Assert.That(result.Build.Run).IsEqualTo("77");
         await Assert.That(result.Build.Status).IsEqualTo(nameof(BuildStatus.Failed));
@@ -364,6 +371,7 @@ public class WaitForBuildTests
         await tools.WaitForBuild(
             inline,
             true,
+            null,
             WaitScope.Run,
             timeout,
             Steps(
@@ -382,10 +390,11 @@ public class WaitForBuildTests
     public async Task OnlyNextRunPastAFinishedRunAsksForAPoll()
     {
         var (tools, host, client) = CreateWithClient();
-        await tools.WaitForBuild(inline, false, WaitScope.Run, timeout, Steps([]), Cancel.None);
+        await tools.WaitForBuild(inline, false, null, WaitScope.Run, timeout, Steps([]), Cancel.None);
         await tools.WaitForBuild(
             diffEngine,
             true,
+            null,
             WaitScope.Run,
             timeout,
             Steps(
@@ -415,6 +424,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             inline,
             true,
+            null,
             WaitScope.Run,
             timeout,
             Steps(
@@ -438,6 +448,139 @@ public class WaitForBuildTests
     }
 
     /// <summary>
+    /// What nextRun could not answer: the wait begins after the tray has polled the push's run and
+    /// seen it finish. Found by its commit, that run is the answer at once, with no poll asked for,
+    /// rather than passed over for a run no push would start.
+    /// </summary>
+    [Test]
+    public async Task CommitAnswersAPushRunThatHasFinishedAtOnce()
+    {
+        var (tools, host, client) = CreateWithClient();
+        Finish(host, diffEngine, "1234", BuildStatus.Succeeded);
+        var said = new List<string>();
+        var result = await tools.WaitForBuild(diffEngine, false, "0123456", WaitScope.Run, timeout, Steps(said), Cancel.None);
+        await Assert.That(result.TimedOut).IsFalse();
+        await Assert.That(result.Build.Run).IsEqualTo("1234");
+        await Assert.That(result.Build.Status).IsEqualTo(nameof(BuildStatus.Succeeded));
+        await Assert.That(said).IsEmpty();
+        await Assert.That(Nudged(client)).IsEmpty();
+    }
+
+    /// <summary>
+    /// Right after a push the tray still shows the last run. The tray is asked to poll the
+    /// pipeline, and the push's run is waited for, then followed until it finishes.
+    /// </summary>
+    [Test]
+    public async Task CommitWaitsForAPushRunTheTrayHasNotPolled()
+    {
+        var (tools, host, client) = CreateWithClient();
+        Finish(host, diffEngine, "1234", BuildStatus.Succeeded);
+        var said = new List<string>();
+        var result = await tools.WaitForBuild(
+            diffEngine,
+            false,
+            "feedface",
+            WaitScope.Run,
+            timeout,
+            Steps(
+                said,
+                Nothing,
+                () => Start(host, diffEngine, "1235", BuildStatus.Queued, "feedface"),
+                () => Finish(host, diffEngine, "1235", BuildStatus.Failed)),
+            Cancel.None);
+        await Assert.That(result.TimedOut).IsFalse();
+        await Assert.That(result.Build.Run).IsEqualTo("1235");
+        await Assert.That(result.Build.Status).IsEqualTo(nameof(BuildStatus.Failed));
+        await Assert.That(said[0]).IsEqualTo("Waiting for the run of test.yml at feedfac");
+        await Assert.That(said[2]).StartsWith("test.yml 1235: Queued");
+        await Assert.That(Nudged(client)).IsEquivalentTo([diffEngine]);
+    }
+
+    /// <summary>
+    /// A push followed closely by another has its run among the pipeline's, though the key shows
+    /// the newer one's.
+    /// </summary>
+    [Test]
+    public async Task CommitFindsARunANewerOneHasTakenThePlaceOf()
+    {
+        var (tools, host) = Create();
+        Finish(host, diffEngine, "1234", BuildStatus.Cancelled);
+        Start(host, diffEngine, "1235", BuildStatus.Running, "feedface");
+        var result = await tools.WaitForBuild(diffEngine, false, commit, WaitScope.Run, timeout, Steps([]), Cancel.None);
+        await Assert.That(result.TimedOut).IsFalse();
+        await Assert.That(result.Build.Run).IsEqualTo("1234");
+        await Assert.That(result.Build.Status).IsEqualTo(nameof(BuildStatus.Cancelled));
+    }
+
+    /// <summary>
+    /// The wait that ran to its timeout: a whole push, begun once the run the key shows had
+    /// finished. By its commit, the wait goes on to the push's other runs.
+    /// </summary>
+    [Test]
+    public async Task WholePushByCommitAfterThisRunHasFinished()
+    {
+        var (tools, host) = Create();
+        Finish(host, diffEngine, "1234", BuildStatus.Succeeded);
+        Add(host, DiffEngine("docs.yml", "main", "301", BuildStatus.Running, commit));
+        var said = new List<string>();
+        var result = await tools.WaitForBuild(
+            diffEngine,
+            false,
+            "0123456",
+            WaitScope.Push,
+            timeout,
+            Steps(
+                said,
+                () => Finish(host, docs, "301", BuildStatus.Succeeded)),
+            Cancel.None);
+        await Assert.That(result.TimedOut).IsFalse();
+        await Assert.That(said).IsEquivalentTo(["1 of 2 runs of VerifyTests/DiffEngine at 0123456 finished"]);
+        await Assert.That(Runs(result)).IsEquivalentTo(
+        [
+            (docs, "301", nameof(BuildStatus.Succeeded)),
+            (diffEngine, "1234", nameof(BuildStatus.Succeeded))
+        ]);
+    }
+
+    /// <summary>
+    /// nextRun would pass over the push's run found by its commit once it had finished, back into
+    /// the wait this guards against.
+    /// </summary>
+    [Test]
+    public async Task CommitAndNextRunAreNotTakenTogether()
+    {
+        var (tools, _) = Create();
+        var exception = await Assert.That(async () => await tools.WaitForBuild(diffEngine, true, "0123456", WaitScope.Run, timeout, null, Cancel.None))
+            .Throws<InvalidOperationException>();
+        await Assert.That(exception!.Message).StartsWith("Pass commit after a push, or nextRun after a retry, not both");
+    }
+
+    /// <summary>
+    /// A service that reports no commit leaves no run to match, which the wait says rather than
+    /// sitting until its timeout.
+    /// </summary>
+    [Test]
+    public async Task CommitNeedsTheServiceToReportOne()
+    {
+        var (tools, _) = Create();
+        var exception = await Assert.That(async () => await tools.WaitForBuild(inline, false, "0123456", WaitScope.Run, timeout, null, Cancel.None))
+            .Throws<InvalidOperationException>();
+        await Assert.That(exception!.Message).IsEqualTo($"Run 77 of {inline} has no commit, so its run of 0123456 cannot be told from another");
+    }
+
+    [Test]
+    [Arguments("0123456789abcdef", "0123456789abcdef", true)]
+    [Arguments("0123456789abcdef", "0123456789ABCDEF", true)]
+    [Arguments("0123456789abcdef", "0123456", true)]
+    [Arguments("0123456", "0123456789abcdef", true)]
+    [Arguments("0123456789abcdef", "012345", false)]
+    [Arguments("0123456789abcdef", "1234567", false)]
+    [Arguments("123", "123", true)]
+    [Arguments("123", "12", false)]
+    public async Task ACommitMatchesInFullOrAbbreviated(string reported, string given, bool same) =>
+        await Assert.That(MonitorTools.SameCommit(reported, given)).IsEqualTo(same);
+
+    /// <summary>
     /// A push starts a run of each pipeline, and the wait ends when the last of them does. A run of
     /// another commit, or of the same commit on another branch, is not part of it.
     /// </summary>
@@ -454,6 +597,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             diffEngine,
             false,
+            null,
             WaitScope.Push,
             timeout,
             Steps(
@@ -489,6 +633,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             diffEngine,
             false,
+            null,
             WaitScope.Push,
             timeout,
             Steps(
@@ -511,6 +656,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             diffEngine,
             false,
+            null,
             WaitScope.Push,
             timeout,
             Steps(
@@ -545,7 +691,7 @@ public class WaitForBuildTests
             {
                 StatusText = "action_required"
             });
-        var result = await tools.WaitForBuild(diffEngine, false, WaitScope.Push, TimeSpan.Zero, Steps([]), Cancel.None);
+        var result = await tools.WaitForBuild(diffEngine, false, null, WaitScope.Push, TimeSpan.Zero, Steps([]), Cancel.None);
         await Assert.That(Runs(result)).IsEquivalentTo(
         [
             ("gh/DiffEngine/approve.yml/main", "7", nameof(BuildStatus.Unknown)),
@@ -568,7 +714,7 @@ public class WaitForBuildTests
             StatusText = "skipped",
             Finished = Fixtures.Now
         });
-        var result = await tools.WaitForBuild(diffEngine, false, WaitScope.Push, timeout, Steps([]), Cancel.None);
+        var result = await tools.WaitForBuild(diffEngine, false, null, WaitScope.Push, timeout, Steps([]), Cancel.None);
         await Assert.That(result.TimedOut).IsFalse();
         await Assert.That(Runs(result)).IsEquivalentTo(
         [
@@ -589,6 +735,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             diffEngine,
             false,
+            null,
             WaitScope.PushUntilFailure,
             timeout,
             Steps(
@@ -614,7 +761,7 @@ public class WaitForBuildTests
         var (tools, host) = Create();
         Add(host, DiffEngine("docs.yml", "main", "301", BuildStatus.Failed, commit));
         var said = new List<string>();
-        var result = await tools.WaitForBuild(diffEngine, false, WaitScope.PushUntilFailure, timeout, Steps(said), Cancel.None);
+        var result = await tools.WaitForBuild(diffEngine, false, null, WaitScope.PushUntilFailure, timeout, Steps(said), Cancel.None);
         await Assert.That(said).IsEmpty();
         await Assert.That(result.TimedOut).IsFalse();
         await Assert.That(result.PushRuns!.Count(_ => _.Status == nameof(BuildStatus.Failed))).IsEqualTo(1);
@@ -633,6 +780,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             diffEngine,
             false,
+            null,
             WaitScope.PushUntilFailure,
             timeout,
             Steps(
@@ -661,6 +809,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             diffEngine,
             false,
+            null,
             WaitScope.Push,
             timeout,
             Steps(
@@ -676,7 +825,7 @@ public class WaitForBuildTests
     {
         var (tools, host) = Create();
         Add(host, DiffEngine("docs.yml", "main", "301", BuildStatus.Running, commit));
-        var result = await tools.WaitForBuild(diffEngine, false, WaitScope.Push, TimeSpan.Zero, Steps([]), Cancel.None);
+        var result = await tools.WaitForBuild(diffEngine, false, null, WaitScope.Push, TimeSpan.Zero, Steps([]), Cancel.None);
         await Assert.That(result.TimedOut).IsTrue();
         await Assert.That(Runs(result)).IsEquivalentTo(
         [
@@ -696,6 +845,7 @@ public class WaitForBuildTests
         var result = await tools.WaitForBuild(
             verifyMain,
             true,
+            null,
             WaitScope.Push,
             timeout,
             Steps(
@@ -734,7 +884,7 @@ public class WaitForBuildTests
     public async Task WholePushNeedsACommit()
     {
         var (tools, _) = Create();
-        var exception = await Assert.That(async () => await tools.WaitForBuild(inline, false, WaitScope.Push, timeout, null, Cancel.None))
+        var exception = await Assert.That(async () => await tools.WaitForBuild(inline, false, null, WaitScope.Push, timeout, null, Cancel.None))
             .Throws<InvalidOperationException>();
         await Assert.That(exception!.Message).IsEqualTo($"Run 77 of {inline} has no commit, so the runs of its push cannot be told apart");
     }
@@ -756,7 +906,7 @@ public class WaitForBuildTests
 
                 return null;
             });
-        var exception = await Assert.That(async () => await tools.WaitForBuild(diffEngine, false, WaitScope.Push, timeout, null, Cancel.None))
+        var exception = await Assert.That(async () => await tools.WaitForBuild(diffEngine, false, null, WaitScope.Push, timeout, null, Cancel.None))
             .Throws<InvalidOperationException>();
         await Assert.That(exception!.Message).StartsWith("The tray running is older than this server");
     }
@@ -774,7 +924,7 @@ public class WaitForBuildTests
     public async Task AnUnknownKeyFails()
     {
         var (tools, _) = Create();
-        await Assert.That(async () => await tools.WaitForBuild("gh/Nope/test.yml/main", false, WaitScope.Run, timeout, null, Cancel.None))
+        await Assert.That(async () => await tools.WaitForBuild("gh/Nope/test.yml/main", false, null, WaitScope.Run, timeout, null, Cancel.None))
             .Throws<InvalidOperationException>();
     }
 }

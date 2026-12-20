@@ -16,8 +16,10 @@ sealed class ChannelTools(ChannelFeed feed)
     public async Task<string> WatchBuild(
         [Description("The build key from list_builds.")]
         string key,
-        [Description("As wait_for_build's: when the run the key shows has already finished, watch the one after it, the run a push or retry_build just set off. The tray is asked to poll that pipeline now. Defaults to false.")]
+        [Description("As wait_for_build's: when the run the key shows has already finished, watch the one after it, the run retry_build just set off. The tray is asked to poll that pipeline now. After a push pass commit instead. Defaults to false.")]
         bool nextRun = false,
+        [Description("As wait_for_build's: the commit a push made, in full or its first seven characters or more, to watch the key's run of it, which may already have finished. Not with nextRun.")]
+        string? commit = null,
         [Description("As wait_for_build's: watch every run of the push this run was part of, and say in one event how they all ended. Fails for a build whose service reports no commit. Defaults to false.")]
         bool wholePush = false,
         [Description("With wholePush, send the event at the first failure, with the rest as they stood, rather than once every run has finished. A cancelled run is not a failure. Defaults to false.")]
@@ -25,7 +27,7 @@ sealed class ChannelTools(ChannelFeed feed)
         Cancel cancel = default)
     {
         var scope = BuildTools.Scope(wholePush, stopOnFailure);
-        var build = await feed.Watch(key, nextRun, scope, cancel);
-        return ChannelText.Watching(build, nextRun, scope);
+        var build = await feed.Watch(key, nextRun, commit, scope, cancel);
+        return ChannelText.Watching(build, nextRun, commit, scope);
     }
 }

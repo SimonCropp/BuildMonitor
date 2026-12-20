@@ -90,6 +90,6 @@ public class ClaudeChannelTests
             });
         await Assert.That(tool.ProtocolTool.Name).IsEqualTo("watch_build");
         var names = tool.ProtocolTool.InputSchema.GetProperty("properties").EnumerateObject().Select(_ => _.Name);
-        await Assert.That(string.Join(", ", names)).IsEqualTo("key, nextRun, wholePush, stopOnFailure");
+        await Assert.That(string.Join(", ", names)).IsEqualTo("key, nextRun, commit, wholePush, stopOnFailure");
     }
 }

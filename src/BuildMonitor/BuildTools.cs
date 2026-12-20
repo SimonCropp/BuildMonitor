@@ -85,12 +85,14 @@ sealed class BuildTools(MonitorTools tools)
         tools.DownloadArtifacts(key, run, cancel);
 
     [McpServerTool(Name = "wait_for_build", ReadOnly = true, UseStructuredContent = true)]
-    [Description("Waits for a build to finish, then returns it as get_build does, so you can tell the user when it is done rather than checking back. Returns at once when it has already finished. Follows the run it started on: a newer run on the same branch starting meanwhile is not the one waited on. Right after a push or retry_build pass nextRun, since the tray shows the last run until it polls the new one. Pass wholePush to wait for every pipeline the push started, not only this one, and stopOnFailure as well to hear of the first failure without waiting for the rest. When the timeout passes first, timedOut is true and the build is as it stood: call again to keep waiting. Asks the tray every few seconds, which costs no calls to the CI service.")]
+    [Description("Waits for a build to finish, then returns it as get_build does, so you can tell the user when it is done rather than checking back. Returns at once when it has already finished. Follows the run it started on: a newer run on the same branch starting meanwhile is not the one waited on. After a push pass commit, the commit pushed, since the tray shows the last run until it polls the new one; after retry_build, which runs the same commit again, pass nextRun instead. Pass wholePush to wait for every pipeline the push started, not only this one, and stopOnFailure as well to hear of the first failure without waiting for the rest. When the timeout passes first, timedOut is true and the build is as it stood: call again to keep waiting. Asks the tray every few seconds, which costs no calls to the CI service.")]
     public Task<BuildWaitDto> WaitForBuild(
         [Description("The build key from list_builds.")]
         string key,
-        [Description("When the run the key shows has already finished, wait for the one after it instead of returning it: the run a push or retry_build just set off. A run still going is waited on either way. The tray is asked to poll that pipeline now, so a pipeline that has been quiet needs no refresh first. Defaults to false.")]
+        [Description("When the run the key shows has already finished, wait for the one after it instead of returning it: the run retry_build just set off. A run still going is waited on either way. The tray is asked to poll that pipeline now, so a pipeline that has been quiet needs no refresh first. After a push pass commit instead: once the tray has polled the push's run and it has finished, nextRun passes over it and waits until the timeout for a run no push will start. Defaults to false.")]
         bool nextRun = false,
+        [Description("The commit a push made, in full or its first seven characters or more: wait for the key's run of that commit. A run of it that has already finished is returned at once, so the wait can begin any time after the push. Where the tray has not polled the run yet, it is asked to poll that pipeline now. Not with nextRun. Fails for a build whose service reports no commit.")]
+        string? commit = null,
         [Description("Wait for every run of the push this run was part of, each pipeline of its repository that ran the same commit on the same branch, rather than this run alone, and list them all in pushRuns: what \"did my push pass?\" asks about. Fails for a build whose service reports no commit. Defaults to false.")]
         bool wholePush = false,
         [Description("With wholePush, return as soon as any run of the push fails, with the rest as they stood, rather than once they have all finished: you can start on the failure while the others run. A cancelled run is not a failure. Defaults to false; means nothing without wholePush, since a failure ends a wait on one run anyway.")]
@@ -102,6 +104,7 @@ sealed class BuildTools(MonitorTools tools)
         tools.WaitForBuild(
             key,
             nextRun,
+            commit,
             Scope(wholePush, stopOnFailure),
             TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 0, 3600)),
             // Seconds waited, which only grow, as a progress value must. The build's own progress

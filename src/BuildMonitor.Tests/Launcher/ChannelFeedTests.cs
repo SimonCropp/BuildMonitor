@@ -109,7 +109,7 @@ public class ChannelFeedTests
     public async Task AWatchSendsTheBuildFinishing()
     {
         var (feed, host, events) = Create();
-        var build = await feed.Watch(diffEngine, false, WaitScope.Run, Cancel.None);
+        var build = await feed.Watch(diffEngine, false, null, WaitScope.Run, Cancel.None);
         await Assert.That(build.Run).IsEqualTo("1234");
         Finish(host, diffEngine, "1234", BuildStatus.Succeeded);
         var sent = await Next(events);
@@ -122,7 +122,7 @@ public class ChannelFeedTests
     {
         var (feed, host, events) = Create();
         AddDocs(host);
-        await feed.Watch(diffEngine, false, WaitScope.Push, Cancel.None);
+        await feed.Watch(diffEngine, false, null, WaitScope.Push, Cancel.None);
         Finish(host, diffEngine, "1234", BuildStatus.Succeeded);
         Finish(host, docs, "301", BuildStatus.Failed);
         var sent = await Next(events);
@@ -135,7 +135,7 @@ public class ChannelFeedTests
     {
         var (feed, host, events) = Create();
         AddDocs(host);
-        await feed.Watch(diffEngine, false, WaitScope.PushUntilFailure, Cancel.None);
+        await feed.Watch(diffEngine, false, null, WaitScope.PushUntilFailure, Cancel.None);
         Finish(host, docs, "301", BuildStatus.Failed);
         var sent = await Next(events);
         await Assert.That(sent.Content).IsEqualTo($"A run of the push of 0123456 to VerifyTests/DiffEngine on main failed: docs.yml 301. 1 still going. Key: {diffEngine}.");
@@ -150,7 +150,7 @@ public class ChannelFeedTests
     public async Task AnUnknownKeyFailsTheCall()
     {
         var (feed, _, events) = Create();
-        var exception = await Assert.That(async () => await feed.Watch("gh/Nope/test.yml/main", false, WaitScope.Run, Cancel.None))
+        var exception = await Assert.That(async () => await feed.Watch("gh/Nope/test.yml/main", false, null, WaitScope.Run, Cancel.None))
             .Throws<InvalidOperationException>();
         await Assert.That(exception!.Message).IsEqualTo("No build with key gh/Nope/test.yml/main");
         await Assert.That(events.Reader.TryRead(out _)).IsFalse();
@@ -164,7 +164,7 @@ public class ChannelFeedTests
     public async Task AWatchThatCannotGoOnSaysWhy()
     {
         var (feed, _, events) = Create();
-        await feed.Watch(inline, false, WaitScope.Push, Cancel.None);
+        await feed.Watch(inline, false, null, WaitScope.Push, Cancel.None);
         var sent = await Next(events);
         await Assert.That(sent.Content).IsEqualTo($"Could not watch {inline}: Run 77 of {inline} has no commit, so the runs of its push cannot be told apart");
         await Assert.That(sent.Meta["event"]).IsEqualTo(ChannelText.WatchFailedKind);
@@ -177,7 +177,7 @@ public class ChannelFeedTests
     public async Task DisposingEndsTheWatches()
     {
         var (feed, host, events) = Create();
-        await feed.Watch(diffEngine, false, WaitScope.Run, Cancel.None);
+        await feed.Watch(diffEngine, false, null, WaitScope.Run, Cancel.None);
         feed.Dispose();
         Finish(host, diffEngine, "1234", BuildStatus.Succeeded);
         await Task.Delay(200);
@@ -188,12 +188,31 @@ public class ChannelFeedTests
     public async Task WatchingSaysWhichRunItIsWatching()
     {
         var (feed, _, _) = Create();
-        var finished = await feed.Watch(verifyMain, true, WaitScope.Run, Cancel.None);
-        await Assert.That(ChannelText.Watching(finished, true, WaitScope.Run))
+        var finished = await feed.Watch(verifyMain, true, null, WaitScope.Run, Cancel.None);
+        await Assert.That(ChannelText.Watching(finished, true, null, WaitScope.Run))
             .IsEqualTo("Watching the run after test.yml 76. An event arrives in this session when it finishes, as a channel tag.");
-        var running = await feed.Watch(diffEngine, false, WaitScope.Push, Cancel.None);
-        await Assert.That(ChannelText.Watching(running, false, WaitScope.Push))
+        var running = await feed.Watch(diffEngine, false, null, WaitScope.Push, Cancel.None);
+        await Assert.That(ChannelText.Watching(running, false, null, WaitScope.Push))
             .IsEqualTo("Watching test.yml 1234 and the rest of its push. An event arrives in this session when it finishes, as a channel tag.");
+        await Assert.That(ChannelText.Watching(running, false, "0123456", WaitScope.Run))
+            .IsEqualTo("Watching test.yml 1234. An event arrives in this session when it finishes, as a channel tag.");
+        var pushed = await feed.Watch(diffEngine, false, "feedface", WaitScope.Run, Cancel.None);
+        await Assert.That(ChannelText.Watching(pushed, false, "feedface", WaitScope.Run))
+            .IsEqualTo("Watching the run of test.yml at feedfac. An event arrives in this session when it finishes, as a channel tag.");
+        feed.Dispose();
+    }
+
+    /// <summary>
+    /// Refused while the assistant is there to hear it, as a mistyped key is, rather than in an
+    /// event later.
+    /// </summary>
+    [Test]
+    public async Task CommitAndNextRunTogetherFailTheCall()
+    {
+        var (feed, _, events) = Create();
+        await Assert.That(async () => await feed.Watch(diffEngine, true, "0123456", WaitScope.Run, Cancel.None))
+            .Throws<InvalidOperationException>();
+        await Assert.That(events.Reader.TryRead(out _)).IsFalse();
         feed.Dispose();
     }
 
@@ -201,7 +220,7 @@ public class ChannelFeedTests
     public async Task ATimedOutWatchSaysHowItStood()
     {
         var (feed, _, _) = Create();
-        var build = await feed.Watch(diffEngine, false, WaitScope.Run, Cancel.None);
+        var build = await feed.Watch(diffEngine, false, null, WaitScope.Run, Cancel.None);
         feed.Dispose();
         var sent = ChannelText.Finished(new(true, build), TimeSpan.FromHours(12));
         await Assert.That(sent.Content).IsEqualTo($"Stopped watching test.yml 1234 on main in VerifyTests/DiffEngine: still running after 12 hours. Key: {diffEngine}.");
