@@ -36,9 +36,20 @@ static class PullRequestScreen
             .Select(_ => _.Author));
         var visible = rows.Skip(top).Take(body).ToList();
         var composed = new List<BuildRow>(visible.Count);
+        // Every row picked out together draws as selected, as the builds' do.
+        var marked = MonitorSession.MarkedPullRequests(state);
+        HashSet<string>? urls = null;
+        if (!marked.IsEmpty)
+        {
+            urls = marked.Select(_ => _.Url).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
         for (var index = 0; index < visible.Count; index++)
         {
-            composed.Add(Compose(state, visible[index], top + index == position.SelectedRow, now, authors));
+            var drawn = urls is null
+                ? top + index == position.SelectedRow
+                : visible[index].PullRequest is { } pullRequest && urls.Contains(pullRequest.Url);
+            composed.Add(Compose(state, visible[index], drawn, now, authors));
         }
 
         var selected = position.SelectedRow >= top && position.SelectedRow < top + visible.Count

@@ -132,6 +132,9 @@ sealed class MonitorForm : HeadForm
     public static CommandKind Command(Keys key, bool control, bool shift, bool form) =>
         key switch
         {
+            // Shift and an arrow picks out rows as it goes, as it does in Explorer's lists.
+            Keys.Up when shift && !form => CommandKind.ExtendUp,
+            Keys.Down when shift && !form => CommandKind.ExtendDown,
             Keys.Up => CommandKind.PreviousRow,
             Keys.Down => CommandKind.NextRow,
             Keys.PageUp => CommandKind.PageUp,
@@ -148,6 +151,8 @@ sealed class MonitorForm : HeadForm
             Keys.F10 when shift && !form => CommandKind.OpenMenu,
             Keys.Apps when !form => CommandKind.OpenMenu,
             Keys.C when control && !form => CommandKind.CopyBuildUrl,
+            // Never reached from the filter box, which keeps Control and A to select its text.
+            Keys.A when control && !form => CommandKind.SelectAll,
             // Both ways round to the other list, as there are only two.
             Keys.Tab when control && !form => CommandKind.NextPane,
             Keys.D1 when control && !form => CommandKind.ShowBuildsPane,

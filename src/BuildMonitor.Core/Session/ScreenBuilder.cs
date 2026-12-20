@@ -79,9 +79,21 @@ static class ScreenBuilder
         var top = Math.Clamp(state.ScrollTop, 0, Math.Max(0, rows.Length - body));
         var visible = rows.Skip(top).Take(body).ToList();
         var composed = new List<BuildRow>(visible.Count);
+        // Every row picked out together draws as selected, which is all a head needs to show them:
+        // the flag it already draws, rather than a second kind of highlight each head has to learn.
+        var marked = MonitorSession.Marked(state);
+        HashSet<string>? keys = null;
+        if (!marked.IsEmpty)
+        {
+            keys = marked.Select(_ => _.Key).ToHashSet(StringComparer.Ordinal);
+        }
+
         for (var index = 0; index < visible.Count; index++)
         {
-            composed.Add(Compose(state, visible[index], top + index == state.SelectedRow, now, columns.Authors, columns.Siblings));
+            var drawn = keys is null
+                ? top + index == state.SelectedRow
+                : visible[index].Build is { } build && keys.Contains(build.Key);
+            composed.Add(Compose(state, visible[index], drawn, now, columns.Authors, columns.Siblings));
         }
 
         var selected = state.SelectedRow >= top && state.SelectedRow < top + visible.Count
@@ -1198,6 +1210,11 @@ static class ScreenBuilder
     {
         var problems = Problems(state, now);
         var message = state.Status.Length > 0 ? state.Status : Collecting(state);
+        if (message.Length == 0)
+        {
+            message = Picked(state);
+        }
+
         if (message.Length > 0)
         {
             if (problems.Count == 0)
@@ -1237,6 +1254,32 @@ static class ScreenBuilder
         }
 
         return $"Polled {Progress.Age(now - polled)} ago";
+    }
+
+    /// <summary>
+    /// How many rows of the list with the keyboard are picked out together, while several are. The
+    /// rows say which, but not how many of a long list scrolled out of view, and a Retry from the
+    /// keyboard acts on all of them. The other list's go unsaid, as its keys act on nothing.
+    /// </summary>
+    static string Picked(SessionState state)
+    {
+        if (state.Page != Page.Builds)
+        {
+            return "";
+        }
+
+        var count = MonitorSession.MarkedCount(state, state.ActivePane);
+        if (count == 0)
+        {
+            return "";
+        }
+
+        if (state.ActivePane == Pane.PullRequests)
+        {
+            return $"{Plural(count, "pull request")} selected";
+        }
+
+        return $"{Plural(count, "build")} selected";
     }
 
     /// <summary>
@@ -1949,7 +1992,7 @@ static class ScreenBuilder
         return TrayIconKind.Idle;
     }
 
-    static string Plural(int count, string noun)
+    public static string Plural(int count, string noun)
     {
         if (count == 1)
         {

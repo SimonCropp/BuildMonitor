@@ -68,4 +68,34 @@ static class PullRequestChips
     /// </summary>
     public static string? Directory(SessionState state, PullRequest pullRequest) =>
         LocalRepos.Find(state.LocalRepos, pullRequest);
+
+    /// <summary>
+    /// The one checkout every one of the pull requests is found in, or null where any has none or
+    /// they are in different ones, as <see cref="LocalRepos.Shared"/> is for several builds:
+    /// opening one of several would be opening one picked at random.
+    /// </summary>
+    public static string? SharedDirectory(SessionState state, ImmutableArray<PullRequest> pullRequests)
+    {
+        string? shared = null;
+        foreach (var pullRequest in pullRequests)
+        {
+            if (Directory(state, pullRequest) is not { } directory)
+            {
+                return null;
+            }
+
+            if (shared is null)
+            {
+                shared = directory;
+                continue;
+            }
+
+            if (!string.Equals(shared, directory, StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+
+        return shared;
+    }
 }

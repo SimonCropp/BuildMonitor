@@ -78,13 +78,237 @@ static class MonitorSession
 
     /// <summary>
     /// Selects a row of the builds, whichever list is active: every caller that names a build's row
-    /// means the builds. <see cref="SelectPullRequestRow"/> is the other list's.
+    /// means the builds. <see cref="SelectPullRequestRow"/> is the other list's. Lets go of any rows
+    /// picked out with it, as a plain click or an arrow does in any list: left picked, they would
+    /// still be what Retry acted on after the user had moved on to one row.
     /// </summary>
     public static SessionState SelectRow(SessionState state, int row) =>
+        Focus(Unmark(state, Pane.Builds), row);
+
+    /// <summary>
+    /// Moves the selection without letting go of the rows picked out with it, for a transition that
+    /// keeps them: a Control click, a range, and a menu opened on one of them.
+    /// </summary>
+    static SessionState Focus(SessionState state, int row) =>
         EnsureVisible(Clamp(state with
         {
             SelectedRow = row
         }));
+
+    // Several rows
+
+    /// <summary>
+    /// The builds of the rows picked out together that are still shown, in the order they are
+    /// shown, each once. Empty where fewer than two are: one alone is just the selection, and a
+    /// command acts on it as it always did. Read from the rows rather than the keys, so a build a
+    /// filter or a poll took off the page since is never acted on unseen.
+    /// </summary>
+    public static ImmutableArray<Build> Marked(SessionState state)
+    {
+        if (state.Marked.Count < 2)
+        {
+            return [];
+        }
+
+        var rows = RowProjection.Rows(state);
+        return [.. RowPicks.Shown(Keys(rows), state.Marked).Select(_ => rows[_].Build!)];
+    }
+
+    /// <summary>
+    /// The pull requests of the rows picked out together that are still shown, as
+    /// <see cref="Marked"/> reads the builds'.
+    /// </summary>
+    public static ImmutableArray<PullRequest> MarkedPullRequests(SessionState state)
+    {
+        if (state.MarkedPullRequests.Count < 2)
+        {
+            return [];
+        }
+
+        var rows = PullRequestProjection.Rows(state);
+        return [.. RowPicks.Shown(Keys(rows), state.MarkedPullRequests).Select(_ => rows[_].PullRequest!)];
+    }
+
+    /// <summary>
+    /// How many rows of the list are picked out together, while several are.
+    /// </summary>
+    public static int MarkedCount(SessionState state, Pane pane)
+    {
+        if (pane == Pane.PullRequests)
+        {
+            return MarkedPullRequests(state).Length;
+        }
+
+        return Marked(state).Length;
+    }
+
+    /// <summary>
+    /// Whether the row is a build's or a pull request's, which is all that can be picked out: a
+    /// group's or a section's row stands for rows no command acts on together, and its click opens
+    /// or closes it.
+    /// </summary>
+    public static bool Markable(SessionState state, Pane pane, int row)
+    {
+        var keys = Keys(state, pane);
+        return row >= 0 &&
+               row < keys.Length &&
+               keys[row] is not null;
+    }
+
+    /// <summary>
+    /// A row clicked with Control: see <see cref="RowPicks.Toggle"/>. A row that cannot be picked
+    /// out is selected, as a plain click selects it.
+    /// </summary>
+    public static SessionState ToggleMark(SessionState state, Pane pane, int row)
+    {
+        if (!Markable(state, pane, row))
+        {
+            return Select(state, pane, row);
+        }
+
+        return Picked(state, pane, RowPicks.Toggle(Keys(state, pane), PickOf(state, pane), row));
+    }
+
+    /// <summary>
+    /// A row clicked with Shift, or the selection moved with Shift and an arrow: see
+    /// <see cref="RowPicks.Range"/>.
+    /// </summary>
+    public static SessionState MarkRange(SessionState state, Pane pane, int row, bool add)
+    {
+        var keys = Keys(state, pane);
+        if (row < 0 ||
+            row >= keys.Length)
+        {
+            return state;
+        }
+
+        return Picked(state, pane, RowPicks.Range(keys, PickOf(state, pane), row, add));
+    }
+
+    /// <summary>
+    /// Shift and an arrow, in the list with the keyboard.
+    /// </summary>
+    public static SessionState ExtendSelection(SessionState state, int delta)
+    {
+        var pane = state.ActivePane;
+        var total = Keys(state, pane).Length;
+        if (total == 0)
+        {
+            return state;
+        }
+
+        return MarkRange(state, pane, Math.Clamp(PickOf(state, pane).Selected + delta, 0, total - 1), add: false);
+    }
+
+    /// <summary>
+    /// Control and A: every row of the list with the keyboard picked out, see
+    /// <see cref="RowPicks.All"/>.
+    /// </summary>
+    public static SessionState MarkAll(SessionState state)
+    {
+        var pane = state.ActivePane;
+        return Picked(state, pane, RowPicks.All(Keys(state, pane), PickOf(state, pane)));
+    }
+
+    /// <summary>
+    /// Lets go of the rows picked out together in the list, leaving its selection where it is. The
+    /// other list's stay picked, as its selection stays.
+    /// </summary>
+    public static SessionState Unmark(SessionState state, Pane pane)
+    {
+        if (pane == Pane.PullRequests)
+        {
+            if (state.MarkedPullRequests.Count == 0 &&
+                state.PullRequestAnchor is null)
+            {
+                return state;
+            }
+
+            return state with
+            {
+                MarkedPullRequests = state.MarkedPullRequests.Clear(),
+                PullRequestAnchor = null
+            };
+        }
+
+        if (state.Marked.Count == 0 &&
+            state.Anchor is null)
+        {
+            return state;
+        }
+
+        return state with
+        {
+            Marked = state.Marked.Clear(),
+            Anchor = null
+        };
+    }
+
+    /// <summary>
+    /// What <see cref="RowPicks"/> reads of a row: the key it is picked by, or null for a group's
+    /// or a section's row, which cannot be.
+    /// </summary>
+    static ImmutableArray<string?> Keys(SessionState state, Pane pane)
+    {
+        if (pane == Pane.PullRequests)
+        {
+            return Keys(PullRequestProjection.Rows(state));
+        }
+
+        return Keys(RowProjection.Rows(state));
+    }
+
+    static ImmutableArray<string?> Keys(ImmutableArray<Row> rows) =>
+        [.. rows.Select(_ => _.Build?.Key)];
+
+    static ImmutableArray<string?> Keys(ImmutableArray<PullRequestRow> rows) =>
+        [.. rows.Select(_ => _.PullRequest?.Url)];
+
+    static Pick PickOf(SessionState state, Pane pane)
+    {
+        if (pane == Pane.PullRequests)
+        {
+            return new(state.MarkedPullRequests, state.PullRequestAnchor, state.PullRequestPosition.SelectedRow);
+        }
+
+        return new(state.Marked, state.Anchor, state.SelectedRow);
+    }
+
+    /// <summary>
+    /// Puts what <see cref="RowPicks"/> made of a click or a key back in its list: the rows picked,
+    /// the anchor, and the selection, scrolled into view.
+    /// </summary>
+    static SessionState Picked(SessionState state, Pane pane, Pick pick)
+    {
+        if (pane == Pane.PullRequests)
+        {
+            return FocusPullRequest(
+                state with
+                {
+                    MarkedPullRequests = pick.Marked,
+                    PullRequestAnchor = pick.Anchor
+                },
+                pick.Selected);
+        }
+
+        return Focus(
+            state with
+            {
+                Marked = pick.Marked,
+                Anchor = pick.Anchor
+            },
+            pick.Selected);
+    }
+
+    static SessionState Select(SessionState state, Pane pane, int row)
+    {
+        if (pane == Pane.PullRequests)
+        {
+            return SelectPullRequestRow(state, row);
+        }
+
+        return SelectRow(state, row);
+    }
 
     public static SessionState NextRow(SessionState state)
     {
@@ -189,6 +413,10 @@ static class MonitorSession
     /// closes. Polling holds off while a menu is open, so this is the rare change that is not a
     /// poll's, or a menu left open past <see cref="ConnectionPoller.HoldLimit"/>.
     /// </para>
+    /// <para>
+    /// The rows picked out together keep their builds, being held by key, and lose those no longer
+    /// shown, so a build that passed and left the page does not come back picked when it next fails.
+    /// </para>
     /// </summary>
     /// <param name="polled">When the change is a poll's, which also records the positions it moved,
     /// from the rows projected here rather than projecting them twice more.</param>
@@ -204,7 +432,8 @@ static class MonitorSession
 
         var followed = Clamp(after with
         {
-            SelectedRow = Locate(previous, rows, indexes, before.SelectedRow)
+            SelectedRow = Locate(previous, rows, indexes, before.SelectedRow),
+            Marked = RowPicks.StillShown(after.Marked, rows.Select(_ => _.Build?.Key))
         }, rows.Length);
         if (followed.Menu is {Pane: Pane.Builds} menu &&
             (followed.ScrollTop != before.ScrollTop ||
@@ -442,8 +671,20 @@ static class MonitorSession
             return state;
         }
 
-        var items = ImmutableArray.CreateBuilder<MenuItem>();
         var target = rows[row];
+        // On one of several rows picked out together, the menu is theirs, and they stay picked.
+        // On any other row it is that row's alone, and the rest are let go, as in any list.
+        if (target.Build is { } picked &&
+            Marked(state) is {IsEmpty: false} marked &&
+            marked.Any(_ => _.SameKey(picked)))
+        {
+            return Focus(state, row) with
+            {
+                Menu = new(row, MarkedItems(state, marked))
+            };
+        }
+
+        var items = ImmutableArray.CreateBuilder<MenuItem>();
         if (target.Kind == RowKind.Group)
         {
             items.Add(new(target.Expanded ? "Collapse" : "Expand", CommandKind.ToggleGroup));
@@ -572,6 +813,52 @@ static class MonitorSession
         {
             Menu = new(row, Divided(items.ToImmutable()))
         };
+    }
+
+    /// <summary>
+    /// The menu of several builds picked out together. Only what applies to at least one of them is
+    /// offered, and each item acts on those it applies to and says how many, so Retry beside a
+    /// build still running names the failed ones it will run again rather than promising all of
+    /// them. What makes sense of one build alone is left out: its log, its triage, its branch, the
+    /// run blocking it and its place in a queue, the last because the order several would be moved
+    /// to the front in is the order of their requests, which nobody chose. The excludes are those
+    /// the builds all share, as a group's are, since one filter has to drop every one of them.
+    /// </summary>
+    static ImmutableArray<MenuItem> MarkedItems(SessionState state, ImmutableArray<Build> builds)
+    {
+        var items = ImmutableArray.CreateBuilder<MenuItem>();
+        items.Add(new($"Open {ScreenBuilder.Plural(builds.Length, "build")}", CommandKind.OpenBuild));
+        items.Add(new($"Copy {ScreenBuilder.Plural(builds.Length, "build URL")}", CommandKind.CopyBuildUrl));
+        var retryable = builds.Count(_ => _.Retryable());
+        if (retryable > 0)
+        {
+            items.Add(new($"Retry {ScreenBuilder.Plural(retryable, "build")}", CommandKind.Retry));
+        }
+
+        var cancellable = builds.Count(_ => _.CanCancel);
+        if (cancellable > 0)
+        {
+            items.Add(new($"Cancel {ScreenBuilder.Plural(cancellable, "build")}", CommandKind.Cancel));
+        }
+
+        if (LocalRepos.Shared(state.LocalRepos, builds) is not null)
+        {
+            items.Add(new("Open directory", CommandKind.OpenRepoDirectory));
+        }
+
+        items.Add(new("Refresh", CommandKind.Refresh));
+        AddOrgGrouping(items, state, builds);
+        var failed = builds.Count(_ => _.Status == BuildStatus.Failed);
+        if (failed > 0)
+        {
+            foreach (var days in Deferrals.Days)
+            {
+                items.Add(new($"Defer {ScreenBuilder.Plural(failed, "failure")} for {Deferrals.Span(days)}", CommandKind.Defer, days.ToString(CultureInfo.InvariantCulture)));
+            }
+        }
+
+        AddExcludes(items, state, builds);
+        return Divided(items.ToImmutable());
     }
 
     /// <summary>
@@ -823,7 +1110,18 @@ static class MonitorSession
 
     // Pull request list
 
+    /// <summary>
+    /// Selects a row of the pull requests, letting go of any picked out with it, as
+    /// <see cref="SelectRow"/> does the builds'.
+    /// </summary>
     public static SessionState SelectPullRequestRow(SessionState state, int row) =>
+        FocusPullRequest(Unmark(state, Pane.PullRequests), row);
+
+    /// <summary>
+    /// Moves the pull requests' selection without letting go of the rows picked out with it, as
+    /// <see cref="Focus"/> does the builds'.
+    /// </summary>
+    static SessionState FocusPullRequest(SessionState state, int row) =>
         MovePullRequests(state, state.PullRequestPosition with
         {
             SelectedRow = row
@@ -886,7 +1184,7 @@ static class MonitorSession
     /// row at the selected index is often another one afterwards. The selection keeps its pull
     /// request, or its section's header, else stays at its index. A menu on the list closes unless
     /// its row is still where it was drawn, since moved, it would put another item under the
-    /// pointer.
+    /// pointer. The rows picked out together lose those no longer shown, as the builds' do.
     /// </summary>
     static SessionState FollowPullRequests(SessionState before, SessionState after)
     {
@@ -899,7 +1197,10 @@ static class MonitorSession
 
         var selected = before.PullRequestPosition.SelectedRow;
         var index = IndexOf(rows, previous, selected);
-        var followed = MovePullRequests(after, after.PullRequestPosition with
+        var followed = MovePullRequests(after with
+        {
+            MarkedPullRequests = RowPicks.StillShown(after.MarkedPullRequests, Keys(rows))
+        }, after.PullRequestPosition with
         {
             SelectedRow = index < 0 ? selected : index
         }, ensureVisible: index >= 0);
@@ -993,6 +1294,17 @@ static class MonitorSession
         }
 
         var target = rows[row];
+        // On one of several picked out together, the menu is theirs, as it is on the builds.
+        if (target.PullRequest is { } picked &&
+            MarkedPullRequests(state) is {IsEmpty: false} marked &&
+            marked.Any(_ => string.Equals(_.Url, picked.Url, StringComparison.OrdinalIgnoreCase)))
+        {
+            return FocusPullRequest(state, row) with
+            {
+                Menu = new(row, MarkedPullRequestItems(state, marked), Pane: Pane.PullRequests)
+            };
+        }
+
         var items = ImmutableArray.CreateBuilder<MenuItem>();
         if (target.PullRequest is not { } pullRequest)
         {
@@ -1033,6 +1345,45 @@ static class MonitorSession
         {
             Menu = new(row, Divided(items.ToImmutable()), Pane: Pane.PullRequests)
         };
+    }
+
+    /// <summary>
+    /// The context menu of several pull requests picked out together, as <see cref="MarkedItems"/>
+    /// is of several builds: each item acts on every one of them and says how many. What makes
+    /// sense of one alone is left out: its prompt, which hands one pull request to an assistant,
+    /// its clone, and the collapse of its section, which several can span. The directory and the
+    /// excludes are offered where they all share one, since one filter has to drop every one of
+    /// them, and opening one of several checkouts would be opening one picked at random.
+    /// </summary>
+    static ImmutableArray<MenuItem> MarkedPullRequestItems(SessionState state, ImmutableArray<PullRequest> pullRequests)
+    {
+        var items = ImmutableArray.CreateBuilder<MenuItem>();
+        items.Add(new($"Open {ScreenBuilder.Plural(pullRequests.Length, "pull request")}", CommandKind.OpenPullRequest));
+        var repos = pullRequests.Select(_ => _.RepoUrl).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        items.Add(new(repos == 1 ? "Open repo" : $"Open {ScreenBuilder.Plural(repos, "repo")}", CommandKind.OpenRepo));
+        items.Add(new($"Copy {ScreenBuilder.Plural(pullRequests.Length, "pull request URL")}", CommandKind.CopyBuildUrl));
+        if (PullRequestChips.SharedDirectory(state, pullRequests) is not null)
+        {
+            items.Add(new("Open directory", CommandKind.OpenRepoDirectory));
+        }
+
+        items.Add(new("Refresh", CommandKind.Refresh));
+        foreach (var days in Deferrals.Days)
+        {
+            items.Add(new($"Defer {ScreenBuilder.Plural(pullRequests.Length, "pull request")} for {Deferrals.Span(days)}", CommandKind.Defer, days.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (Shared(pullRequests, _ => _.RepoName) is { } repo)
+        {
+            items.Add(new($"Exclude repo: {repo}", CommandKind.ExcludeRepo));
+        }
+
+        if (SharedPullRequestOrg(state, pullRequests) is { } org)
+        {
+            items.Add(new($"Exclude {org.Noun}: {org.Name}", CommandKind.ExcludeOrg));
+        }
+
+        return Divided(items.ToImmutable());
     }
 
     /// <summary>
@@ -1078,6 +1429,30 @@ static class MonitorSession
     public static SessionState ExcludePullRequestRepo(SessionState state, PullRequest pullRequest) =>
         Exclude(state, FilterTarget.Repo, pullRequest.RepoName, $"{pullRequest.RepoName} repo");
 
+    /// <summary>
+    /// The "Exclude repo" of several pull requests picked out together, offered only where they all
+    /// share one: nothing where they do not, rather than the first one's.
+    /// </summary>
+    public static SessionState ExcludePullRequestRepo(SessionState state, ImmutableArray<PullRequest> pullRequests)
+    {
+        if (Shared(pullRequests, _ => _.RepoName) is null)
+        {
+            return state;
+        }
+
+        return ExcludePullRequestRepo(state, pullRequests[0]);
+    }
+
+    public static SessionState ExcludePullRequestOrg(SessionState state, ImmutableArray<PullRequest> pullRequests)
+    {
+        if (SharedPullRequestOrg(state, pullRequests) is null)
+        {
+            return state;
+        }
+
+        return ExcludePullRequestOrg(state, pullRequests[0]);
+    }
+
     public static SessionState ExcludePullRequestOrg(SessionState state, PullRequest pullRequest)
     {
         if (PullRequestOrg(state, pullRequest) is not { } org)
@@ -1092,6 +1467,21 @@ static class MonitorSession
     /// The org the pull request's repository sits under, in its service's word, as
     /// <see cref="Org"/> finds a build's.
     /// </summary>
+    /// <summary>
+    /// The org every one of the pull requests sits under, as <see cref="SharedOrg"/> finds the
+    /// builds'.
+    /// </summary>
+    static (string Noun, string Name)? SharedPullRequestOrg(SessionState state, ImmutableArray<PullRequest> pullRequests)
+    {
+        if (Shared(pullRequests, _ => PullRequestOrg(state, _)?.Name) is not { } name ||
+            PullRequestOrg(state, pullRequests[0]) is not { } first)
+        {
+            return null;
+        }
+
+        return (first.Noun, name);
+    }
+
     static (string Noun, string Name)? PullRequestOrg(SessionState state, PullRequest pullRequest)
     {
         if (ProviderDescriptors.OrgNoun(state.Connection(pullRequest.ConnectionId)?.Connection.ProviderId) is not { } noun ||
@@ -1794,15 +2184,16 @@ static class MonitorSession
     }
 
     /// <summary>
-    /// The value all of the builds have, or null when any has none, any has another, or there are
-    /// no builds. Compared ignoring case, as an exact filter matches, so one filter drops them all.
+    /// The value all of the builds, or the pull requests, have, or null when any has none, any has
+    /// another, or there are none. Compared ignoring case, as an exact filter matches, so one
+    /// filter drops them all.
     /// </summary>
-    static string? Shared(ImmutableArray<Build> builds, Func<Build, string?> value)
+    static string? Shared<T>(ImmutableArray<T> items, Func<T, string?> value)
     {
         string? shared = null;
-        foreach (var build in builds)
+        foreach (var item in items)
         {
-            if (value(build) is not { } each)
+            if (value(item) is not { } each)
             {
                 return null;
             }
@@ -1837,7 +2228,7 @@ static class MonitorSession
         });
         return excluded with
         {
-            Undo = new(filter, what)
+            Undo = new(filter, what, [])
         };
     }
 
@@ -1847,14 +2238,44 @@ static class MonitorSession
     /// replaces the first rather than standing beside it, so the later of two times cannot be
     /// shortened by the earlier one ending first.
     /// </summary>
-    public static SessionState Defer(SessionState state, Build build, int days, DateTimeOffset now)
+    public static SessionState Defer(SessionState state, Build build, int days, DateTimeOffset now) =>
+        Defer(state, [build], days, now);
+
+    /// <summary>
+    /// Defers each failed build of several picked out together, as <see cref="Defer(SessionState, Build, int, DateTimeOffset)"/>
+    /// does one, behind the one Undo: one each, the status line's Undo would take back only the
+    /// last, and the rest would be left for the filters page. Those not failing are passed over,
+    /// as the menu that offered it counted only the failures.
+    /// </summary>
+    public static SessionState Defer(SessionState state, ImmutableArray<Build> builds, int days, DateTimeOffset now)
     {
-        if (build.Status != BuildStatus.Failed ||
+        var failed = builds.Where(_ => _.Status == BuildStatus.Failed).ToList();
+        if (failed.Count == 0 ||
             days < 1)
         {
             return state;
         }
 
+        var deferrals = failed.Select(_ => DeferralOf(_, now.AddDays(days))).ToImmutableArray();
+        var keys = deferrals.Select(_ => _.Key).ToHashSet(StringComparer.Ordinal);
+        var deferred = Follow(
+            state,
+            state with
+            {
+                Settings = state.Settings with
+                {
+                    Deferrals = [.. state.Settings.Deferrals.Where(_ => !keys.Contains(_.Key)), .. deferrals]
+                }
+            });
+        var what = deferrals.Length == 1 ? deferrals[0].Name : ScreenBuilder.Plural(deferrals.Length, "failure");
+        return deferred with
+        {
+            Undo = new(null, what, deferrals)
+        };
+    }
+
+    static Deferral DeferralOf(Build build, DateTimeOffset until)
+    {
         // The project as well as the pipeline: most repositories name theirs "Build" or "CI", so
         // the filters page listed several "Build failure on main" with nothing to tell them apart.
         var project = build.ShortRepoName();
@@ -1865,20 +2286,7 @@ static class MonitorSession
         var name = build.Branch is null
             ? $"{pipeline} failure"
             : $"{pipeline} failure on {build.ShortBranchName()}";
-        var deferral = new Deferral(build.Key, name, now.AddDays(days));
-        var deferred = Follow(
-            state,
-            state with
-            {
-                Settings = state.Settings with
-                {
-                    Deferrals = [..state.Settings.Deferrals.Where(_ => _.Key != deferral.Key), deferral]
-                }
-            });
-        return deferred with
-        {
-            Undo = new(null, name, deferral)
-        };
+        return new(build.Key, name, until);
     }
 
     /// <summary>
@@ -1887,27 +2295,39 @@ static class MonitorSession
     /// last poll found, and replaces a deferral of it already standing as <see cref="Defer"/> does
     /// a failed build's.
     /// </summary>
-    public static SessionState DeferPullRequest(SessionState state, PullRequest pullRequest, int days, DateTimeOffset now)
+    public static SessionState DeferPullRequest(SessionState state, PullRequest pullRequest, int days, DateTimeOffset now) =>
+        DeferPullRequest(state, [pullRequest], days, now);
+
+    /// <summary>
+    /// The same of several pull requests picked out together, in one change with one Undo, as
+    /// <see cref="Defer(SessionState, ImmutableArray{Build}, int, DateTimeOffset)"/> defers several
+    /// builds.
+    /// </summary>
+    public static SessionState DeferPullRequest(SessionState state, ImmutableArray<PullRequest> pullRequests, int days, DateTimeOffset now)
     {
-        if (days < 1)
+        if (pullRequests.IsEmpty ||
+            days < 1)
         {
             return state;
         }
 
-        var name = $"{pullRequest.RepoName} pull request #{pullRequest.Number}";
-        var deferral = new Deferral(pullRequest.Url, name, now.AddDays(days), pullRequest.Modified);
+        var deferrals = pullRequests
+            .Select(_ => new Deferral(_.Url, $"{_.RepoName} pull request #{_.Number}", now.AddDays(days), _.Modified))
+            .ToImmutableArray();
+        var keys = deferrals.Select(_ => _.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var deferred = FollowPullRequests(
             state,
             state with
             {
                 Settings = state.Settings with
                 {
-                    Deferrals = [.. state.Settings.Deferrals.Where(_ => !string.Equals(_.Key, deferral.Key, StringComparison.OrdinalIgnoreCase)), deferral]
+                    Deferrals = [.. state.Settings.Deferrals.Where(_ => !keys.Contains(_.Key)), .. deferrals]
                 }
             });
+        var what = deferrals.Length == 1 ? deferrals[0].Name : ScreenBuilder.Plural(deferrals.Length, "pull request");
         return deferred with
         {
-            Undo = new(null, name, deferral)
+            Undo = new(null, what, deferrals)
         };
     }
 
@@ -1925,7 +2345,7 @@ static class MonitorSession
         var restored = ApplySettings(state, state.Settings with
         {
             Filters = undo.Filter is null ? state.Settings.Filters : state.Settings.Filters.Remove(undo.Filter),
-            Deferrals = undo.Deferral is null ? state.Settings.Deferrals : state.Settings.Deferrals.Remove(undo.Deferral)
+            Deferrals = state.Settings.Deferrals.RemoveAll(undo.Deferrals.Contains)
         });
         return restored with
         {

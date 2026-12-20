@@ -94,5 +94,10 @@ public enum CommandKind
     ShowBuildsPane,
     ShowPullRequestsPane,
     // The other list: Ctrl+Tab.
-    NextPane
+    NextPane,
+    // Picks out every row of the list with the keyboard together: Ctrl+A, and Cmd+A on macOS.
+    SelectAll,
+    // Moves the selection a row and picks out every row from the anchor to it: Shift and an arrow.
+    ExtendUp,
+    ExtendDown
 }

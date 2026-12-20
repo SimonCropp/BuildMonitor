@@ -492,6 +492,7 @@ final class Runtime {
         input.scrollTo = -1
         input.closeRequested = 0
         input.list = -1
+        input.clickModifiers = 0
     }
 }
 

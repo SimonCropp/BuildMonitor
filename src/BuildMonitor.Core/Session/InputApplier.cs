@@ -51,6 +51,8 @@ static class InputApplier
 
         // Which list the row indexes below count in.
         var pane = input.Pane ?? state.ActivePane;
+        input = Picking(input);
+
         if (input.ScrollDelta != 0)
         {
             state = MonitorSession.Scroll(state, pane, input.ScrollDelta);
@@ -114,7 +116,15 @@ static class InputApplier
             state = MonitorSession.Search(state, search);
         }
 
-        if (input.Key != CommandKind.None)
+        // Escape lets go of rows picked out together before it hides the window, as it empties the
+        // filter box first: hiding, it would leave them picked for whenever the window came back.
+        if (input.Key == CommandKind.Hide &&
+            state.Page == Page.Builds &&
+            MonitorSession.MarkedCount(state, state.ActivePane) > 0)
+        {
+            state = MonitorSession.Unmark(state, state.ActivePane);
+        }
+        else if (input.Key != CommandKind.None)
         {
             state = Execute(state, input.Key, null, actions, window);
         }
@@ -162,16 +172,7 @@ static class InputApplier
     {
         if (input.ClickedRow >= 0)
         {
-            var clicked = state.ScrollTop + input.ClickedRow;
-            state = MonitorSession.SelectRow(MonitorSession.CloseMenu(state), clicked);
-            // A group row draws an arrow and has nothing to open, so a click on it opens or closes
-            // it. Selecting it alone looked like the click did nothing. A head sends a double click
-            // on a group as one click, or it would open and close again.
-            if (state.SelectedRow == clicked &&
-                MonitorSession.SelectedRow(state) is {Kind: RowKind.Group, Group: { } group})
-            {
-                state = ToggleGroup(state, group, actions);
-            }
+            state = ClickRow(MonitorSession.CloseMenu(state), Pane.Builds, state.ScrollTop + input.ClickedRow, input, actions);
         }
 
         if (input.ClickedChipRow >= 0)
@@ -195,21 +196,93 @@ static class InputApplier
     }
 
     /// <summary>
-    /// The same, on a row of the pull requests. A click on a section's header opens or closes it
-    /// once it is selected, as a group of builds does; a chip or a link acts on the pull request,
-    /// whose row is selected first.
+    /// A click on a row of either list: with Shift, a range from the anchor; with Control, the row
+    /// picked out or put back; otherwise the row alone selected. A Control click on a group's or a
+    /// section's row is a click on it, as there is nothing on it to pick out.
+    /// </summary>
+    static SessionState ClickRow(SessionState state, Pane pane, int clicked, MonitorInput input, MonitorActions actions)
+    {
+        if (input.ClickExtends)
+        {
+            return MonitorSession.MarkRange(state, pane, clicked, input.ClickToggles);
+        }
+
+        if (input.ClickToggles &&
+            MonitorSession.Markable(state, pane, clicked))
+        {
+            return MonitorSession.ToggleMark(state, pane, clicked);
+        }
+
+        if (pane == Pane.PullRequests)
+        {
+            state = MonitorSession.SelectPullRequestRow(state, clicked);
+            // A section's header opens or closes once it is selected, as a group of builds does.
+            if (state.PullRequestPosition.SelectedRow == clicked &&
+                MonitorSession.SelectedPullRequestRow(state) is {PullRequest: null} header)
+            {
+                return MonitorSession.ToggleSection(state, header.Section);
+            }
+
+            return state;
+        }
+
+        state = MonitorSession.SelectRow(state, clicked);
+        // A group row draws an arrow and has nothing to open, so a click on it opens or closes
+        // it. Selecting it alone looked like the click did nothing. A head sends a double click
+        // on a group as one click, or it would open and close again.
+        if (state.SelectedRow == clicked &&
+            MonitorSession.SelectedRow(state) is {Kind: RowKind.Group, Group: { } group})
+        {
+            return ToggleGroup(state, group, actions);
+        }
+
+        return state;
+    }
+
+    /// <summary>
+    /// A click with Control or Shift on a row's chip, link or overflow chip, as a click on the row:
+    /// see <see cref="MonitorInput.ClickToggles"/>.
+    /// </summary>
+    static MonitorInput Picking(MonitorInput input)
+    {
+        if (!input.ClickToggles &&
+            !input.ClickExtends)
+        {
+            return input;
+        }
+
+        if (input.ClickedChipRow >= 0)
+        {
+            return input with
+            {
+                ClickedRow = input.ClickedChipRow,
+                ClickedChipRow = -1,
+                ClickedChip = ChipKind.None
+            };
+        }
+
+        if (input.ClickedOverflowRow >= 0)
+        {
+            return input with
+            {
+                ClickedRow = input.ClickedOverflowRow,
+                ClickedOverflowRow = -1,
+                OverflowFrom = ChipKind.None
+            };
+        }
+
+        return input;
+    }
+
+    /// <summary>
+    /// The same, on a row of the pull requests. A chip or a link acts on the pull request, whose row
+    /// is selected first.
     /// </summary>
     static SessionState PullRequestRows(SessionState state, MonitorInput input, MonitorActions actions, IMonitorWindow window)
     {
         if (input.ClickedRow >= 0)
         {
-            var clicked = state.PullRequestPosition.ScrollTop + input.ClickedRow;
-            state = MonitorSession.SelectPullRequestRow(MonitorSession.CloseMenu(state), clicked);
-            if (state.PullRequestPosition.SelectedRow == clicked &&
-                MonitorSession.SelectedPullRequestRow(state) is {PullRequest: null} header)
-            {
-                state = MonitorSession.ToggleSection(state, header.Section);
-            }
+            state = ClickRow(MonitorSession.CloseMenu(state), Pane.PullRequests, state.PullRequestPosition.ScrollTop + input.ClickedRow, input, actions);
         }
 
         if (input.ClickedChipRow >= 0)
@@ -357,6 +430,185 @@ static class InputApplier
             case CommandKind.GroupByPrefix:
             case CommandKind.RemoveGroupPrefix:
             case CommandKind.ToggleGroupByOrg:
+                return state;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// A command that reads the selection while several builds are picked out together. Those that
+    /// have a form for several act on each build they apply to, by the gate each applies to one, and
+    /// say how many; the menu offered them only where at least one would. Those that make sense of
+    /// one build alone do nothing, rather than act on whichever row holds the keyboard's cursor,
+    /// and a key for one says so. Null for every other command, which does what it does with one row
+    /// selected.
+    /// </summary>
+    static SessionState? MarkedCommand(SessionState state, ImmutableArray<Build> builds, CommandKind command, string? target, MonitorActions actions, IMonitorWindow? window)
+    {
+        switch (command)
+        {
+            case CommandKind.OpenBuild:
+                foreach (var build in builds)
+                {
+                    actions.OpenUrl(build.BuildUrl);
+                }
+
+                return MonitorSession.SetStatus(state, $"Opened {ScreenBuilder.Plural(builds.Length, "build")}");
+            case CommandKind.CopyBuildUrl:
+            {
+                // One a line, which is what a chat message, an issue or a terminal takes them as.
+                var urls = string.Join('\n', builds.Select(_ => _.BuildUrl));
+                if (window is not null &&
+                    !window.SetClipboard(urls))
+                {
+                    return MonitorSession.SetStatus(state, MonitorSession.ClipboardBusy);
+                }
+
+                return MonitorSession.SetStatus(state, $"Copied {ScreenBuilder.Plural(builds.Length, "build URL")}");
+            }
+            case CommandKind.Retry:
+            {
+                var retried = builds.Where(_ => _.Retryable()).ToList();
+                if (retried.Count == 0)
+                {
+                    return state;
+                }
+
+                foreach (var build in retried)
+                {
+                    actions.Retry(build);
+                }
+
+                return MonitorSession.SetStatus(state, $"Retrying {ScreenBuilder.Plural(retried.Count, "build")}");
+            }
+            case CommandKind.Cancel:
+            {
+                var cancelled = builds.Where(_ => _.CanCancel).ToList();
+                if (cancelled.Count == 0)
+                {
+                    return state;
+                }
+
+                foreach (var build in cancelled)
+                {
+                    actions.Cancel(build);
+                }
+
+                return MonitorSession.SetStatus(state, $"Cancelling {ScreenBuilder.Plural(cancelled.Count, "build")}");
+            }
+            case CommandKind.Defer:
+                if (!int.TryParse(target, NumberStyles.None, CultureInfo.InvariantCulture, out var days))
+                {
+                    return state;
+                }
+
+                return Deferred(state, MonitorSession.Defer(state, builds, days, DateTimeOffset.UtcNow), days, actions);
+            case CommandKind.ExcludePipeline:
+                return Excluded(state, MonitorSession.ExcludePipeline(state, builds), actions);
+            case CommandKind.ExcludeBranch:
+                return Excluded(state, MonitorSession.ExcludeBranch(state, builds), actions);
+            case CommandKind.ExcludeRepo:
+                return Excluded(state, MonitorSession.ExcludeRepo(state, builds), actions);
+            case CommandKind.ExcludeOrg:
+                return Excluded(state, MonitorSession.ExcludeOrg(state, builds), actions);
+            case CommandKind.OpenRepoDirectory:
+            {
+                if (LocalRepos.Shared(state.LocalRepos, builds) is not { } directory)
+                {
+                    return state;
+                }
+
+                actions.OpenDirectory(directory);
+                return MonitorSession.SetStatus(state, $"Opened {directory}");
+            }
+            case CommandKind.CopyLog:
+                return MonitorSession.SetStatus(state, "Select one build to copy its log");
+            case CommandKind.Triage:
+                return MonitorSession.SetStatus(state, "Select one build to triage it");
+            case CommandKind.OpenBranch:
+            case CommandKind.OpenPullRequest:
+            case CommandKind.OpenPipeline:
+            case CommandKind.OpenRepo:
+            case CommandKind.OpenBlocker:
+            case CommandKind.CancelBlocker:
+            case CommandKind.RunNext:
+            case CommandKind.CloneRepo:
+            case CommandKind.ToggleGroup:
+            case CommandKind.EditConnection when target is null:
+                return state;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// The same while several pull requests are picked out together. Null for every other command,
+    /// which <see cref="PullRequestCommand"/> then reads as it does with one row selected, doing
+    /// nothing for one only a build answers.
+    /// </summary>
+    static SessionState? MarkedPullRequestCommand(SessionState state, ImmutableArray<PullRequest> pullRequests, CommandKind command, string? target, MonitorActions actions, IMonitorWindow? window)
+    {
+        switch (command)
+        {
+            case CommandKind.OpenBuild:
+            case CommandKind.OpenPullRequest:
+                foreach (var pullRequest in pullRequests)
+                {
+                    actions.OpenUrl(pullRequest.Url);
+                }
+
+                return MonitorSession.SetStatus(state, $"Opened {ScreenBuilder.Plural(pullRequests.Length, "pull request")}");
+            case CommandKind.OpenRepo:
+            {
+                // Each repository once, however many of its pull requests are picked.
+                var repos = pullRequests
+                    .Select(_ => _.RepoUrl)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                foreach (var repo in repos)
+                {
+                    actions.OpenUrl(repo);
+                }
+
+                return MonitorSession.SetStatus(state, $"Opened {ScreenBuilder.Plural(repos.Count, "repo")}");
+            }
+            case CommandKind.CopyBuildUrl:
+            {
+                var urls = string.Join('\n', pullRequests.Select(_ => _.Url));
+                if (window is not null &&
+                    !window.SetClipboard(urls))
+                {
+                    return MonitorSession.SetStatus(state, MonitorSession.ClipboardBusy);
+                }
+
+                return MonitorSession.SetStatus(state, $"Copied {ScreenBuilder.Plural(pullRequests.Length, "pull request URL")}");
+            }
+            case CommandKind.OpenRepoDirectory:
+            {
+                if (PullRequestChips.SharedDirectory(state, pullRequests) is not { } directory)
+                {
+                    return state;
+                }
+
+                actions.OpenDirectory(directory);
+                return MonitorSession.SetStatus(state, $"Opened {directory}");
+            }
+            case CommandKind.Defer:
+                if (!int.TryParse(target, NumberStyles.None, CultureInfo.InvariantCulture, out var days))
+                {
+                    return state;
+                }
+
+                return Deferred(state, MonitorSession.DeferPullRequest(state, pullRequests, days, DateTimeOffset.UtcNow), days, actions);
+            case CommandKind.ExcludeRepo:
+                return Excluded(state, MonitorSession.ExcludePullRequestRepo(state, pullRequests), actions);
+            case CommandKind.ExcludeOrg:
+                return Excluded(state, MonitorSession.ExcludePullRequestOrg(state, pullRequests), actions);
+            case CommandKind.Triage:
+                return MonitorSession.SetStatus(state, "Select one pull request for its prompt");
+            case CommandKind.CloneRepo:
+            case CommandKind.ToggleGroup:
                 return state;
             default:
                 return null;
@@ -517,15 +769,43 @@ static class InputApplier
                 Page: Page.Builds,
                 ActivePane: Pane.PullRequests
             } &&
+            MonitorSession.MarkedPullRequests(state) is {IsEmpty: false} pullRequests &&
+            MarkedPullRequestCommand(state, pullRequests, command, target, actions, window) is { } actedOnPullRequests)
+        {
+            return actedOnPullRequests;
+        }
+
+        if (state is
+            {
+                Page: Page.Builds,
+                ActivePane: Pane.PullRequests
+            } &&
             PullRequestCommand(state, command, target, actions, window) is { } done)
         {
             return done;
+        }
+
+        if (state is
+            {
+                Page: Page.Builds,
+                ActivePane: Pane.Builds
+            } &&
+            MonitorSession.Marked(state) is {IsEmpty: false} marked &&
+            MarkedCommand(state, marked, command, target, actions, window) is { } acted)
+        {
+            return acted;
         }
 
         switch (command)
         {
             case CommandKind.None:
                 return state;
+            case CommandKind.SelectAll when state.Page == Page.Builds:
+                return MonitorSession.MarkAll(state);
+            case CommandKind.ExtendUp when state.Page == Page.Builds:
+                return MonitorSession.ExtendSelection(state, -1);
+            case CommandKind.ExtendDown when state.Page == Page.Builds:
+                return MonitorSession.ExtendSelection(state, 1);
             // Only on the page that holds the lists: on a form, Ctrl+Tab belongs to the form.
             case CommandKind.ShowBuildsPane when state.Page == Page.Builds:
                 return MonitorSession.ShowPane(state, Pane.Builds);
@@ -1039,13 +1319,13 @@ static class InputApplier
     static SessionState Deferred(SessionState before, SessionState after, int days, MonitorActions actions)
     {
         if (ReferenceEquals(after.Settings, before.Settings) ||
-            after.Undo?.Deferral is not { } deferral)
+            after.Undo is not {Deferrals.IsEmpty: false} undo)
         {
             return after;
         }
 
         actions.SaveSettings(after.Settings);
-        return MonitorSession.SetStatus(after, $"Deferred the {deferral.Name} for {Deferrals.Span(days)}");
+        return MonitorSession.SetStatus(after, $"Deferred the {undo.What} for {Deferrals.Span(days)}");
     }
 
     static SessionState Excluded(SessionState before, SessionState after, MonitorActions actions)

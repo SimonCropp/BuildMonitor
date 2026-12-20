@@ -120,6 +120,9 @@ sealed class RowsCanvas : Control
     int clickedOverflowRow = -1;
     ChipKind overflowFrom;
     int rightClickedRow = -1;
+    // Control or Shift held as the row, chip or overflow chip above was clicked.
+    bool clickToggles;
+    bool clickExtends;
     int clickedMenuItem = -1;
     bool menuClosed;
     int scrollDelta;
@@ -415,6 +418,8 @@ sealed class RowsCanvas : Control
             HoveredChipRow: hoverChipRow,
             HoveredChip: hoverChip,
             RightClickedRow: rightClickedRow,
+            ClickToggles: clickToggles,
+            ClickExtends: clickExtends,
             ClickedMenuItem: clickedMenuItem,
             MenuClosed: menuClosed,
             ScrollDelta: scrollDelta,
@@ -427,6 +432,8 @@ sealed class RowsCanvas : Control
         clickedOverflowRow = -1;
         overflowFrom = ChipKind.None;
         rightClickedRow = -1;
+        clickToggles = false;
+        clickExtends = false;
         clickedMenuItem = -1;
         menuClosed = false;
         scrollDelta = 0;
@@ -1273,6 +1280,10 @@ sealed class RowsCanvas : Control
         }
         else if (args.Button == MouseButtons.Left)
         {
+            // Read as the button goes down rather than when the frame drains it, by which time the
+            // key may be up again. The session decides what a chip clicked with one means.
+            clickToggles = (ModifierKeys & Keys.Control) != 0;
+            clickExtends = (ModifierKeys & Keys.Shift) != 0;
             var chip = chips.FirstOrDefault(_ => _.Bounds.Contains(args.Location));
             if (chip.Bounds != Rectangle.Empty)
             {
@@ -1307,7 +1318,10 @@ sealed class RowsCanvas : Control
     protected override void OnMouseDoubleClick(MouseEventArgs args)
     {
         var row = RowAt(args.Y);
+        // Not with Control or Shift, whose two presses each pick out or put back the row: opening
+        // every row picked as well would be a third thing the double click did.
         if (args.Button == MouseButtons.Left &&
+            (ModifierKeys & (Keys.Control | Keys.Shift)) == 0 &&
             row >= 0 &&
             !IsGroup(row) &&
             !chips.Any(_ => _.Bounds.Contains(args.Location)))
@@ -1330,6 +1344,8 @@ sealed class RowsCanvas : Control
         keyData is
             Keys.Up or
             Keys.Down or
+            (Keys.Up | Keys.Shift) or
+            (Keys.Down | Keys.Shift) or
             Keys.Home or
             Keys.End or
             Keys.PageUp or

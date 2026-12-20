@@ -133,8 +133,14 @@ final class MonitorView: NSView {
             return
         }
 
+        // Command or Shift held as the button went down: the session reads either as picking out
+        // rows, a click on a chip or a link included.
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let modifiers = (flags.contains(.command) ? Int32(BM_CLICK_TOGGLES.rawValue) : 0) |
+            (flags.contains(.shift) ? Int32(BM_CLICK_EXTENDS.rawValue) : 0)
         if let hit = renderer.chips.first(where: { $0.rect.contains(point) }) {
             runtime.inList(hit.list, of: model)
+            runtime.input.clickModifiers = modifiers
             if hit.overflow {
                 runtime.input.clickedOverflowRow = Int32(hit.row)
                 runtime.input.overflowFrom = hit.chip
@@ -153,6 +159,7 @@ final class MonitorView: NSView {
             if !(event.clickCount > 1 && hit.row < rows.count && rows[hit.row].isGroup) {
                 runtime.inList(hit.list, of: model)
                 runtime.input.clickedRow = Int32(hit.row)
+                runtime.input.clickModifiers = modifiers
             }
         }
     }
@@ -245,6 +252,9 @@ final class MonitorView: NSView {
         let shift = event.modifierFlags.contains(.shift)
         let key: BmKey
         switch event.keyCode {
+        // Shift and an arrow picks out rows as it goes, as it does in Finder's lists.
+        case 126 where shift && !model.isForm: key = BM_KEY_EXTEND_UP
+        case 125 where shift && !model.isForm: key = BM_KEY_EXTEND_DOWN
         case 126: key = BM_KEY_PREVIOUS_ROW
         case 125: key = BM_KEY_NEXT_ROW
         case 116: key = BM_KEY_PAGE_UP
@@ -266,6 +276,9 @@ final class MonitorView: NSView {
 
             if command && characters == "q" { key = BM_KEY_QUIT }
             else if command && characters == "c" && !model.isForm { key = BM_KEY_COPY }
+            // Only here, with the rows rather than the filter box first responder: the box keeps
+            // Cmd+A to select its text.
+            else if command && characters == "a" && !model.isForm { key = BM_KEY_SELECT_ALL }
             // Shift+Cmd+R, since Cmd+R refreshes. Never R alone: typed into the rows by someone who
             // took the filter box to have the keyboard, it reran the build.
             else if command && shift && characters.lowercased() == "r" && !model.isForm { key = BM_KEY_RETRY }

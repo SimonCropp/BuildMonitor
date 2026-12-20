@@ -121,6 +121,37 @@ record SessionState(
     public ImmutableHashSet<PullRequestSection> ClosedSections { get; init; } = [PullRequestSection.Waiting];
 
     /// <summary>
+    /// The build rows picked out together with Control or Shift, by <see cref="Build.Key"/>, so a
+    /// poll that re-sorts the rows leaves the same builds picked rather than whichever moved into
+    /// their places. Empty unless two or more are: one alone is just the selection, which
+    /// <see cref="SelectedRow"/> holds. What a command acts on is <see cref="MonitorSession.Marked"/>,
+    /// which reads only those still shown, so a build a filter or a poll took off the page is never
+    /// acted on unseen.
+    /// </summary>
+    public ImmutableHashSet<string> Marked { get; init; } = [];
+
+    /// <summary>
+    /// The build a Shift click, or Shift and an arrow, ranges from, by <see cref="Build.Key"/>: the
+    /// row last clicked with Control, or where the selection was when the range began. Null for the
+    /// selected row, which is where a plain click or key leaves it, so the next range starts there.
+    /// </summary>
+    public string? Anchor { get; init; }
+
+    /// <summary>
+    /// The pull request rows picked out together, by <see cref="PullRequest.Url"/>, as
+    /// <see cref="Marked"/> holds the builds'. Kept apart from those, as each list keeps its own
+    /// selection: a Control click in one list leaves what the other has picked. Compared ignoring
+    /// case, as the list's selection finds a pull request again after a poll.
+    /// </summary>
+    public ImmutableHashSet<string> MarkedPullRequests { get; init; } = ImmutableHashSet.Create<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The pull request a Shift click ranges from, by <see cref="PullRequest.Url"/>, as
+    /// <see cref="Anchor"/> is the builds'.
+    /// </summary>
+    public string? PullRequestAnchor { get; init; }
+
+    /// <summary>
     /// The list keys, the wheel and a head that names no list act on: <see cref="Pane"/>, unless
     /// the page holds the builds alone. Read rather than stored, so a window narrowed past the
     /// split, or pull requests turned off, can never leave the keyboard on a list no one can see.

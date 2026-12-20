@@ -7,5 +7,7 @@
 /// <param name="Filter">The filter an exclude added, or null for a deferral.</param>
 /// <param name="What">What the status line calls it, such as "VerifyTests org", for the message
 /// the Undo leaves in its place.</param>
-/// <param name="Deferral">The deferral added, or null for an exclude.</param>
-record ExcludeUndo(Filter? Filter, string What, Deferral? Deferral = null);
+/// <param name="Deferrals">The deferrals added, or empty for an exclude. Several where several
+/// failed builds picked out together were deferred at once, which the one Undo takes back
+/// together.</param>
+record ExcludeUndo(Filter? Filter, string What, ImmutableArray<Deferral> Deferrals);

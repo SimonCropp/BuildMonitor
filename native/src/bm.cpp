@@ -219,6 +219,7 @@ void ResetInput() {
     g.input.scrollTo = -1;
     g.input.closeRequested = 0;
     g.input.list = -1;
+    g.input.clickModifiers = 0;
 }
 
 // Keys, read from the runtime's queue at every poll rather than off raylib's state while a frame
@@ -284,6 +285,9 @@ int32_t ShortcutOf(const ph::KeyPress& press) {
         return BM_KEY_NONE;
     }
 
+    // Shift and an arrow picks out rows as it goes, as it does in any list.
+    if (!formPage && shift && press.key == KEY_UP) return BM_KEY_EXTEND_UP;
+    if (!formPage && shift && press.key == KEY_DOWN) return BM_KEY_EXTEND_DOWN;
     switch (press.key) {
         case KEY_UP: return BM_KEY_PREVIOUS_ROW;
         case KEY_DOWN: return BM_KEY_NEXT_ROW;
@@ -299,6 +303,8 @@ int32_t ShortcutOf(const ph::KeyPress& press) {
     if (control && letter == 'q') return BM_KEY_QUIT;
     if (formPage) return BM_KEY_NONE;
     if (control && letter == 'c') return BM_KEY_COPY;
+    // Not reached from the filter box, which returned above and keeps Ctrl+A to select its text.
+    if (control && letter == 'a') return BM_KEY_SELECT_ALL;
     if (press.key == KEY_ENTER) return BM_KEY_OPEN_BUILD;
     // With Control, as every key that changes a service's builds is: R alone, typed into the rows
     // by someone who took the filter box to have the keyboard, reran the build.
@@ -1252,6 +1258,19 @@ void DrawList(const BmScreen& screen, int32_t kind, float width, float body) {
 
     ImGui::EndGroup();
     ImGui::PopID();
+    // What was held as a row, a chip or a link of this list was clicked, read in the frame the
+    // click is reported in: once here rather than at each of the places a click is recorded. The
+    // managed side takes either as picking out rows, a chip's click included.
+    if (g.input.clickedRow != before.clickedRow ||
+        g.input.clickedChipRow != before.clickedChipRow ||
+        g.input.clickedOverflowRow != before.clickedOverflowRow) {
+        const ImGuiIO& io = ImGui::GetIO();
+        int32_t modifiers = 0;
+        if (io.KeyCtrl) modifiers |= BM_CLICK_TOGGLES;
+        if (io.KeyShift) modifiers |= BM_CLICK_EXTENDS;
+        g.input.clickModifiers = modifiers;
+    }
+
     if (g.drawingList >= 0 && ListInput(before)) {
         g.input.list = kind;
     }

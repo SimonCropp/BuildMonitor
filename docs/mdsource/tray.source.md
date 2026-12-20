@@ -69,6 +69,14 @@ Right click a row for the same actions plus copying the build URL and excluding 
 
 The same menu offers to group by prefix, which is the inverse of excluding: the prefixes the row's project shares with another, longest first, each of which is added to the [group prefixes](options.md#group-passing-builds-by-prefix) and kept. `Utilities.Logging.Client` beside `Utilities.Logging.Server` and `Utilities.Storage` offers `Utilities.Logging` and then `Utilities`; a name with no separator is broken at its capitals, so `TheProjectApi` beside `TheProjectUi` offers `TheProject`. Only prefixes another project on screen shares are offered, and only where the shorter one reaches further than the last: neither a group of one nor the same group under a worse name is worth an item. A group's own row offers them as well, since a repository's group of green workflows is still a member of whatever family that repository belongs to, and the group a prefix made offers to stop grouping by it, which is where the grouping is seen rather than on the options page.
 
+### Several builds at once
+
+Ctrl+click rows (Cmd+click on macOS) to pick out several builds, Shift+click to pick out every row from the one last clicked to this one, or hold Shift with Up and Down to do it from the keyboard. Ctrl+A picks out every build's row. A group's own row is never picked, since it stands for builds that are acted on one at a time. With Ctrl or Shift held, a click on a row's button or link picks out the row rather than pressing it. The bottom right of the window says how many are picked.
+
+Right click any of them for a menu of what applies to them together, each item saying how many builds it acts on: open them all, copy all of their URLs one a line, retry the failed ones, cancel those still running, open their folder where they share one checkout, defer the failed ones, and the excludes they all share, such as their org. An item is offered where at least one of them can take it, and acts on those that can, so Retry among running builds retries only the failed ones. What only makes sense of one build is left out: its log, its triage, its branch, its pull request and its place in a queue. Deferring several is one Undo, which brings them all back. Enter, Ctrl+R, Ctrl+. and Ctrl+C act on all of them as the menu does, and Ctrl+L and Ctrl+T say to select one build.
+
+A click without Ctrl or Shift, an arrow key, or a right click on a row not picked lets them go, and so does Escape, which hides the window only once nothing is picked.
+
 The buttons along the bottom are Refresh, [Connections](connections.md), [Options](options.md), [Filters](filters.md) and Hide. Until there is a connection, Add connection stands where Refresh and Connections would.
 
 A connection that needs signing in again, is rate limited or failing to poll says so at the bottom right of the window, and the tray icon turns amber. One that needs signing in, or is failing, also gets a Sign in or Check connection button beside the others, which opens its editor.
@@ -110,6 +118,8 @@ The AI button is the build's [Triage](mcp.md#triaging-failures) button, for a pu
 
 Hover the row for its whole title, the branch it merges and where to, its checks, its review, when it was opened and last updated, and when it last got a commit, a comment or a review. Right click it to open the pull request or the repository, copy its URL, review or triage it, open its folder or clone it, close its section, or exclude its repository or organization, which adds to the [filters](filters.md) as excluding a pipeline does.
 
+Pull requests are picked out as [builds are](#several-builds-at-once), with Ctrl or Shift on a click, Shift with Up and Down, or Ctrl+A, and a section's header is never picked. Each list keeps its own: picking pull requests leaves the builds picked, and Escape lets go of those in the list with the keyboard. Right click any of them to open them all or their repositories, copy their URLs one a line, open their folder where they share one checkout, defer them all, which is one Undo, or exclude the repository or organization they share. Their review or triage and their clone are for one pull request at a time, and Ctrl+T says so.
+
 The Filter box filters both lists, a pull request by its repository, number, title, author or branch. The tray icon is not changed by a pull request, and its tooltip counts the reviews waiting on the user.
 
 
@@ -122,17 +132,19 @@ On macOS, Cmd stands in for Ctrl, except for Retry and Ctrl+Tab. The keys act on
 | Ctrl+1, Ctrl+2 | Show the builds, or the [pull requests](#pull-requests) |
 | Ctrl+Tab | Swap between the builds and the pull requests |
 | Up, Down | Move the selection |
+| Shift+Up, Shift+Down | Pick out [several builds](#several-builds-at-once) or pull requests, from where the picking started |
+| Ctrl+A | Pick out every row of the list with the keyboard |
 | PageUp, PageDown, Home, End | Scroll |
-| Enter | Open the selected build, or open or close the selected group |
-| Ctrl+R (Shift+Cmd+R on macOS) | Retry the selected build |
-| Ctrl+. | Cancel the selected build |
+| Enter | Open the selected build, or every one picked, or open or close the selected group |
+| Ctrl+R (Shift+Cmd+R on macOS) | Retry the selected build, or the failed ones picked |
+| Ctrl+. | Cancel the selected build, or the running ones picked |
 | Ctrl+L | Copy the selected failed build's log |
 | Ctrl+T | Triage the selected failed build, or review or triage the selected pull request |
-| Ctrl+C | Copy the selected build's URL |
+| Ctrl+C | Copy the selected build's URL, or those of every one picked |
 | Shift+F10, or the Menu key | Open the selected row's menu |
 | Ctrl+F | Move to the Filter box. Up, Down, PageUp, PageDown and Enter still work from there, and Escape empties the box before it hides the window |
 | F5 (or Cmd+R on macOS) | Refresh |
-| Escape | Hide the window, or cancel a form |
+| Escape | Let go of the rows picked, hide the window, or cancel a form |
 | Ctrl+Q | Exit |
 
 Retry and Cancel change what runs on a CI service, so both take a modifier: a key alone, typed into the rows by someone who took the Filter box to have the keyboard, would act on the selected build.

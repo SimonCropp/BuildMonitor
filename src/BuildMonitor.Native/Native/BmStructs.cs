@@ -206,6 +206,7 @@ struct BmInput
     public int Minimized;
     public int List;
     public int Columns;
+    public int ClickModifiers;
 }
 
 enum BmKey
@@ -233,7 +234,10 @@ enum BmKey
     OpenMenu = 20,
     NextList = 21,
     ShowBuilds = 22,
-    ShowPullRequests = 23
+    ShowPullRequests = 23,
+    SelectAll = 24,
+    ExtendUp = 25,
+    ExtendDown = 26
 }
 
 static class BmFlags
@@ -245,4 +249,6 @@ static class BmFlags
     public const int FieldEnabled = 1 << 0;
     public const int ButtonEnabled = 1 << 0;
     public const int MenuSeparatorAbove = 1 << 0;
+    public const int ClickToggles = 1 << 0;
+    public const int ClickExtends = 1 << 1;
 }

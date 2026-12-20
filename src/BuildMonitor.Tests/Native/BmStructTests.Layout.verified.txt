@@ -61,7 +61,8 @@
     Placement@88,
     Minimized@112,
     List@116,
-    Columns@120
+    Columns@120,
+    ClickModifiers@124
   ],
   Keys: [
     None=0,
@@ -87,7 +88,10 @@
     OpenMenu=20,
     NextList=21,
     ShowBuilds=22,
-    ShowPullRequests=23
+    ShowPullRequests=23,
+    SelectAll=24,
+    ExtendUp=25,
+    ExtendDown=26
   ],
-  Version: 23
+  Version: 24
 }

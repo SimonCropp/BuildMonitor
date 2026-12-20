@@ -19,6 +19,12 @@ readonly record struct MonitorInput(
     ChipKind HoveredChip = ChipKind.None,
     // A right-click on a visible row, or -1. Opens the context menu.
     int RightClickedRow = -1,
+    // Whether the click on a row, a chip or an overflow chip above was made with Control (Command
+    // on macOS), which picks the row out beside those already picked, or with Shift, which picks out
+    // every row from the anchor to it. Either makes a click on a chip or a link a click on its row:
+    // one that ran the chip would retry or open a build while the user was still choosing which.
+    bool ClickToggles = false,
+    bool ClickExtends = false,
     // A click on an item of the open context menu, or -1.
     int ClickedMenuItem = -1,
     // The head's own menu was dismissed by the user rather than by a command.

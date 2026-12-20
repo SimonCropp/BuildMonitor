@@ -47,6 +47,7 @@ enum BmStatus {
 };
 
 enum BmRowFlags {
+    /* Drawn highlighted. Several rows carry it while several are picked out together. */
     BM_ROW_SELECTED = 1 << 0,
     /* A project's group: name is the project and detail its count. No chips. */
     BM_ROW_GROUP = 1 << 1,
@@ -461,7 +462,22 @@ enum BmKey {
     /* Ctrl+1, and Cmd+1 on macOS, or a click on the builds' tab. */
     BM_KEY_SHOW_BUILDS = 22,
     /* Ctrl+2, and Cmd+2 on macOS, or a click on the pull requests' tab. */
-    BM_KEY_SHOW_PULL_REQUESTS = 23
+    BM_KEY_SHOW_PULL_REQUESTS = 23,
+    /* Ctrl+A, and Cmd+A on macOS, on the builds page and not in the filter box, which keeps it to
+       select its text: every row of the list with the keyboard picked out together. */
+    BM_KEY_SELECT_ALL = 24,
+    /* Shift and Up or Down on the builds page: the selection moved a row, picking out every row from
+       where the picking started to it. */
+    BM_KEY_EXTEND_UP = 25,
+    BM_KEY_EXTEND_DOWN = 26
+};
+
+/* BmInput.clickModifiers: what was held as the button went down. */
+enum BmClickModifiers {
+    /* Ctrl on Linux, Cmd on macOS: the row is picked out beside those already picked, or put back. */
+    BM_CLICK_TOGGLES = 1 << 0,
+    /* Shift: every row from where the picking started to this one is picked out. */
+    BM_CLICK_EXTENDS = 1 << 1
 };
 
 /* BmInput.changedField for an edit of the filter box, which is not one of BmScreen.fields. */
@@ -552,11 +568,21 @@ typedef struct BmInput {
      * these, so a larger font needs a wider window before the two fit.
      */
     int32_t columns;
+    /*
+     * BmClickModifiers held as clickedRow, clickedChipRow or clickedOverflowRow was clicked, read as
+     * the button went down rather than as the poll drains it, by when the key may be up again. With
+     * either, the managed side takes a click on a chip or a link as a click on its row, so a head
+     * reports the click as it always did and only adds what was held.
+     */
+    int32_t clickModifiers;
 } BmInput;
 
 /*
  * Bumped whenever the structs above change, or what a field means changes, so a stale native
  * library is detected rather than crashed.
+ *
+ * 24: several rows of either list can be picked out together. BmInput says what was held as a
+ * row was clicked, three keys pick out rows, and more than one row can carry BM_ROW_SELECTED.
  *
  * 23: the builds page holds two lists, the builds and the pull requests waiting on the user, laid
  * out alone, behind tabs or side by side. A list's fields left BmScreen for BmList, BmInput says
@@ -566,7 +592,7 @@ typedef struct BmInput {
  * PlatformHeads' platformheads_tray.h, which the macOS library exports beside this, and
  * bm_tray_init no longer makes the item.
  */
-#define BM_VERSION 23
+#define BM_VERSION 24
 
 /* What bm_on_display_lost calls. */
 typedef void (*BmDisplayLost)(void);

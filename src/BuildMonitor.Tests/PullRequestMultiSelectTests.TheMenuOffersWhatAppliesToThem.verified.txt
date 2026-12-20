@@ -1,0 +1,41 @@
+﻿+----------------------------------------------------------------------------------------------------------------------+
+| [Builds: 6 pipelines, 1 failing, 4 running] [*Pull requests: 2 to review, 3 yours, 2 waiting*] Filter: [           > |
++----------------------------------------------------------------------------------------------------------------------+
+|     [-] To review                  2 pull requests                                                                   |
+| > >     Polyfill          review   #301 Add Lock polyfill                           1d   octocat                     |
+| > +----------------------------------+12 Scrub inline guids                         3h   jdoe                        |
+|   | Open 3 pull requests             |ull requests                                                                   |
+| > | Open 3 repos                     |0 Tray rewrite                                5d                               |
+|   | Copy 3 pull request URLs         |1 Draft: Pull request pane                    1h                               |
+|   |----------------------------------|09 Async scrubbers                            2h                               |
+|   | Refresh                          |ull requests                                                                   |
+|   |----------------------------------|                                                                               |
+|   | Defer 3 pull requests for 1 day  |                                                                               |
+|   | Defer 3 pull requests for 3 days |                                                                               |
+|   | Defer 3 pull requests for 7 days |                                                                               |
+|   +----------------------------------+                                                                               |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+| [Refresh] [Connections] [Options] [Filters] [Hide]                                          3 pull requests selected |
++----------------------------------------------------------------------------------------------------------------------+
+tray: Failed "BuildMonitor: Verify failing, 4 running, 2 reviews requested"
+  Open
+  Pull requests
+  Refresh
+  Connections
+  Options
+  Filters
+  Open logs
+  Raise issue
+  Update
+  Exit

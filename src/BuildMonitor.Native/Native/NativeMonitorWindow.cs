@@ -212,6 +212,8 @@ sealed unsafe class NativeMonitorWindow :
             HoveredChipRow: input.HoveredChipRow,
             HoveredChip: (ChipKind) input.HoveredChip,
             RightClickedRow: input.RightClickedRow,
+            ClickToggles: (input.ClickModifiers & BmFlags.ClickToggles) != 0,
+            ClickExtends: (input.ClickModifiers & BmFlags.ClickExtends) != 0,
             ClickedMenuItem: input.ClickedMenuItem,
             MenuClosed: input.MenuClosed != 0,
             FieldChanges: changes,
@@ -269,6 +271,9 @@ sealed unsafe class NativeMonitorWindow :
             BmKey.NextList => CommandKind.NextPane,
             BmKey.ShowBuilds => CommandKind.ShowBuildsPane,
             BmKey.ShowPullRequests => CommandKind.ShowPullRequestsPane,
+            BmKey.SelectAll => CommandKind.SelectAll,
+            BmKey.ExtendUp => CommandKind.ExtendUp,
+            BmKey.ExtendDown => CommandKind.ExtendDown,
             _ => CommandKind.None
         };
 
