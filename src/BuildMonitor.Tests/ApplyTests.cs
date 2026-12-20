@@ -935,7 +935,7 @@ public class ApplyTests
     [Test]
     public async Task ACheckAfterThePageClosedChangesNothing()
     {
-        var closed = Apply(Fixtures.UpdateChecking(), new(Key: CommandKind.CancelForm), new RecordingActions());
+        var closed = Apply(Fixtures.UpdateChecking(), new(Key: CommandKind.CancelForm), new());
         var after = MonitorSession.UpdateChecked(closed, Fixtures.NewerPublished);
 
         await Assert.That(after).IsSameReferenceAs(closed);

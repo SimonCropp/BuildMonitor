@@ -489,17 +489,19 @@ sealed class AzureDevOpsProvider : ProviderBase
 
     // The policy types https://learn.microsoft.com/en-us/rest/api/azure/devops/policy/types lists:
     // build validation and required statuses are checks, the two reviewer policies a review.
-    static readonly HashSet<string> checkPolicies = new(StringComparer.OrdinalIgnoreCase)
-    {
+    static readonly HashSet<string> checkPolicies =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "0609b952-1397-4640-95ec-e00a01b2c241",
         "cbdc66da-9728-4af8-aada-9a5a32e4a226"
-    };
+    ];
 
-    static readonly HashSet<string> reviewPolicies = new(StringComparer.OrdinalIgnoreCase)
-    {
+    static readonly HashSet<string> reviewPolicies =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd",
         "fd2167ab-b0be-447a-8ec8-39368250530e"
-    };
+    ];
 
     /// <summary>
     /// The active pull requests the user opened, and those they are a reviewer of and have not yet

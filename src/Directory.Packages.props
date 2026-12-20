@@ -27,10 +27,10 @@
     <PackageVersion Include="SkiaSharp" Version="4.159.0" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.159.0" />
     <PackageVersion Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />
-    <PackageVersion Include="Svg.Skia" Version="5.2.5" />
+    <PackageVersion Include="Svg.Skia" Version="6.0.0" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
     <PackageVersion Include="Tmds.DBus.Protocol" Version="0.95.2" />
-    <PackageVersion Include="TUnit" Version="1.95.5" />
+    <PackageVersion Include="TUnit" Version="1.95.8" />
     <PackageVersion Include="Verify" Version="33.9.4" />
     <PackageVersion Include="Verify.TUnit" Version="33.9.4" />
     <PackageVersion Include="Verify.WinForms" Version="6.1.1" />

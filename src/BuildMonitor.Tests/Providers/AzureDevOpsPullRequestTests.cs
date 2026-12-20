@@ -102,8 +102,8 @@ public class AzureDevOpsPullRequestTests
         var context = ProviderTestHelpers.Context("azure-devops", Handler(), scope: ("organization", "contoso"));
         var pullRequests = await ProviderTestHelpers.Provider("azure-devops").FetchPullRequests(context, Cancel.None);
         var pane = pullRequests.Single(_ => _.Number == "20");
-        await Assert.That(pane.Modified).IsEqualTo(new DateTimeOffset(2026, 1, 1, 13, 0, 0, TimeSpan.Zero));
-        await Assert.That(pane.Updated).IsEqualTo(new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero));
+        await Assert.That(pane.Modified).IsEqualTo(new(2026, 1, 1, 13, 0, 0, TimeSpan.Zero));
+        await Assert.That(pane.Updated).IsEqualTo(new(2026, 1, 2, 10, 0, 0, TimeSpan.Zero));
     }
 
     /// <summary>

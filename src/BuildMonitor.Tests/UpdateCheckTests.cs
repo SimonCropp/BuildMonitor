@@ -25,7 +25,7 @@ public class UpdateCheckTests
     {
         var check = UpdateCheck.Read(index, "2.4.0+dfba51adbd3fe72cb2ffad41d639892a06bb8879");
 
-        await Assert.That(check).IsEqualTo(new UpdateCheck("2.5.0", true, null));
+        await Assert.That(check).IsEqualTo(new("2.5.0", true, null));
         await Assert.That(check.Offered).IsTrue();
     }
 
@@ -38,7 +38,7 @@ public class UpdateCheckTests
     {
         var check = UpdateCheck.Read(index, "2.5.0+7bdd70b");
 
-        await Assert.That(check).IsEqualTo(new UpdateCheck("2.5.0", false, null));
+        await Assert.That(check).IsEqualTo(new("2.5.0", false, null));
         await Assert.That(check.Offered).IsFalse();
     }
 
@@ -85,7 +85,7 @@ public class UpdateCheckTests
     {
         var check = UpdateCheck.Read("""{"versions":["2.9.0","2.10.0"]}""", "2.9");
 
-        await Assert.That(check).IsEqualTo(new UpdateCheck("2.10.0", true, null));
+        await Assert.That(check).IsEqualTo(new("2.10.0", true, null));
         await Assert.That(UpdateCheck.Read("""{"versions":["2.9.0"]}""", "2.9").Newer).IsFalse();
     }
 
