@@ -84,19 +84,20 @@ public class ScreenPayloadTests
             .Split('\n')
             .Select(_ => _.TrimEnd('\r'))
             .Where(_ => _.StartsWith("menu flags="));
-        await Assert.That(string.Join('\n', menu)).IsEqualTo(
-            """
-            menu flags=0 'Open build'
-            menu flags=0 'Open branch'
-            menu flags=0 'Copy build URL'
-            menu flags=1 'Cancel build'
-            menu flags=1 'Refresh'
-            menu flags=0 'Group by org: VerifyTests'
-            menu flags=1 'Exclude action: test.yml'
-            menu flags=0 'Exclude branch: main'
-            menu flags=0 'Exclude repo: VerifyTests/DiffEngine'
-            menu flags=0 'Exclude org: VerifyTests'
-            """);
+        await Verify(string.Join('\n', menu))
+            .Snapshot(
+                """
+                menu flags=0 'Open build'
+                menu flags=0 'Open branch'
+                menu flags=0 'Copy build URL'
+                menu flags=1 'Cancel build'
+                menu flags=1 'Refresh'
+                menu flags=0 'Group by org: VerifyTests'
+                menu flags=1 'Exclude action: test.yml'
+                menu flags=0 'Exclude branch: main'
+                menu flags=0 'Exclude repo: VerifyTests/DiffEngine'
+                menu flags=0 'Exclude org: VerifyTests'
+                """);
     }
 
     [Test]

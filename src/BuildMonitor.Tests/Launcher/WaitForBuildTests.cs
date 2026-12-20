@@ -127,8 +127,8 @@ public class WaitForBuildTests
             started: Fixtures.Now - TimeSpan.FromMinutes(1),
             sha: sha);
 
-    static IEnumerable<(string Key, string Run, string Status)> Runs(BuildWaitDto result) =>
-        result.PushRuns!.Select(_ => (_.Key, _.Run, _.Status));
+    static IEnumerable<string> Runs(BuildWaitDto result) =>
+        result.PushRuns!.Select(_ => $"{_.Key} {_.Run} {_.Status}");
 
     static void Nothing()
     {
@@ -162,14 +162,25 @@ public class WaitForBuildTests
                 Nothing,
                 () => Finish(host, diffEngine, "1234", BuildStatus.Succeeded)),
             Cancel.None);
-        await Assert.That(result.TimedOut).IsFalse();
-        await Assert.That(result.Build.Run).IsEqualTo("1234");
-        await Assert.That(result.Build.Status).IsEqualTo(nameof(BuildStatus.Succeeded));
-        await Assert.That(said).IsEquivalentTo(
-        [
-            "test.yml 1234: Running, 03:00 left",
-            "test.yml 1234: Running, 03:00 left"
-        ]);
+        await Verify(new
+        {
+            timedOut = result.TimedOut,
+            run = result.Build.Run,
+            status = result.Build.Status,
+            said
+        })
+        .Snapshot(
+            """
+            {
+              timedOut: false,
+              run: 1234,
+              status: Succeeded,
+              said: [
+                test.yml 1234: Running, 03:00 left,
+                test.yml 1234: Running, 03:00 left
+              ]
+            }
+            """);
     }
 
     /// <summary>
@@ -533,13 +544,25 @@ public class WaitForBuildTests
                 said,
                 () => Finish(host, docs, "301", BuildStatus.Succeeded)),
             Cancel.None);
-        await Assert.That(result.TimedOut).IsFalse();
-        await Assert.That(said).IsEquivalentTo(["1 of 2 runs of VerifyTests/DiffEngine at 0123456 finished"]);
-        await Assert.That(Runs(result)).IsEquivalentTo(
-        [
-            (docs, "301", nameof(BuildStatus.Succeeded)),
-            (diffEngine, "1234", nameof(BuildStatus.Succeeded))
-        ]);
+        await Verify(new
+        {
+            timedOut = result.TimedOut,
+            said,
+            runs = Runs(result)
+        })
+        .Snapshot(
+            """
+            {
+              timedOut: false,
+              said: [
+                1 of 2 runs of VerifyTests/DiffEngine at 0123456 finished
+              ],
+              runs: [
+                gh/DiffEngine/docs.yml/main 301 Succeeded,
+                gh/DiffEngine/test.yml/main 1234 Succeeded
+              ]
+            }
+            """);
     }
 
     /// <summary>
@@ -605,19 +628,30 @@ public class WaitForBuildTests
                 () => Finish(host, diffEngine, "1234", BuildStatus.Succeeded),
                 () => Finish(host, docs, "301", BuildStatus.Failed)),
             Cancel.None);
-        await Assert.That(result.TimedOut).IsFalse();
-        await Assert.That(result.Build.Run).IsEqualTo("1234");
-        await Assert.That(result.Build.Status).IsEqualTo(nameof(BuildStatus.Succeeded));
-        await Assert.That(Runs(result)).IsEquivalentTo(
-        [
-            (docs, "301", nameof(BuildStatus.Failed)),
-            (diffEngine, "1234", nameof(BuildStatus.Succeeded))
-        ]);
-        await Assert.That(said).IsEquivalentTo(
-        [
-            "0 of 2 runs of VerifyTests/DiffEngine at 0123456 finished",
-            "1 of 2 runs of VerifyTests/DiffEngine at 0123456 finished"
-        ]);
+        await Verify(new
+        {
+            timedOut = result.TimedOut,
+            run = result.Build.Run,
+            status = result.Build.Status,
+            runs = Runs(result),
+            said
+        })
+        .Snapshot(
+            """
+            {
+              timedOut: false,
+              run: 1234,
+              status: Succeeded,
+              runs: [
+                gh/DiffEngine/docs.yml/main 301 Failed,
+                gh/DiffEngine/test.yml/main 1234 Succeeded
+              ],
+              said: [
+                0 of 2 runs of VerifyTests/DiffEngine at 0123456 finished,
+                1 of 2 runs of VerifyTests/DiffEngine at 0123456 finished
+              ]
+            }
+            """);
     }
 
     /// <summary>
@@ -692,12 +726,15 @@ public class WaitForBuildTests
                 StatusText = "action_required"
             });
         var result = await tools.WaitForBuild(diffEngine, false, null, WaitScope.Push, TimeSpan.Zero, Steps([]), Cancel.None);
-        await Assert.That(Runs(result)).IsEquivalentTo(
-        [
-            ("gh/DiffEngine/approve.yml/main", "7", nameof(BuildStatus.Unknown)),
-            (docs, "301", nameof(BuildStatus.Running)),
-            (diffEngine, "1234", nameof(BuildStatus.Running))
-        ]);
+        await Verify(Runs(result))
+            .Snapshot(
+                """
+                [
+                  gh/DiffEngine/approve.yml/main 7 Unknown,
+                  gh/DiffEngine/docs.yml/main 301 Running,
+                  gh/DiffEngine/test.yml/main 1234 Running
+                ]
+                """);
     }
 
     /// <summary>
@@ -715,11 +752,20 @@ public class WaitForBuildTests
             Finished = Fixtures.Now
         });
         var result = await tools.WaitForBuild(diffEngine, false, null, WaitScope.Push, timeout, Steps([]), Cancel.None);
-        await Assert.That(result.TimedOut).IsFalse();
-        await Assert.That(Runs(result)).IsEquivalentTo(
-        [
-            (diffEngine, "1234", nameof(BuildStatus.Unknown))
-        ]);
+        await Verify(new
+        {
+            timedOut = result.TimedOut,
+            runs = Runs(result)
+        })
+        .Snapshot(
+            """
+            {
+              timedOut: false,
+              runs: [
+                gh/DiffEngine/test.yml/main 1234 Unknown
+              ]
+            }
+            """);
     }
 
     /// <summary>
@@ -742,14 +788,27 @@ public class WaitForBuildTests
                 said,
                 () => Finish(host, docs, "301", BuildStatus.Failed)),
             Cancel.None);
-        await Assert.That(said.Count).IsEqualTo(1);
-        await Assert.That(result.TimedOut).IsFalse();
-        await Assert.That(result.Build.Status).IsEqualTo(nameof(BuildStatus.Running));
-        await Assert.That(Runs(result)).IsEquivalentTo(
-        [
-            (docs, "301", nameof(BuildStatus.Failed)),
-            (diffEngine, "1234", nameof(BuildStatus.Running))
-        ]);
+        await Verify(new
+        {
+            timedOut = result.TimedOut,
+            status = result.Build.Status,
+            said,
+            runs = Runs(result)
+        })
+        .Snapshot(
+            """
+            {
+              timedOut: false,
+              status: Running,
+              said: [
+                0 of 2 runs of VerifyTests/DiffEngine at 0123456 finished
+              ],
+              runs: [
+                gh/DiffEngine/docs.yml/main 301 Failed,
+                gh/DiffEngine/test.yml/main 1234 Running
+              ]
+            }
+            """);
     }
 
     /// <summary>
@@ -788,13 +847,26 @@ public class WaitForBuildTests
                 () => Finish(host, docs, "301", BuildStatus.Cancelled),
                 () => Finish(host, diffEngine, "1234", BuildStatus.Succeeded)),
             Cancel.None);
-        await Assert.That(said.Count).IsEqualTo(2);
-        await Assert.That(result.TimedOut).IsFalse();
-        await Assert.That(Runs(result)).IsEquivalentTo(
-        [
-            (docs, "301", nameof(BuildStatus.Cancelled)),
-            (diffEngine, "1234", nameof(BuildStatus.Succeeded))
-        ]);
+        await Verify(new
+        {
+            timedOut = result.TimedOut,
+            said,
+            runs = Runs(result)
+        })
+        .Snapshot(
+            """
+            {
+              timedOut: false,
+              said: [
+                0 of 2 runs of VerifyTests/DiffEngine at 0123456 finished,
+                1 of 2 runs of VerifyTests/DiffEngine at 0123456 finished
+              ],
+              runs: [
+                gh/DiffEngine/docs.yml/main 301 Cancelled,
+                gh/DiffEngine/test.yml/main 1234 Succeeded
+              ]
+            }
+            """);
     }
 
     /// <summary>
@@ -826,12 +898,21 @@ public class WaitForBuildTests
         var (tools, host) = Create();
         Add(host, DiffEngine("docs.yml", "main", "301", BuildStatus.Running, commit));
         var result = await tools.WaitForBuild(diffEngine, false, null, WaitScope.Push, TimeSpan.Zero, Steps([]), Cancel.None);
-        await Assert.That(result.TimedOut).IsTrue();
-        await Assert.That(Runs(result)).IsEquivalentTo(
-        [
-            (docs, "301", nameof(BuildStatus.Running)),
-            (diffEngine, "1234", nameof(BuildStatus.Running))
-        ]);
+        await Verify(new
+        {
+            timedOut = result.TimedOut,
+            runs = Runs(result)
+        })
+        .Snapshot(
+            """
+            {
+              timedOut: true,
+              runs: [
+                gh/DiffEngine/docs.yml/main 301 Running,
+                gh/DiffEngine/test.yml/main 1234 Running
+              ]
+            }
+            """);
     }
 
     /// <summary>

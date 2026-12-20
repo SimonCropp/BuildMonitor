@@ -176,12 +176,21 @@ public class PullRequestMultiSelectTests
         var actions = new RecordingActions();
         var state = Picked(PullRequestFixtures.OnPullRequests(), "1412", "301");
         state = Apply(state, new(Key: CommandKind.OpenBuild), actions);
-        await Assert.That(actions.Calls).IsEquivalentTo(
-        [
-            "OpenUrl https://github.com/VerifyTests/Verify/pull/1412",
-            "OpenUrl https://github.com/SimonCropp/Polyfill/pull/301"
-        ]);
-        await Assert.That(state.Status).IsEqualTo("Opened 2 pull requests");
+        await Verify(new
+        {
+            calls = actions.Calls,
+            status = state.Status
+        })
+        .Snapshot(
+            """
+            {
+              calls: [
+                OpenUrl https://github.com/SimonCropp/Polyfill/pull/301,
+                OpenUrl https://github.com/VerifyTests/Verify/pull/1412
+              ],
+              status: Opened 2 pull requests
+            }
+            """);
     }
 
     [Test]
@@ -190,12 +199,15 @@ public class PullRequestMultiSelectTests
         var actions = new RecordingActions();
         var state = Picked(PullRequestFixtures.OnPullRequests(), "1412", "301", "1409");
         state = Apply(state, new(RightClickedRow: Row(state, "1412"), Pane: Pane.PullRequests));
-        state = Choose(state, "Open 2 repos", actions);
-        await Assert.That(actions.Calls).IsEquivalentTo(
-        [
-            "OpenUrl https://github.com/VerifyTests/Verify",
-            "OpenUrl https://github.com/SimonCropp/Polyfill"
-        ]);
+        Choose(state, "Open 2 repos", actions);
+        await Verify(actions.Calls)
+            .Snapshot(
+                """
+                [
+                  OpenUrl https://github.com/SimonCropp/Polyfill,
+                  OpenUrl https://github.com/VerifyTests/Verify
+                ]
+                """);
     }
 
     [Test]
@@ -225,12 +237,21 @@ public class PullRequestMultiSelectTests
         var state = Picked(PullRequestFixtures.OnPullRequests(), "1412", "301");
         state = Apply(state, new(RightClickedRow: Row(state, "1412"), Pane: Pane.PullRequests));
         state = Choose(state, "Defer 2 pull requests for 3 days", actions);
-        await Assert.That(state.Settings.Deferrals.Select(_ => _.Key)).IsEquivalentTo(
-        [
-            "https://github.com/VerifyTests/Verify/pull/1412",
-            "https://github.com/SimonCropp/Polyfill/pull/301"
-        ]);
-        await Assert.That(state.Status).IsEqualTo("Deferred the 2 pull requests for 3 days");
+        await Verify(new
+        {
+            deferrals = state.Settings.Deferrals.Select(_ => _.Key),
+            status = state.Status
+        })
+        .Snapshot(
+            """
+            {
+              deferrals: [
+                https://github.com/SimonCropp/Polyfill/pull/301,
+                https://github.com/VerifyTests/Verify/pull/1412
+              ],
+              status: Deferred the 2 pull requests for 3 days
+            }
+            """);
         await Assert.That(PullRequestProjection.Rows(state).Any(_ => _.PullRequest?.Number is "1412" or "301")).IsFalse();
         await Assert.That(state.MarkedPullRequests).IsEmpty();
         state = Apply(state, new(ClickedButton: ButtonIndex(state, CommandKind.UndoExclude)), actions);

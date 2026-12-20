@@ -213,21 +213,33 @@ public class MultiSelectTests
     {
         var state = Picked(Fixtures.WithBuilds(), failed, running);
         state = Apply(state, new(RightClickedRow: Row(state, failed)));
-        await Assert.That(Labels(state)).IsEquivalentTo(
-        [
-            "Open 2 builds",
-            "Copy 2 build URLs",
-            "Retry 1 build",
-            "Cancel 1 build",
-            "Refresh",
-            "Group by org: VerifyTests",
-            "Defer 1 failure for 1 day",
-            "Defer 1 failure for 3 days",
-            "Defer 1 failure for 7 days",
-            "Exclude action: test.yml",
-            "Exclude org: VerifyTests"
-        ]);
-        await Assert.That(Keys(state)).IsEquivalentTo([failed, running]);
+        await Verify(new
+        {
+            labels = Labels(state),
+            keys = Keys(state)
+        })
+        .Snapshot(
+            """
+            {
+              labels: [
+                Open 2 builds,
+                Copy 2 build URLs,
+                Retry 1 build,
+                Cancel 1 build,
+                Refresh,
+                Group by org: VerifyTests,
+                Defer 1 failure for 1 day,
+                Defer 1 failure for 3 days,
+                Defer 1 failure for 7 days,
+                Exclude action: test.yml,
+                Exclude org: VerifyTests
+              ],
+              keys: [
+                gh/DiffEngine/test.yml/main,
+                gh/Verify/test.yml/feature/inline
+              ]
+            }
+            """);
     }
 
     [Test]

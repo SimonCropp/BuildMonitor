@@ -155,12 +155,21 @@ public class BitbucketProviderTests
         handler.Requests.Clear();
         var log = await ProviderTestHelpers.Provider("bitbucket").FetchLog(context, builds.Single(_ => _.RunNumber == "87"), Cancel.None);
         await Assert.That(log).IsEqualTo("==> Test <==\nnpm ERR! Test failed.");
-        await Assert.That(handler.RequestHeaders[^1].Accept.ToString()).IsEqualTo("*/*");
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            "GET https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines/{u2}/steps",
-            "GET https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines/{u2}/steps/{s2}/log"
-        ]);
+        await Verify(new
+        {
+            accept = handler.RequestHeaders[^1].Accept.ToString(),
+            requests = handler.Requests
+        })
+        .Snapshot(
+            """
+            {
+              accept: */*,
+              requests: [
+                GET https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines/{u2}/steps,
+                GET https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines/{u2}/steps/{s2}/log
+              ]
+            }
+            """);
     }
 
     const string repository = "https://api.bitbucket.org/2.0/repositories/verify/diffengine";

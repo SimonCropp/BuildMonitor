@@ -102,12 +102,21 @@ public class GoCdProviderTests
         handler.Requests.Clear();
         var log = await ProviderTestHelpers.Provider("gocd").FetchLog(context, builds.Single(_ => _.RunNumber == "41"), Cancel.None);
         await Assert.That(log).IsEqualTo("==> test / unit <==\n[go] Task: ./test.sh failed");
-        await Assert.That(handler.RequestHeaders[^1].Accept.ToString()).IsEqualTo("*/*");
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            $"GET {server}/go/api/pipelines/web/41",
-            $"GET {server}/go/files/web/41/test/2/unit/cruise-output/console.log"
-        ]);
+        await Verify(new
+        {
+            accept = handler.RequestHeaders[^1].Accept.ToString(),
+            requests = handler.Requests
+        })
+        .Snapshot(
+            """
+            {
+              accept: */*,
+              requests: [
+                GET https://gocd.example.com/go/api/pipelines/web/41,
+                GET https://gocd.example.com/go/files/web/41/test/2/unit/cruise-output/console.log
+              ]
+            }
+            """);
     }
 
     /// <summary>

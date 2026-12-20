@@ -5,9 +5,9 @@ public class TooltipsTests
         await Assert.That(Tooltips.Wrap("Open branch: main")).IsEqualTo("Open branch: main");
 
     [Test]
-    public async Task BreaksBeforeTheWordThatWouldRunPastTheMeasure() =>
-        await Assert.That(Tooltips.Wrap("Download artifacts and log, and copy a prompt naming both"))
-            .IsEqualTo(
+    public Task BreaksBeforeTheWordThatWouldRunPastTheMeasure() =>
+        Verify(Tooltips.Wrap("Download artifacts and log, and copy a prompt naming both"))
+            .Snapshot(
                 """
                 Download artifacts and log, and copy a prompt
                 naming both
@@ -18,9 +18,9 @@ public class TooltipsTests
     /// that would not read as two paths.
     /// </summary>
     [Test]
-    public async Task AWordLongerThanTheMeasureKeepsALineToItself() =>
-        await Assert.That(Tooltips.Wrap(@"Open folder: C:\Code\BuildMonitor\src\BuildMonitor.Core"))
-            .IsEqualTo(
+    public Task AWordLongerThanTheMeasureKeepsALineToItself() =>
+        Verify(Tooltips.Wrap(@"Open folder: C:\Code\BuildMonitor\src\BuildMonitor.Core"))
+            .Snapshot(
                 """
                 Open folder:
                 C:\Code\BuildMonitor\src\BuildMonitor.Core
@@ -31,9 +31,9 @@ public class TooltipsTests
     /// line, and the status is one failing connection to a line.
     /// </summary>
     [Test]
-    public async Task LinesItAlreadyHasAreKeptAndWrappedInTurn() =>
-        await Assert.That(Tooltips.Wrap("GitHub: rate limited, retrying in 4m\nJenkins: the server did not answer in time, and is not answering now"))
-            .IsEqualTo(
+    public Task LinesItAlreadyHasAreKeptAndWrappedInTurn() =>
+        Verify(Tooltips.Wrap("GitHub: rate limited, retrying in 4m\nJenkins: the server did not answer in time, and is not answering now"))
+            .Snapshot(
                 """
                 GitHub: rate limited, retrying in 4m
                 Jenkins: the server did not answer in time, and

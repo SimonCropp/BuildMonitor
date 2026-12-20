@@ -284,11 +284,14 @@ public class GitLabProviderTests
         handler.Requests.Clear();
         var log = await ProviderTestHelpers.Provider("gitlab").FetchLog(context, builds.Single(_ => _.RunNumber == "119"), Cancel.None);
         await Assert.That(log).IsEqualTo("==> test / unit <==\n1 test failed");
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            "GET https://gitlab.com/api/v4/projects/77/pipelines/5000/jobs?scope[]=failed&per_page=100",
-            "GET https://gitlab.com/api/v4/projects/77/jobs/902/trace"
-        ]);
+        await Verify(handler.Requests)
+            .Snapshot(
+                """
+                [
+                  GET https://gitlab.com/api/v4/projects/77/pipelines/5000/jobs?scope[]=failed&per_page=100,
+                  GET https://gitlab.com/api/v4/projects/77/jobs/902/trace
+                ]
+                """);
     }
 
     /// <summary>
@@ -439,11 +442,15 @@ public class GitLabProviderTests
         var context = ProviderTestHelpers.Context("gitlab", handler, auth: AuthMethod.Device);
         var access = await ProviderTestHelpers.Provider("gitlab").Access(context, Cancel.None);
         await Assert.That(access.ToString()).IsEqualTo(expected);
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            "GET https://gitlab.com/api/v4/user",
-            "GET https://gitlab.com/oauth/token/info"
-        ]);
+        await Verify(handler.Requests)
+            .IgnoreParametersForVerified()
+            .Snapshot(
+                """
+                [
+                  GET https://gitlab.com/api/v4/user,
+                  GET https://gitlab.com/oauth/token/info
+                ]
+                """);
     }
 
     [Test]

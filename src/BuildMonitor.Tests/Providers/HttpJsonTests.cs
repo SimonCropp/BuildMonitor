@@ -379,14 +379,23 @@ public class HttpJsonTests
         await client.Get("user", GitHubContext.Default.GitHubUser, Cancel.None);
         var scopes = await client.GetHeader("user", "X-OAuth-Scopes", Cancel.None);
         var missing = await client.GetHeader("user", "X-Accepted-OAuth-Scopes", Cancel.None);
-        await Assert.That(scopes).IsEqualTo("repo, read:org");
-        await Assert.That(missing).IsNull();
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            "GET https://api.github.com/user",
-            "GET https://api.github.com/user",
-            "GET https://api.github.com/user"
-        ]);
+        await Verify(new
+        {
+            scopes,
+            missing,
+            requests = handler.Requests
+        })
+        .Snapshot(
+            """
+            {
+              scopes: repo, read:org,
+              requests: [
+                GET https://api.github.com/user,
+                GET https://api.github.com/user,
+                GET https://api.github.com/user
+              ]
+            }
+            """);
     }
 
     [Test]

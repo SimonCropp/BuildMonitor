@@ -356,12 +356,21 @@
         handler.Requests.Clear();
         var log = await ProviderTestHelpers.Provider("azure-devops").FetchLog(context, builds.Single(_ => _.RunNumber == "20260101.2"), Cancel.None);
         await Assert.That(log).IsEqualTo("==> Build / Test <==\n##[error]1 test failed");
-        await Assert.That(handler.RequestHeaders[^1].Accept.ToString()).IsEqualTo("text/plain");
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            $"GET {organization}/Web/_apis/build/builds/300/timeline?api-version=7.1",
-            $"GET {organization}/Web/_apis/build/builds/300/logs/5?api-version=7.1"
-        ]);
+        await Verify(new
+        {
+            accept = handler.RequestHeaders[^1].Accept.ToString(),
+            requests = handler.Requests
+        })
+        .Snapshot(
+            """
+            {
+              accept: text/plain,
+              requests: [
+                GET https://dev.azure.com/contoso/Web/_apis/build/builds/300/timeline?api-version=7.1,
+                GET https://dev.azure.com/contoso/Web/_apis/build/builds/300/logs/5?api-version=7.1
+              ]
+            }
+            """);
     }
 
     /// <summary>

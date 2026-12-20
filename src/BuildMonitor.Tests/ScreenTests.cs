@@ -556,14 +556,15 @@ public class ScreenTests
         var state = Fixtures.WithBlockedRun();
         var row = ScreenBuilder.Build(state, Fixtures.Now).Builds!.Rows[Fixtures.RowOf(state, _ => _.Build?.Key == "gh/DiffEngine/test.yml/main")];
         await Assert.That(row.Status).IsEqualTo(BuildStatus.Running);
-        await Assert.That(row.Tooltip(RowPart.Row)).IsEqualTo(
-            """
-            VerifyTests/DiffEngine @main
-            Fix the other thing
-            SimonCropp
-            queued behind:
-            #1234 running for 3m
-            """.ReplaceLineEndings("\n"));
+        await Verify(row.Tooltip(RowPart.Row))
+            .Snapshot(
+                """
+                VerifyTests/DiffEngine @main
+                Fix the other thing
+                SimonCropp
+                queued behind:
+                #1234 running for 3m
+                """);
         await Assert.That(row.Tooltip(RowPart.Timing)).IsEqualTo(
             """
             #1234 running for 3m
@@ -591,14 +592,15 @@ public class ScreenTests
     {
         var state = Fixtures.WithLanes();
         var row = ScreenBuilder.Build(state, Fixtures.Now).Builds!.Rows[Fixtures.RowOf(state, _ => _.Build?.Key == "gh/Verify/test.yml/main")];
-        await Assert.That(row.Tooltip(RowPart.Row)).IsEqualTo(
-            """
-            VerifyTests/Verify @main
-            started 2h ago
-            Other branches:
-            @feature/cleanup PR 43 passed 45m ago
-            @feature/old passed 2d ago
-            """.ReplaceLineEndings("\n"));
+        await Verify(row.Tooltip(RowPart.Row))
+            .Snapshot(
+                """
+                VerifyTests/Verify @main
+                started 2h ago
+                Other branches:
+                @feature/cleanup PR 43 passed 45m ago
+                @feature/old passed 2d ago
+                """);
     }
 
     /// <summary>
@@ -613,15 +615,16 @@ public class ScreenTests
         state = MonitorSession.ApplyVerdicts(state, [new(BranchVerdicts.KeyOf(inline)!, new(BranchFate.Merged, Fixtures.Now))], Fixtures.Now);
         await Assert.That(RowProjection.Builds(state).Any(_ => _.Branch == "feature/inline")).IsFalse();
         var row = ScreenBuilder.Build(state, Fixtures.Now).Builds!.Rows[Fixtures.RowOf(state, _ => _.Build?.Key == "gh/Verify/test.yml/main")];
-        await Assert.That(row.Tooltip(RowPart.Row)).IsEqualTo(
-            """
-            VerifyTests/Verify @main
-            started 2h ago
-            Other branches:
-            @feature/inline PR 42 failed 25m ago, merged
-            @feature/cleanup PR 43 passed 45m ago
-            @feature/old passed 2d ago
-            """.ReplaceLineEndings("\n"));
+        await Verify(row.Tooltip(RowPart.Row))
+            .Snapshot(
+                """
+                VerifyTests/Verify @main
+                started 2h ago
+                Other branches:
+                @feature/inline PR 42 failed 25m ago, merged
+                @feature/cleanup PR 43 passed 45m ago
+                @feature/old passed 2d ago
+                """);
     }
 
     /// <summary>
@@ -642,14 +645,15 @@ public class ScreenTests
         var state = MonitorSession.ApplyPoll(Fixtures.WithDefaultBranches(), Fixtures.GitHub.Id, [], [.. builds, main], Fixtures.Now);
         state = MonitorSession.ApplyVerdicts(state, [new(BranchVerdicts.KeyOf(builds[1])!, new(BranchFate.Unknown, Fixtures.Now))], Fixtures.Now);
         var row = ScreenBuilder.Build(state, Fixtures.Now).Builds!.Rows[Fixtures.RowOf(state, _ => _.Build?.Key == "gh/Verify/test.yml/main")];
-        await Assert.That(row.Tooltip(RowPart.Row)).IsEqualTo(
-            """
-            VerifyTests/Verify @main
-            started 10m ago
-            Other branches:
-            @feature/inline PR 42 failed 25m ago, main built
-            since
-            """.ReplaceLineEndings("\n"));
+        await Verify(row.Tooltip(RowPart.Row))
+            .Snapshot(
+                """
+                VerifyTests/Verify @main
+                started 10m ago
+                Other branches:
+                @feature/inline PR 42 failed 25m ago, main built
+                since
+                """);
     }
 
     /// <summary>

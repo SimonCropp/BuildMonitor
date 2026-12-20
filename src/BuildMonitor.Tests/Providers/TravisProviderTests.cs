@@ -96,12 +96,15 @@ public class TravisProviderTests
         var context = ProviderTestHelpers.Context("travis", handler);
         var provider = ProviderTestHelpers.Provider("travis");
         var pipelines = await provider.DiscoverPipelines(context, Cancel.None);
-        await Assert.That(pipelines.Select(_ => _.Url)).IsEquivalentTo(
-        [
-            "https://app.travis-ci.com/bitbucket/team/bucket",
-            "https://app.travis-ci.com/gitlab/team/lab",
-            "https://app.travis-ci.com/assembla/team/space"
-        ]);
+        await Verify(pipelines.Select(_ => _.Url))
+            .Snapshot(
+                """
+                [
+                  https://app.travis-ci.com/bitbucket/team/bucket,
+                  https://app.travis-ci.com/gitlab/team/lab,
+                  https://app.travis-ci.com/assembla/team/space
+                ]
+                """);
         var builds = await provider.FetchBuilds(context, pipelines, 5, Cancel.None);
         await Assert.That(builds.Select(_ => $"{_.RunNumber} {_.RepoUrl} {_.BranchUrl} {_.PullRequestUrl}")).IsEquivalentTo(
         [
@@ -197,11 +200,14 @@ public class TravisProviderTests
         handler.Requests.Clear();
         var log = await ProviderTestHelpers.Provider("travis").FetchLog(context, builds.Single(_ => _.RunNumber == "119"), Cancel.None);
         await Assert.That(log).IsEqualTo("==> Job 119.2 <==\nThe command \"npm test\" exited with 1.");
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            "GET https://api.travis-ci.com/build/899/jobs",
-            "GET https://api.travis-ci.com/job/5002/log.txt"
-        ]);
+        await Verify(handler.Requests)
+            .Snapshot(
+                """
+                [
+                  GET https://api.travis-ci.com/build/899/jobs,
+                  GET https://api.travis-ci.com/job/5002/log.txt
+                ]
+                """);
     }
 
     [Test]

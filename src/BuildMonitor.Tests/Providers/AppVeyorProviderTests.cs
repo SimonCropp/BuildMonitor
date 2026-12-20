@@ -172,15 +172,24 @@ public class AppVeyorProviderTests
         var context = ProviderTestHelpers.Context("appveyor", handler);
         var first = await ProviderTestHelpers.DiscoverAndFetch("appveyor", context);
         await ProviderTestHelpers.DiscoverAndFetch("appveyor", context);
-        await Assert.That(first.Single().DefaultBranch).IsEqualTo("main");
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            "GET https://ci.appveyor.com/api/projects",
-            "GET https://ci.appveyor.com/api/projects/simon/diffengine/history?recordsNumber=5",
-            "GET https://ci.appveyor.com/api/projects/simon/diffengine/branch/main",
-            "GET https://ci.appveyor.com/api/projects",
-            "GET https://ci.appveyor.com/api/projects/simon/diffengine/history?recordsNumber=5"
-        ]);
+        await Verify(new
+        {
+            defaultBranch = first.Single().DefaultBranch,
+            requests = handler.Requests
+        })
+        .Snapshot(
+            """
+            {
+              defaultBranch: main,
+              requests: [
+                GET https://ci.appveyor.com/api/projects,
+                GET https://ci.appveyor.com/api/projects/simon/diffengine/history?recordsNumber=5,
+                GET https://ci.appveyor.com/api/projects/simon/diffengine/branch/main,
+                GET https://ci.appveyor.com/api/projects,
+                GET https://ci.appveyor.com/api/projects/simon/diffengine/history?recordsNumber=5
+              ]
+            }
+            """);
     }
 
     static FakeHttpHandler StaleSetting() =>
@@ -250,11 +259,14 @@ public class AppVeyorProviderTests
         handler.Requests.Clear();
         var log = await ProviderTestHelpers.Provider("appveyor").FetchLog(context, builds.Single(_ => _.RunNumber == "44"), Cancel.None);
         await Assert.That(log).IsEqualTo("==> a1b2 <==\nBuild FAILED.");
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            "GET https://ci.appveyor.com/api/projects/simon/diffengine/build/1.0.44",
-            "GET https://ci.appveyor.com/api/buildjobs/a1b2/log"
-        ]);
+        await Verify(handler.Requests)
+            .Snapshot(
+                """
+                [
+                  GET https://ci.appveyor.com/api/projects/simon/diffengine/build/1.0.44,
+                  GET https://ci.appveyor.com/api/buildjobs/a1b2/log
+                ]
+                """);
     }
 
     /// <summary>

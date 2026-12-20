@@ -391,11 +391,14 @@ public class ApplyTests
         };
         Apply(state, new(ClickedChipRow: 0, ClickedChip: ChipKind.Pipeline), actions);
         Apply(state, new(ClickedChipRow: 0, ClickedChip: ChipKind.Repo), actions);
-        await Assert.That(actions.Calls).IsEquivalentTo(
-        [
-            "OpenUrl https://ci.example.com/pipeline",
-            "OpenUrl https://github.com/owner/name"
-        ]);
+        await Verify(actions.Calls)
+            .Snapshot(
+                """
+                [
+                  OpenUrl https://ci.example.com/pipeline,
+                  OpenUrl https://github.com/owner/name
+                ]
+                """);
     }
 
     /// <summary>

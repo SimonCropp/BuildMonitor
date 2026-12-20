@@ -23,15 +23,18 @@ public class ProviderCatalogTests
             .SelectMany(descriptor => descriptor.AuthMethods()
                 .Where(_ => _ != AuthMethod.Token)
                 .Select(_ => $"{descriptor.Id} {_}: {descriptor.SchemeFor(_)}"));
-        await Assert.That(signIns).IsEquivalentTo(
-        [
-            "azure-devops Browser: Bearer",
-            "azure-devops Device: Bearer",
-            "github Browser: Bearer",
-            "github Device: Bearer",
-            "gitlab Browser: Bearer",
-            "gitlab Device: Bearer"
-        ]);
+        await Verify(signIns)
+            .Snapshot(
+                """
+                [
+                  azure-devops Browser: Bearer,
+                  azure-devops Device: Bearer,
+                  github Browser: Bearer,
+                  github Device: Bearer,
+                  gitlab Browser: Bearer,
+                  gitlab Device: Bearer
+                ]
+                """);
     }
 
     [Test]

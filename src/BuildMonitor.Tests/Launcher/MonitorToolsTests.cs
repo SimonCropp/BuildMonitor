@@ -284,8 +284,8 @@ public class MonitorToolsTests
         var (tools, host, _) = Create();
         WithPipelines(host);
         var pipelines = await tools.ListPipelines(Cancel.None);
-        await Assert.That(string.Join('\n', pipelines.Select(_ => $"{_.Key} {_.Repo} {_.Runs}")))
-            .IsEqualTo(
+        await Verify(string.Join('\n', pipelines.Select(_ => $"{_.Key} {_.Repo} {_.Runs}")))
+            .Snapshot(
                 """
                 gh/DiffEngine/test.yml VerifyTests/DiffEngine 1
                 gh/DiffEngine/docs.yml VerifyTests/DiffEngine 1

@@ -411,12 +411,15 @@ public class GitHubProviderTests
         handler.Requests.Clear();
         var log = await ProviderTestHelpers.Provider("github").FetchLog(context, builds.Single(_ => _.RunNumber == "1233"), Cancel.None);
         await Assert.That(log).IsEqualTo("==> build (windows-latest) <==\nerror CS1002: ; expected\n\n==> docs <==\nThe job has exceeded the maximum execution time");
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            "GET https://api.github.com/repos/VerifyTests/DiffEngine/actions/runs/499/jobs?filter=latest&per_page=100&page=1",
-            "GET https://api.github.com/repos/VerifyTests/DiffEngine/actions/jobs/72/logs",
-            "GET https://api.github.com/repos/VerifyTests/DiffEngine/actions/jobs/73/logs"
-        ]);
+        await Verify(handler.Requests)
+            .Snapshot(
+                """
+                [
+                  GET https://api.github.com/repos/VerifyTests/DiffEngine/actions/runs/499/jobs?filter=latest&per_page=100&page=1,
+                  GET https://api.github.com/repos/VerifyTests/DiffEngine/actions/jobs/72/logs,
+                  GET https://api.github.com/repos/VerifyTests/DiffEngine/actions/jobs/73/logs
+                ]
+                """);
     }
 
     [Test]
@@ -649,12 +652,22 @@ public class GitHubProviderTests
     {
         var handler = new FakeHttpHandler()
             .Get("https://api.github.com/repos/VerifyTests/Verify/git/matching-refs/tags/v1", """[{"ref":"refs/tags/v1.1"}]""");
-        await Assert.That(await FateOf(handler, "v1")).IsEqualTo(BranchFate.Deleted);
-        await Assert.That(handler.Requests).IsEquivalentTo(
-        [
-            "GET https://api.github.com/repos/VerifyTests/Verify/branches/v1",
-            "GET https://api.github.com/repos/VerifyTests/Verify/git/matching-refs/tags/v1"
-        ]);
+        var fate = await FateOf(handler, "v1");
+        await Verify(new
+        {
+            fate,
+            requests = handler.Requests
+        })
+        .Snapshot(
+            """
+            {
+              fate: Deleted,
+              requests: [
+                GET https://api.github.com/repos/VerifyTests/Verify/branches/v1,
+                GET https://api.github.com/repos/VerifyTests/Verify/git/matching-refs/tags/v1
+              ]
+            }
+            """);
     }
 
     /// <summary>
@@ -724,14 +737,26 @@ public class GitHubProviderTests
                 """);
         var context = ProviderTestHelpers.Context("github", handler, "https://github.example.com");
         var builds = await ProviderTestHelpers.DiscoverAndFetch("github", context);
-        await Assert.That(builds.Single(_ => _.RunNumber == "1233").PullRequestUrl).IsEqualTo("https://github.example.com/VerifyTests/DiffEngine/pull/42");
-        await Assert.That(builds.Select(_ => $"{_.Branch} {_.BranchUrl}")).IsEquivalentTo(
-        [
-            "feature https://github.example.com/VerifyTests/DiffEngine/tree/feature",
-            "someone:main https://github.example.com/someone/DiffEngine/tree/main",
-            "main https://github.example.com/VerifyTests/DiffEngine/tree/main"
-        ]);
-        await Assert.That(builds.Select(_ => _.RepoUrl).Distinct().Single()).IsEqualTo("https://github.example.com/VerifyTests/DiffEngine");
+        await Verify(new
+        {
+            pullRequest = builds.Single(_ => _.RunNumber == "1233").PullRequestUrl,
+            branches = builds.Select(_ => $"{_.Branch} {_.BranchUrl}"),
+            repos = builds.Select(_ => _.RepoUrl).Distinct()
+        })
+        .Snapshot(
+            """
+            {
+              pullRequest: https://github.example.com/VerifyTests/DiffEngine/pull/42,
+              branches: [
+                feature https://github.example.com/VerifyTests/DiffEngine/tree/feature,
+                someone:main https://github.example.com/someone/DiffEngine/tree/main,
+                main https://github.example.com/VerifyTests/DiffEngine/tree/main
+              ],
+              repos: [
+                https://github.example.com/VerifyTests/DiffEngine
+              ]
+            }
+            """);
     }
 
     [Test]
