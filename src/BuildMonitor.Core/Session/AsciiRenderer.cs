@@ -32,9 +32,9 @@ static class AsciiRenderer
     const string browse = " [ Browse ]";
     // Between the two lists of a split window, and the border's mark where it crosses one.
     const string divider = " | ";
-    // A pull request's row has no bar, an age for its timing, and at most one chip, so its columns
-    // are sized for those rather than for a build's.
-    const string widestPullRequestChips = "[Open dir]";
+    // A pull request's row has no bar, an age for its timing, and at most two chips, its prompt and
+    // its checkout, so its columns are sized for those rather than for a build's.
+    const string widestPullRequestChips = "[Review] [Open dir]";
 
     public static string Render(Screen screen)
     {

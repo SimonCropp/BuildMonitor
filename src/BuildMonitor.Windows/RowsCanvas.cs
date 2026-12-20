@@ -63,12 +63,14 @@ sealed class RowsCanvas : Control
     ];
 
     /// <summary>
-    /// A pull request's one chip, its checkout or the clone in its place, each a picture alone.
-    /// Sized as the builds' chips, a pull request's row gave a column of empty space the width of
-    /// five chips that its title could have had.
+    /// A pull request's chips at their most: its prompt and its checkout, each a picture alone. The
+    /// clone that stands in for the checkout never shares a row with the prompt, which needs the
+    /// checkout. Sized as the builds' chips, a pull request's row gave a column of empty space the
+    /// width of three more chips that its title could have had.
     /// </summary>
     static (string Icon, string Text)[] widestPullRequestChips =
     [
+        ("triage", ""),
         ("folder", "")
     ];
 

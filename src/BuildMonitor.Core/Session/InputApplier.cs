@@ -310,6 +310,18 @@ static class InputApplier
                 actions.OpenUrl(link);
                 return MonitorSession.SetStatus(state, $"Opened GitHub Desktop to clone {GitHubDesktop.CloneName(pullRequest)}");
             }
+            case CommandKind.Triage:
+            {
+                // Through the lookup that offered the chip, so a checkout gone since the row was
+                // drawn opens no prompt that sends an assistant to it.
+                if (pullRequest is null ||
+                    PullRequestChips.Directory(state, pullRequest) is not { } directory)
+                {
+                    return state;
+                }
+
+                return PromptPullRequest(state, pullRequest, directory, actions);
+            }
             case CommandKind.ExcludeRepo:
                 if (pullRequest is null)
                 {
@@ -327,7 +339,6 @@ static class InputApplier
             case CommandKind.OpenBranch:
             case CommandKind.OpenPipeline:
             case CommandKind.CopyLog:
-            case CommandKind.Triage:
             case CommandKind.Retry:
             case CommandKind.Cancel:
             case CommandKind.OpenBlocker:
@@ -1109,6 +1120,23 @@ static class InputApplier
 
         actions.Triage(build);
         return MonitorSession.StartTriage(state, build);
+    }
+
+    /// <summary>
+    /// A pull request's prompt, copied and opened in the AI app the options pick, as a build's
+    /// triage is, but at the click: everything it says is already in the state, so there is no
+    /// download to wait for and no busy chip. The apps are those last found rather than looked for
+    /// again, since on Linux looking starts a process for each, and this is the loop's thread.
+    /// </summary>
+    static SessionState PromptPullRequest(SessionState state, PullRequest pullRequest, string directory, MonitorActions actions)
+    {
+        var providerId = state.Connections
+            .FirstOrDefault(_ => _.Connection.Id == pullRequest.ConnectionId)?
+            .Connection.ProviderId ?? "";
+        var prompt = PullRequestPrompt.Of(pullRequest, directory, providerId);
+        var assistant = Assistants.Resolve(state.Settings.TriageAssistant, state.InstalledAssistants);
+        var (_, lead) = PromptHandoff.Hand(PullRequestPrompt.Subject(pullRequest), prompt, directory, assistant, actions.OpenAssistant);
+        return MonitorSession.Copy(state, prompt, lead);
     }
 
     static SessionState Save(SessionState state, MonitorActions actions) =>

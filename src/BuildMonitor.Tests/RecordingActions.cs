@@ -17,6 +17,12 @@ class RecordingActions
     /// </summary>
     public string? RunAtLoginError { get; init; }
 
+    /// <summary>
+    /// Whether the desktop opens a prompt's link. True by default, the usual case where an app found
+    /// for its scheme answers it.
+    /// </summary>
+    public bool AssistantOpens { get; init; } = true;
+
     public MonitorActions Actions =>
         new(
             _ => Calls.Add($"OpenUrl {_}"),
@@ -32,6 +38,11 @@ class RecordingActions
             _ => Calls.Add($"CopyLog {_.Key}"),
             _ => Calls.Add($"Triage {_.Key}"),
             () => Calls.Add("FindAssistants"),
+            _ =>
+            {
+                Calls.Add($"OpenAssistant {_}");
+                return AssistantOpens;
+            },
             (connection, method, _) => Calls.Add($"SignIn {connection.ProviderId} {method}"),
             _ => Calls.Add("CancelSignIn"),
             (connection, token) => Calls.Add($"Test {connection.ProviderId} token={token is not null}"),

@@ -128,9 +128,9 @@ public class PaneScreenTests
                 +----------------------------------------------------------------------------------------------------------------------+
                 | [Builds: 6 pipelines, 1 failing, 4 running] [*Pull requests: 2 to review, 3 yours, 2 waiting*] Filter: [           > |
                 +----------------------------------------------------------------------------------------------------------------------+
-                |   +     DiffEngine        conflict #640 Tray rewrite                                         5d                      |
-                |         BuildMonitor      draft    #171 Draft: Pull request pane                             1h                      |
-                |   +     Verify            approved #1409 Async scrubbers                                     2h                      |
+                |   +     DiffEngine        conflict #640 Tray rewrite                                5d                               |
+                |         BuildMonitor      draft    #171 Draft: Pull request pane                    1h                               |
+                |   +     Verify            approved #1409 Async scrubbers                            2h                               |
                 | >   [+] Waiting on review          2 pull requests                                                                   |
                 +----------------------------------------------------------------------------------------------------------------------+
                 | [Refresh] [Connections] [Options] [Filters] [Hide]                                                     Polled 5s ago |

@@ -1005,6 +1005,8 @@ static class MonitorSession
             items.Add(new("Copy pull request URL", CommandKind.CopyBuildUrl));
             if (PullRequestChips.Directory(state, pullRequest) is not null)
             {
+                // Named as the chip is, so the menu says which of the two prompts it opens.
+                items.Add(new(PullRequestPrompt.Label(pullRequest), CommandKind.Triage));
                 items.Add(new("Open directory", CommandKind.OpenRepoDirectory));
             }
             else if (GitHubDesktop.CloneLink(state, pullRequest) is not null)

@@ -2,12 +2,12 @@
 | [*Builds: 6 pipelines, 1 failing, 4 running*]                                                    | [Pull requests: 2 to review, 3 yours, 2 waiting]                    Filter: [verify          ][x] |
 +--------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------+
 | > > DiffEngine github   test.yml @main           [####----] 03:00 left    SimonCropp [Cancel]    | >   [-] To review                  1 pull request                                                 |
-|   x Verify     github   test.yml @feature/inline            25m ago       SimonCropp PR 42 [...] |   x     Verify            changes  #1412 Scrub inline guids               3h   jdoe               |
+|   x Verify     github   test.yml @feature/inline            25m ago       SimonCropp PR 42 [...] |   x     Verify            changes  #1412 Scrub inline guids      3h   jdoe                        |
 |   + DiffEngine github   docs.yml @main                      23h ago                              |     [-] Yours                      2 pull requests                                                |
-|                                                                                                  |   +     DiffEngine        conflict #640 Tray rewrite                      5d                      |
-|                                                                                                  |   +     Verify            approved #1409 Async scrubbers                  2h                      |
+|                                                                                                  |   +     DiffEngine        conflict #640 Tray rewrite             5d                               |
+|                                                                                                  |   +     Verify            approved #1409 Async scrubbers         2h                               |
 |                                                                                                  |     [-] Waiting on review          1 pull request                                                 |
-|                                                                                                  |   +     Verify            review   #1415 Bump Argon                       3d                      |
+|                                                                                                  |   +     Verify            review   #1415 Bump Argon              3d                               |
 |                                                                                                  |                                                                                                   |
 |                                                                                                  |                                                                                                   |
 |                                                                                                  |                                                                                                   |

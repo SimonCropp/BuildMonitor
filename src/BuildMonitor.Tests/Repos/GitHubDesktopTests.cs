@@ -228,7 +228,7 @@ public class GitHubDesktopTests
         var pullRequest = PullRequestOf(state, "1412");
         await Assert.That(PullRequestChips.Directory(state, pullRequest)).IsEqualTo("/code/forks/Verify");
         await Assert.That(GitHubDesktop.CloneLink(state, pullRequest)).IsNull();
-        await Assert.That(PullRequestChips.Of(state, pullRequest).Select(_ => _.Kind)).IsEquivalentTo([ChipKind.OpenDirectory]);
+        await Assert.That(PullRequestChips.Of(state, pullRequest).Select(_ => _.Kind)).IsEquivalentTo([ChipKind.Triage, ChipKind.OpenDirectory]);
     }
 
     /// <summary>

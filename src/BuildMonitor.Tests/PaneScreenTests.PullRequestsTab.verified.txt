@@ -2,12 +2,12 @@
 | [Builds: 6 pipelines, 1 failing, 4 running] [*Pull requests: 2 to review, 3 yours, 2 waiting*] Filter: [           > |
 +----------------------------------------------------------------------------------------------------------------------+
 | >   [-] To review                  2 pull requests                                                                   |
-|   >     Polyfill          review   #301 Add Lock polyfill                                    1d   octocat            |
-|   x     Verify            changes  #1412 Scrub inline guids                                  3h   jdoe               |
+|   >     Polyfill          review   #301 Add Lock polyfill                           1d   octocat                     |
+|   x     Verify            changes  #1412 Scrub inline guids                         3h   jdoe                        |
 |     [-] Yours                      3 pull requests                                                                   |
-|   +     DiffEngine        conflict #640 Tray rewrite                                         5d                      |
-|         BuildMonitor      draft    #171 Draft: Pull request pane                             1h                      |
-|   +     Verify            approved #1409 Async scrubbers                                     2h                      |
+|   +     DiffEngine        conflict #640 Tray rewrite                                5d                               |
+|         BuildMonitor      draft    #171 Draft: Pull request pane                    1h                               |
+|   +     Verify            approved #1409 Async scrubbers                            2h                               |
 |     [+] Waiting on review          2 pull requests                                                                   |
 |                                                                                                                      |
 |                                                                                                                      |

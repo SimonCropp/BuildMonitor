@@ -138,7 +138,7 @@ Where [GitHub Desktop](https://desktop.github.com) is installed, a row whose rep
 
 ### Triage prompt
 
-Where a row's [Triage](mcp.md#triaging-failures) button sends the prompt it builds. It is always copied to the clipboard; this picks an AI app to open it in as well, with the prompt typed and waiting for Enter:
+Where a row's [Triage](mcp.md#triaging-failures) button sends the prompt it builds, and a pull request's [AI button](tray.md#pull-requests) too. It is always copied to the clipboard; this picks an AI app to open it in as well, with the prompt typed and waiting for Enter:
 
  * **First AI app found**, the default: the first of the apps below that is installed, looked for when the triage finishes, so an app installed later is picked up. With none, the prompt is only copied.
  * **Clipboard only**: never opens an app.
@@ -148,7 +148,7 @@ Where a row's [Triage](mcp.md#triaging-failures) button sends the prompt it buil
 
 Only the apps found are listed, plus the one chosen if it has since gone; a chosen app that is not found leaves the prompt on the clipboard rather than opening another. An app is found by asking the desktop which app opens its links (`claude://`, `claude-cli://` and `cursor://`): the Windows file associations, Launch Services on macOS, `xdg-mime` on Linux.
 
-A prompt is never cut short to fit. The Claude app keeps up to 14,336 characters of it, Claude Code 5,000, and Cursor takes links up to 8,000 characters once escaped; a longer one is only copied, and the status line says so. Hovering the Triage button says which app it opens.
+A prompt is never cut short to fit. The Claude app keeps up to 14,336 characters of it, Claude Code 5,000, and Cursor takes links up to 8,000 characters once escaped; a longer one is only copied, and the status line says so. Hovering the Triage button, or a pull request's AI button, says which app it opens.
 
 None of the links can choose a model or an effort level: each carries only the prompt, and for the two Claude apps the checkout, so the session starts on whatever model and effort the app is already set to use. For Claude Code that is the `model` and `effortLevel` of its [settings](https://code.claude.com/docs/en/settings-reference), which apply to every session they reach, not only a triage's. Its `--model` and `--effort` options would set them for one session, but only when `claude` is started directly, and a prompt given on the command line is sent the moment it starts, before anyone has read what it says.
 

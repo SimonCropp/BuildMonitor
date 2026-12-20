@@ -399,10 +399,11 @@ final class BuildsRenderer {
         // Every chip the widest row can carry, with a gap between each, so the columns before
         // them do not move as builds gain and lose chips: a failed pull request build with a
         // checkout carries every one of them. Cancel is not among them; it never shares a row
-        // with Retry, and a row that has it has nothing else. A pull request carries one chip at
-        // most, its checkout's folder or the clone that stands in for it.
+        // with Retry, and a row that has it has nothing else. A pull request carries two chips at
+        // most, its prompt and its checkout's folder; the clone that stands in for the folder
+        // never shares a row with the prompt, which needs the checkout.
         let widest = pullRequests
-            ? [("folder", "")]
+            ? [("triage", ""), ("folder", "")]
             : [("pull-request", "9999"), ("retry", ""), ("log", ""), ("folder", ""), ("triage", "")]
         let widestChips = widest
             .map { chipWidth($0.0, $0.1) }

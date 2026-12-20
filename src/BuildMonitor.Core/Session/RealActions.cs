@@ -87,7 +87,7 @@ static class RealActions
                     // minutes, long enough for the app to have been installed or removed.
                     var installed = Assistants.Installed();
                     var assistant = Assistants.Resolve(host.State.Settings.TriageAssistant, installed);
-                    var (opened, lead) = TriageHandoff.Hand(name, prompt, dto.Directory ?? "", assistant, OpenAssistant);
+                    var (opened, lead) = PromptHandoff.Hand($"a triage prompt for {name}", prompt, dto.Directory ?? "", assistant, OpenAssistant);
                     host.Mutate(_ => MonitorSession.Triaged(MonitorSession.FoundAssistants(_, installed), build, prompt, Collected(lead, files), opened));
                 }
                 catch (Exception exception)
@@ -101,6 +101,7 @@ static class RealActions
                 var found = Assistants.Installed();
                 host.Mutate(_ => MonitorSession.FoundAssistants(_, found));
             }),
+            OpenAssistant: OpenAssistant,
             SignIn: signIn.Start,
             CancelSignIn: signIn.Abandon,
             Test: (connection, token) => _ = Task.Run(async () =>
@@ -184,7 +185,7 @@ static class RealActions
             return true;
         }
 
-        Log.Error(error, "Could not open the triage prompt's link ({Length} characters)", link.Length);
+        Log.Error(error, "Could not open a prompt's link ({Length} characters)", link.Length);
         return false;
     }
 
@@ -193,7 +194,7 @@ static class RealActions
     /// only place the user, as opposed to the assistant reading the prompt, finds out where the
     /// files went, and shortens it because the line is cut off where the window ends.
     /// </summary>
-    /// <param name="copied">What became of the prompt, from <see cref="TriageHandoff.Hand"/>.</param>
+    /// <param name="copied">What became of the prompt, from <see cref="PromptHandoff.Hand"/>.</param>
     static string Collected(string copied, TriageFilesDto triage)
     {
         var files = triage.Files;

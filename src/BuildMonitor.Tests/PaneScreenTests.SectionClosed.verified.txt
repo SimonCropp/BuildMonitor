@@ -2,8 +2,8 @@
 | [Builds: 6 pipelines, 1 failing, 4 running] [*Pull requests: 2 to review, 3 yours, 2 waiting*] Filter: [           > |
 +----------------------------------------------------------------------------------------------------------------------+
 |     [-] To review                  2 pull requests                                                                   |
-|   >     Polyfill          review   #301 Add Lock polyfill                                    1d   octocat            |
-|   x     Verify            changes  #1412 Scrub inline guids                                  3h   jdoe               |
+|   >     Polyfill          review   #301 Add Lock polyfill                           1d   octocat                     |
+|   x     Verify            changes  #1412 Scrub inline guids                         3h   jdoe                        |
 | >   [+] Yours                      3 pull requests                                                                   |
 |     [+] Waiting on review          2 pull requests                                                                   |
 |                                                                                                                      |

@@ -1,8 +1,9 @@
 /// <summary>
-/// The buttons a pull request's row carries: its checkout, or a clone where there is none, as a
-/// build's row offers them. The pull request itself, its repository and its review are links in
-/// the row's text and marks rather than chips. One list for the row, its drop down and the click,
-/// as <see cref="RowChips"/> is for a build's, so the three cannot offer different things.
+/// The buttons a pull request's row carries: a prompt for an AI app and its checkout, or a clone
+/// where there is none, as a build's row offers them. The pull request itself, its repository and
+/// its review are links in the row's text and marks rather than chips. One list for the row, its
+/// drop down and the click, as <see cref="RowChips"/> is for a build's, so the three cannot offer
+/// different things.
 /// </summary>
 static class PullRequestChips
 {
@@ -10,7 +11,16 @@ static class PullRequestChips
     {
         if (Directory(state, pullRequest) is { } directory)
         {
-            return [new(ChipKind.OpenDirectory, "Open dir", $"Open folder: {directory}", "folder")];
+            // The build's triage chip, in kind and picture, so every head draws it as the one AI
+            // button and a click reaches the one command. Only with a checkout, for the reason the
+            // build's is: the prompt sends an assistant there, and the Claude app's link will not
+            // open without a folder.
+            var assistant = Assistants.Resolve(state.Settings.TriageAssistant, state.InstalledAssistants);
+            return
+            [
+                new(ChipKind.Triage, PullRequestPrompt.Label(pullRequest), $"{Tooltip(pullRequest, assistant)}\n{directory}", "triage"),
+                new(ChipKind.OpenDirectory, "Open dir", $"Open folder: {directory}", "folder")
+            ];
         }
 
         if (GitHubDesktop.CloneLink(state, pullRequest) is not null)
@@ -19,6 +29,37 @@ static class PullRequestChips
         }
 
         return [];
+    }
+
+    /// <summary>
+    /// Names the app before the click, as the build's triage chip does, since the click is what
+    /// brings it forward, and says what the prompt asks for, since the one picture stands for a
+    /// review and a triage alike.
+    /// </summary>
+    static string Tooltip(PullRequest pullRequest, Assistant? assistant)
+    {
+        var what = What(pullRequest);
+        if (assistant is null)
+        {
+            return $"Copy a prompt to {what}";
+        }
+
+        return $"Open a prompt in {assistant.Name} to {what}";
+    }
+
+    static string What(PullRequest pullRequest)
+    {
+        if (PullRequestPrompt.Triages(pullRequest))
+        {
+            return "triage this pull request";
+        }
+
+        if (pullRequest.Role == PullRequestRole.Authored)
+        {
+            return "review your pull request";
+        }
+
+        return "review this pull request";
     }
 
     /// <summary>

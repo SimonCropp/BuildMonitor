@@ -111,16 +111,18 @@ Each pull request's row carries:
  * its number and title, which open the pull request
  * how long a review has been waiting, or how long since one of the user's own was last updated, or ordered by Modified, how long since its last commit, comment or review
  * who opened it, on a review
- * an open folder button where it is checked out under the [code directory](options.md#code-directory), as the fork its branch is in or as its repository, and a clone button where it is not and GitHub Desktop is installed, which clones the fork for a pull request from one
+ * an AI button and an open folder button where it is checked out under the [code directory](options.md#code-directory), as the fork its branch is in or as its repository, and a clone button where it is not and GitHub Desktop is installed, which clones the fork for a pull request from one
 
-Hover the row for its whole title, the branch it merges and where to, its checks, its review, when it was opened and last updated, and when it last got a commit, a comment or a review. Right click it to open the pull request or the repository, copy its URL, open its folder or clone it, close its section, or exclude its repository or organization, which adds to the [filters](filters.md) as excluding a pipeline does.
+The AI button is the build's [Triage](mcp.md#triaging-failures) button, for a pull request. On one the user was asked to review it is Review: a prompt to fetch the pull request's head into the checkout without switching its branch, and review the change. On one of the user's own with its checks failing, changes asked for or a conflict it is Triage: a prompt to check out its branch, where the checkout has no uncommitted work, and work out what each of those needs. Any other of the user's own is reviewed as a reviewer would. Either way the prompt asks for findings only, with no changes to the code and nothing posted on the pull request. It is copied, and opened in the AI app the [Triage prompt](options.md#triage-prompt) option picks, at the click: there is nothing to download first.
+
+Hover the row for its whole title, the branch it merges and where to, its checks, its review, when it was opened and last updated, and when it last got a commit, a comment or a review. Right click it to open the pull request or the repository, copy its URL, review or triage it, open its folder or clone it, close its section, or exclude its repository or organization, which adds to the [filters](filters.md) as excluding a pipeline does.
 
 The Filter box filters both lists, a pull request by its repository, number, title, author or branch. The tray icon is not changed by a pull request, and its tooltip counts the reviews waiting on the user.
 
 
 ## Keyboard
 
-On macOS, Cmd stands in for Ctrl, except for Retry and Ctrl+Tab. The keys act on the list that has the keyboard: a build's keys do nothing on a pull request.
+On macOS, Cmd stands in for Ctrl, except for Retry and Ctrl+Tab. The keys act on the list that has the keyboard: a build's keys do nothing on a pull request, other than Ctrl+T.
 
 | Key | Does |
 |---|---|
@@ -132,7 +134,7 @@ On macOS, Cmd stands in for Ctrl, except for Retry and Ctrl+Tab. The keys act on
 | Ctrl+R (Shift+Cmd+R on macOS) | Retry the selected build |
 | Ctrl+. | Cancel the selected build |
 | Ctrl+L | Copy the selected failed build's log |
-| Ctrl+T | Triage the selected failed build |
+| Ctrl+T | Triage the selected failed build, or review or triage the selected pull request |
 | Ctrl+C | Copy the selected build's URL |
 | Shift+F10, or the Menu key | Open the selected row's menu |
 | Ctrl+F | Move to the Filter box. Up, Down, PageUp, PageDown and Enter still work from there, and Escape empties the box before it hides the window |
