@@ -12,7 +12,7 @@ Watches the pipelines of one organization, across every project or one named pro
 
 ## Credential
 
-A [personal access token](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate) with Build: Read & execute, and Code: Read to list [pull requests](#pull-requests) and to say what became of a failed branch of an Azure Repos repository (under [Rows](#rows)), sent as Basic authentication with an empty user name. Or sign in through Microsoft Entra ID, once an application is registered; see [Authentication](../auth.md). Personal Microsoft accounts cannot sign in that way: Microsoft's page turns the address away, so a personal account needs the token. A sign in's token is sent as `Authorization: Bearer`, as Microsoft's REST samples send one.
+A [personal access token](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate) with Build: Read & execute, and Code: Read to list [pull requests](#pull-requests), to say what became of a failed branch of an Azure Repos repository (under [Rows](#rows)), and to read an Azure Repos repository's default branch for a pipeline with no pull request builds (under [Polling](#polling)), sent as Basic authentication with an empty user name. Or sign in through Microsoft Entra ID, once an application is registered; see [Authentication](../auth.md). Personal Microsoft accounts cannot sign in that way: Microsoft's page turns the address away, so a personal account needs the token. A sign in's token is sent as `Authorization: Bearer`, as Microsoft's REST samples send one.
 
 For Azure DevOps Server enter the server URL and the collection as the organization.
 
@@ -77,7 +77,11 @@ Builds are fetched a project at a time, each on its own schedule (see [Poll inte
 
 Each project asks for the last five builds of every definition, so a busy definition cannot push a quiet one out of the list. Each poll interval, each project is also asked only for builds queued since the newest one seen, which costs a small fraction of a fetch, so a new build on a quiet project shows within about thirty seconds. A retry started outside the tray reuses its build, and may wait for the schedule, which on a quiet project is up to thirty minutes.
 
-A definition's default branch is the one its pull request builds target, from their `system.pullRequest.targetBranch` parameter, or its other builds ran on, and is remembered for the windows without a pull request in them. The repository's own default branch is not used: a pipeline on a GitHub repository keeps the one the repository had when the pipeline was made. A definition with no pull request builds seen yet has none, and its row is its latest build on any branch. Where a burst of pull requests leaves a definition's last five without a build on its default branch, the definitions missing one on the same branch are asked for their newest there in one request, filtered on the branch's ref, which leaves out the pull request builds targeting it. A definition with none since the [history cutoff](../options.md#show-builds-from-the-last-days) is not asked again for an hour.
+A definition's default branch is the one its pull request builds target, from their `system.pullRequest.targetBranch` parameter, or its other builds ran on, and is remembered for the windows without a pull request in them.
+
+A definition with no pull request builds seen yet, as one that only builds what is pushed to it, takes its repository's own default branch where that is an Azure Repos repository of the same project, so a failed push to a feature branch is a branch of its own rather than the pipeline failing. The project's repositories are listed with `{project}/_apis/git/repositories` when such a definition is fetched, at most once an hour. A GitHub repository's default branch is never taken: a pipeline on one keeps the branch the repository had when the pipeline was made. Without a default branch, as for a definition on a GitHub repository or one of another project, or one whose listing was refused for want of Code: Read, a definition's row is its latest build on any branch.
+
+Where a burst of pull requests leaves a definition's last five without a build on its default branch, the definitions missing one on the same branch are asked for their newest there in one request, filtered on the branch's ref, which leaves out the pull request builds targeting it. A definition with none since the [history cutoff](../options.md#show-builds-from-the-last-days) is not asked again for an hour.
 
 After each cycle the failed branches of Azure Repos repositories due an answer are asked about, one question a branch however many pipelines failed on it, up to twenty a cycle and eight at a time, and none while the throughput budget is spent. A pull request or a branch found still there is asked about again after ten minutes. A question that fails is asked again after a minute, doubling, and leaves the connection's health alone.
 
@@ -111,7 +115,10 @@ flowchart TD
     stretch --> due{"Due, and within 100<br/>throughput units<br/>in 5 minutes?"}
     due -- "no" --> sleep(["Sleep until a project,<br/>the probe or the<br/>listing is due"])
     due -- "yes, most urgent first" --> fetch["GET {project}/_apis/build/builds,<br/>the last 5 builds<br/>of each definition"]
-    fetch -- "200" --> held{"Each definition has a build<br/>on its default branch, or<br/>had none in the last hour?"}
+    fetch -- "200" --> unwitnessed{"An Azure Repos definition<br/>with no pull request build,<br/>and the repositories not<br/>listed in the last hour?"}
+    unwitnessed -- "yes" --> repositories["GET {project}/_apis/git/repositories,<br/>each one's default branch"]
+    unwitnessed -- "no" --> held{"Each definition has a build<br/>on its default branch, or<br/>had none in the last hour?"}
+    repositories --> held
     held -- "yes" --> rows["Update its rows"]
     held -- "no" --> branch["GET {project}/_apis/build/builds<br/>?branchName=refs/heads/{default},<br/>the newest build of each<br/>definition missing one"]
     branch --> rows
@@ -182,6 +189,7 @@ Checked 2026-09-23.
  * `{project}/_apis/git/repositories/{repository}/pullrequests/{id}` takes the repository's name as well as its id, and answers a pull request's `status`: `active`, `abandoned` or `completed`, which is merged [docs, live].
  * `refs?filter=heads/{branch}` lists every ref starting with the filter, so `heads/fix` lists `heads/fix-2` too. None is `{"value":[],"count":0}` for a repository the token can see, and a missing repository is a 404 [live].
  * Reading either needs the Code (Read) scope on a personal access token [docs].
+ * `{project}/_apis/git/repositories` lists the project's Azure Repos repositories, each with its `id`, which is the `repository.id` a build of it carries, and its `defaultBranch` as a ref, `refs/heads/main`. A repository with nothing pushed to it has none. A definition's own `repository.defaultBranch` is not used: on a GitHub repository it is the branch the repository had when the pipeline was made [docs]. Not checked live.
 
 
 ### Pull requests waiting on the user
@@ -221,5 +229,6 @@ Checked 2026-09-16.
  * [Pushes - List](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pushes/list?view=azure-devops-rest-7.1)
  * [Runs - List](https://learn.microsoft.com/en-us/rest/api/azure/devops/pipelines/runs/list?view=azure-devops-rest-7.1)
  * [Pull Requests - Get Pull Request](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/get-pull-request?view=azure-devops-rest-7.1) and [Refs - List](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/refs/list?view=azure-devops-rest-7.1)
+ * [Repositories - List](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/repositories/list?view=azure-devops-rest-7.1)
  * [BuildHttpClientBase.GetBuildsAsync](https://learn.microsoft.com/en-us/dotnet/api/microsoft.teamfoundation.build.webapi.buildhttpclientbase.getbuildsasync?view=azure-devops-dotnet)
  * [HTTP 203 from the REST API](https://learn.microsoft.com/en-us/answers/questions/559772/azure-devops-rest-api-keep-getting-http-203)

@@ -129,13 +129,19 @@ sealed class AzureDevOpsProvider : ProviderBase
                 fetched[build.Definition.Id].Add((build, Convert(context, project.Key, pipeline, build)));
             }
 
+            var repositories = ImmutableDictionary<string, string>.Empty;
+            if (fetched.Any(_ => UnwitnessedRepository(context, byDefinition[_.Key], _.Value) is not null))
+            {
+                repositories = await RepositoryDefaults(context, project.Key, cancel);
+            }
+
             // By default branch, so the definitions missing a build on the same one share a request.
             var missing = new Dictionary<string, List<long>>();
             var now = DateTimeOffset.UtcNow;
             foreach (var (id, runs) in fetched)
             {
                 var pipeline = byDefinition[id];
-                var defaultBranch = DefaultBranch(context, pipeline, runs);
+                var defaultBranch = DefaultBranch(context, pipeline, runs, repositories);
                 builds.AddRange(runs.Select(_ => _.Build with
                 {
                     DefaultBranch = defaultBranch
@@ -166,27 +172,31 @@ sealed class AzureDevOpsProvider : ProviderBase
     }
 
     /// <summary>
-    /// The branch a definition's own builds are on. The definition's repository names a default
-    /// branch, but a GitHub-backed one keeps the name it had when the pipeline was made, and says
-    /// master where the repository moved to main. The window is the witness: the branch its pull
+    /// The branch a definition's own builds are on. The window is the witness: the branch its pull
     /// request builds target, or its other builds ran on, remembered from the last window that had
     /// pull requests in it for the windows that have none.
+    /// <para>
+    /// A definition that has never had a pull request build, as one that only builds what is pushed
+    /// to it, has no such witness. On an Azure Repos repository it takes that repository's own
+    /// default branch instead, so its row is that branch's newest run, and a failure on a feature
+    /// branch is a lane of its own rather than the pipeline failing. Only there, and only then: a
+    /// GitHub-backed definition's repository names a default branch too, but keeps the name it had
+    /// when the pipeline was made, and says master where the repository moved to main, and a
+    /// repository's default branch is not always the one its pull requests target.
+    /// </para>
     /// </summary>
-    static string? DefaultBranch(ProviderContext context, Pipeline pipeline, List<(AzureDevOpsBuild Raw, Build Build)> runs)
+    static string? DefaultBranch(ProviderContext context, Pipeline pipeline, List<(AzureDevOpsBuild Raw, Build Build)> runs, ImmutableDictionary<string, string> repositories)
     {
-        var key = $"default-branch|{pipeline.Id}";
+        var key = DefaultBranchKey(pipeline);
         context.Memory.TryGet<string>(key, out var remembered);
-        var targets = runs
-            .Select(_ => _.Raw.Parameter("system.pullRequest.targetBranch"))
-            .OfType<string>()
-            .Select(HeadName)
-            .ToList();
+        var repository = UnwitnessedRepository(context, pipeline, runs) is { } id ? repositories.GetValueOrDefault(id) : null;
+        var targets = Targets(runs);
         var built = runs
             .Where(_ => _.Build.PullRequestNumber is null)
             .Select(_ => _.Build.Branch)
             .OfType<string>()
             .ToHashSet();
-        var chosen = DefaultBranches.Choose([remembered], targets, built);
+        var chosen = DefaultBranches.Choose([remembered, repository], targets, built);
         if (targets.Count > 0 &&
             chosen is not null)
         {
@@ -194,6 +204,98 @@ sealed class AzureDevOpsProvider : ProviderBase
         }
 
         return chosen;
+    }
+
+    static string DefaultBranchKey(Pipeline pipeline) =>
+        $"default-branch|{pipeline.Id}";
+
+    /// <summary>
+    /// The branches the window's pull request builds target, newest first.
+    /// </summary>
+    static List<string> Targets(List<(AzureDevOpsBuild Raw, Build Build)> runs) =>
+        runs
+            .Select(_ => _.Raw.Parameter("system.pullRequest.targetBranch"))
+            .OfType<string>()
+            .Select(HeadName)
+            .ToList();
+
+    /// <summary>
+    /// The id of the Azure Repos repository a definition's newest run built, where nothing but that
+    /// repository can say which branch is the definition's own: neither its window nor any window
+    /// before it held a pull request build. Null for a definition with that witness, and for one
+    /// building any other kind of repository.
+    /// </summary>
+    static string? UnwitnessedRepository(ProviderContext context, Pipeline pipeline, List<(AzureDevOpsBuild Raw, Build Build)> runs)
+    {
+        if (runs.Count == 0 ||
+            runs[0].Raw.Repository is not {Id.Length: > 0} repository ||
+            !string.Equals(repository.Type, "TfsGit", StringComparison.OrdinalIgnoreCase) ||
+            Targets(runs).Count > 0 ||
+            context.Memory.TryGet<string>(DefaultBranchKey(pipeline), out _))
+        {
+            return null;
+        }
+
+        return repository.Id;
+    }
+
+    /// <summary>
+    /// How long a project's listing of its repositories stands before it is asked for again. A
+    /// default branch hardly ever changes, but a repository made since is missing from the listing,
+    /// and its definitions are headed by their newest run until the listing is asked for again.
+    /// </summary>
+    static TimeSpan repositoryRetry = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// The default branch of each Azure Repos repository of the project, by id, for the definitions
+    /// that have nothing else to say which branch is their own. One listing of them, asked for at
+    /// most once an hour: on every poll of every project, it would be paid for again to learn what
+    /// hardly ever changes. A listing refused, as it is for a token without Code (Read), leaves the
+    /// last listing, or none, standing for the hour rather than failing the fetch, and a definition
+    /// missing from it is headed by its newest run on any branch. A repository of another project
+    /// is not in the listing.
+    /// </summary>
+    static async Task<ImmutableDictionary<string, string>> RepositoryDefaults(ProviderContext context, string project, Cancel cancel)
+    {
+        var key = $"repository-default-branches|{project}";
+        var now = DateTimeOffset.UtcNow;
+        var branches = ImmutableDictionary<string, string>.Empty;
+        if (context.Memory.TryGet<(DateTimeOffset Asked, ImmutableDictionary<string, string> Branches)>(key, out var known))
+        {
+            if (now - known.Asked < repositoryRetry)
+            {
+                return known.Branches;
+            }
+
+            branches = known.Branches;
+        }
+
+        try
+        {
+            var listed = await GetOrNone(
+                context,
+                $"{Encode(project)}/_apis/git/repositories?{apiVersion}",
+                AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsRepository,
+                cancel);
+            var builder = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var repository in listed?.Value ?? [])
+            {
+                if (repository is {Id.Length: > 0, DefaultBranch.Length: > 0})
+                {
+                    builder[repository.Id] = HeadName(repository.DefaultBranch);
+                }
+            }
+
+            branches = builder.ToImmutable();
+        }
+        catch (Exception exception) when (exception is AuthException or HttpRequestException)
+        {
+            // The last listing, if any, stands for another hour rather than being forgotten.
+            Log.Warning(exception, "Listing the repositories of {Project} on {Connection} for their default branches failed; asking again in an hour", project, context.Connection.Name);
+        }
+
+        context.Memory.Set(key, (now, branches));
+        return branches;
     }
 
     /// <summary>

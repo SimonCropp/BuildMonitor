@@ -21,7 +21,12 @@
                   {"id":299,"buildNumber":"20260101.1","status":"completed","result":"succeeded","queueTime":"2026-01-01T10:40:00Z","startTime":"2026-01-01T10:41:00Z","finishTime":"2026-01-01T10:49:00Z","sourceBranch":"refs/pull/57/merge","sourceVersion":"a7fe96d","reason":"pullRequest","requestedFor":{"displayName":"Someone"},"definition":{"id":1,"name":"CI"},"repository":{"id":"VerifyTests/DiffEngine","type":"GitHub","name":"VerifyTests/DiffEngine"},"parameters":"{\"system.pullRequest.pullRequestNumber\":\"57\",\"system.pullRequest.sourceBranch\":\"main\",\"system.pullRequest.targetBranch\":\"main\",\"system.pullRequest.isFork\":\"True\"}","triggerInfo":{"pr.sourceBranch":"main","pr.number":"57","pr.isFork":"True"},"_links":{"web":{"href":"https://dev.azure.com/contoso/Web/_build/results?buildId=299"}}},
                   {"id":290,"buildNumber":"20251231.1","status":"completed","result":"succeeded","queueTime":"2025-12-31T01:00:00Z","startTime":"2025-12-31T01:01:00Z","finishTime":"2025-12-31T01:30:00Z","sourceBranch":"refs/heads/main","sourceVersion":"111","definition":{"id":2,"name":"Nightly"},"repository":{"id":"r1","type":"TfsGit","name":"Web"}}
                 ]}
-                """);
+                """)
+            // Nightly builds Web, an Azure Repos repository, and has no pull request build to say
+            // which branch is its own, so the project's repositories are listed for it.
+            .Get(
+                $"{organization}/Web/_apis/git/repositories?api-version=7.1",
+                """{"count":1,"value":[{"id":"r1","name":"Web","defaultBranch":"refs/heads/main","project":{"id":"p1","name":"Web"}}]}""");
 
     [Test]
     public async Task DiscoverAndFetch()
@@ -94,6 +99,138 @@
                   {"id":300,"buildNumber":"20260101.2","status":"completed","result":"failed","queueTime":"2026-01-01T10:50:00Z","startTime":"2026-01-01T10:51:00Z","finishTime":"2026-01-01T10:59:00Z","sourceBranch":"refs/pull/55/merge","sourceVersion":"def456","reason":"pullRequest","definition":{"id":1,"name":"CI"},"repository":{"id":"VerifyTests/DiffEngine","type":"GitHub","name":"VerifyTests/DiffEngine"},"parameters":"{\"system.pullRequest.sourceBranch\":\"feature\",\"system.pullRequest.targetBranch\":\"main\",\"system.pullRequest.isFork\":\"False\"}"}
                 ]}
                 """);
+
+    const string portal = $"{organization}/Portal";
+
+    const string portalRepositories = $"{portal}/_apis/git/repositories?api-version=7.1";
+
+    const string azureRepos = """{"id":"8b1e2f40-6a4c-4d3e-9a51-2f0c7e1d9b11","type":"TfsGit","name":"PortalUI"}""";
+
+    /// <summary>
+    /// A project with one definition, whose window is <paramref name="runs"/>, newest first, and
+    /// whose Azure Repos repository's default branch is master.
+    /// </summary>
+    static FakeHttpHandler Portal(params string[] runs) =>
+        new FakeHttpHandler()
+            .Get(
+                $"{portal}/_apis/pipelines?api-version=7.1",
+                """{"count":1,"value":[{"id":7,"name":"PortalUI","folder":"\\"}]}""")
+            .Get(
+                $"{portal}/_apis/build/builds?definitions=7&maxBuildsPerDefinition=5&queryOrder=queueTimeDescending&properties=TriggeredBy&api-version=7.1",
+                $$"""{"count":{{runs.Length}},"value":[{{string.Join(',', runs)}}]}""")
+            .Get(
+                portalRepositories,
+                """{"count":2,"value":[{"id":"8b1e2f40-6a4c-4d3e-9a51-2f0c7e1d9b11","name":"PortalUI","defaultBranch":"refs/heads/master","project":{"id":"p2","name":"Portal"}},{"id":"0d9c4b7a-1e2f-4a3b-8c5d-6e7f8a9b0c1d","name":"Empty","project":{"id":"p2","name":"Portal"}}]}""");
+
+    /// <summary>
+    /// A build of a push, as the Individual CI trigger queues one.
+    /// </summary>
+    static string Push(int id, string result, string queued, string branch, string repository = azureRepos) =>
+        $$"""{"id":{{id}},"buildNumber":"1.0.{{id}}","status":"completed","result":"{{result}}","queueTime":"{{queued}}","startTime":"{{queued}}","finishTime":"{{queued}}","sourceBranch":"refs/heads/{{branch}}","reason":"individualCI","definition":{"id":7,"name":"PortalUI"},"repository":{{repository}}}""";
+
+    /// <summary>
+    /// A definition that has only ever built pushes: master built and passed, then two pushes to a
+    /// feature branch failed.
+    /// </summary>
+    static string[] PushesOnly(string repository = azureRepos) =>
+    [
+        Push(5370, "failed", "2026-12-20T03:10:00Z", "fix/1234-outcome-stage", repository),
+        Push(5369, "failed", "2026-12-20T02:10:00Z", "fix/1234-outcome-stage", repository),
+        Push(5368, "succeeded", "2026-12-19T23:00:00Z", "master", repository)
+    ];
+
+    static ProviderContext InPortal(FakeHttpHandler handler) =>
+        ProviderTestHelpers.Context("azure-devops", handler, scope: [("organization", "contoso"), ("project", "Portal")]);
+
+    /// <summary>
+    /// With no pull request build to say which branch is its own, a definition on an Azure Repos
+    /// repository takes the repository's default branch. Its row is master's newest run, and the
+    /// failing feature branch is a lane of its own rather than the pipeline failing.
+    /// </summary>
+    [Test]
+    public async Task ADefinitionWithNoPullRequestBuildTakesItsRepositorysDefaultBranch()
+    {
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("azure-devops", InPortal(Portal(PushesOnly())));
+        await Assert.That(builds.Select(_ => $"{_.RunNumber} {_.Branch} (default {_.DefaultBranch})"))
+            .IsEquivalentTo(
+            [
+                "1.0.5370 fix/1234-outcome-stage (default master)",
+                "1.0.5369 fix/1234-outcome-stage (default master)",
+                "1.0.5368 master (default master)"
+            ]);
+        var pipeline = BuildSelection.Select(builds, true, [], _ => true).Single();
+        await Assert.That($"{pipeline.Head!.RunNumber} {pipeline.Head.Status}").IsEqualTo("1.0.5368 Succeeded");
+        await Assert.That(pipeline.Lanes.Select(_ => $"{_.RunNumber} {_.Branch} {_.Status}"))
+            .IsEquivalentTo(["1.0.5370 fix/1234-outcome-stage Failed"]);
+    }
+
+    /// <summary>
+    /// The listing is remembered for an hour, so the next poll's fetch takes the branch from it
+    /// rather than asking again.
+    /// </summary>
+    [Test]
+    public async Task TheRepositoriesAreListedOnceAnHour()
+    {
+        var handler = Portal(PushesOnly());
+        var context = InPortal(handler);
+        await ProviderTestHelpers.DiscoverAndFetch("azure-devops", context);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("azure-devops", context);
+        await Assert.That(builds.All(_ => _.DefaultBranch == "master")).IsTrue();
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {portalRepositories}")).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A token without Code (Read) is refused the listing. The builds still arrive, the row is the
+    /// newest run as it was before the listing was asked for, and the refusal is not asked again
+    /// within the hour.
+    /// </summary>
+    [Test]
+    public async Task ARefusedListingLeavesTheNewestRunAsTheRow()
+    {
+        var handler = Portal(PushesOnly())
+            .Map(
+                "GET",
+                portalRepositories,
+                """{"message":"TF400813: The user is not authorized to access this resource."}""",
+                HttpStatusCode.Unauthorized);
+        var context = InPortal(handler);
+        await ProviderTestHelpers.DiscoverAndFetch("azure-devops", context);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("azure-devops", context);
+        await Assert.That(builds.All(_ => _.DefaultBranch is null)).IsTrue();
+        await Assert.That(BuildSelection.Select(builds, true, [], _ => true).Single().Head!.RunNumber).IsEqualTo("1.0.5370");
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {portalRepositories}")).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A GitHub-backed definition's repository keeps the default branch it had when the pipeline
+    /// was made, so it is not asked for, and the row stays the newest run.
+    /// </summary>
+    [Test]
+    public async Task AGitHubDefinitionIsNotGivenItsRepositorysDefaultBranch()
+    {
+        var handler = Portal(PushesOnly("""{"id":"contoso/PortalUI","type":"GitHub","name":"contoso/PortalUI"}"""));
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("azure-devops", InPortal(handler));
+        await Assert.That(builds.All(_ => _.DefaultBranch is null)).IsTrue();
+        await Assert.That(handler.Requests.Any(_ => _.Contains("_apis/git/repositories"))).IsFalse();
+    }
+
+    /// <summary>
+    /// A pull request build is the witness first: a team whose pull requests target develop works
+    /// on develop, whatever the repository's default branch, which is not even asked for.
+    /// </summary>
+    [Test]
+    public async Task APullRequestBuildOutranksTheRepositorysDefaultBranch()
+    {
+        var pullRequest = $$"""{"id":5371,"buildNumber":"1.0.5371","status":"completed","result":"succeeded","queueTime":"2026-12-20T04:00:00Z","sourceBranch":"refs/pull/12/merge","reason":"pullRequest","definition":{"id":7,"name":"PortalUI"},"repository":{{azureRepos}},"parameters":"{\"system.pullRequest.sourceBranch\":\"refs/heads/feature\",\"system.pullRequest.targetBranch\":\"refs/heads/develop\"}"}""";
+        var handler = Portal(
+            pullRequest,
+            Push(5370, "failed", "2026-12-20T03:10:00Z", "develop"),
+            Push(5368, "succeeded", "2026-12-19T23:00:00Z", "master"));
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("azure-devops", InPortal(handler));
+        await Assert.That(builds.All(_ => _.DefaultBranch == "develop")).IsTrue();
+        await Assert.That(BuildSelection.Select(builds, true, [], _ => true).Single().Head!.RunNumber).IsEqualTo("1.0.5370");
+        await Assert.That(handler.Requests.Any(_ => _.Contains("_apis/git/repositories"))).IsFalse();
+    }
 
     [Test]
     public async Task AnExcludedProjectIsNeverListed()

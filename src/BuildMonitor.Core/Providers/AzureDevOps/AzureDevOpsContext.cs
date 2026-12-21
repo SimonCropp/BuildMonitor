@@ -10,4 +10,5 @@
 [JsonSerializable(typeof(AzureDevOpsList<AzureDevOpsThread>))]
 [JsonSerializable(typeof(AzureDevOpsConnectionData))]
 [JsonSerializable(typeof(AzureDevOpsList<AzureDevOpsRef>))]
+[JsonSerializable(typeof(AzureDevOpsList<AzureDevOpsRepository>))]
 partial class AzureDevOpsContext : JsonSerializerContext;

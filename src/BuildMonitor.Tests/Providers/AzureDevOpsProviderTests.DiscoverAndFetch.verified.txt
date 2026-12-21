@@ -110,6 +110,7 @@
       ProviderRef: Web|290,
       PipelineUrl: https://dev.azure.com/contoso/Web/_build?definitionId=2,
       RepoUrl: https://dev.azure.com/contoso/Web/_git/Web,
+      DefaultBranch: main,
       Project: Web,
       Folder: ops,
       Key: azure-devops/Web/2/main,
@@ -122,6 +123,7 @@
   Requests: [
     GET https://dev.azure.com/contoso/_apis/projects?api-version=7.1&$top=100,
     GET https://dev.azure.com/contoso/Web/_apis/pipelines?api-version=7.1,
-    GET https://dev.azure.com/contoso/Web/_apis/build/builds?definitions=1,2&maxBuildsPerDefinition=5&queryOrder=queueTimeDescending&properties=TriggeredBy&api-version=7.1
+    GET https://dev.azure.com/contoso/Web/_apis/build/builds?definitions=1,2&maxBuildsPerDefinition=5&queryOrder=queueTimeDescending&properties=TriggeredBy&api-version=7.1,
+    GET https://dev.azure.com/contoso/Web/_apis/git/repositories?api-version=7.1
   ]
 }
