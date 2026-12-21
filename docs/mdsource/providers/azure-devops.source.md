@@ -25,7 +25,7 @@ The active pull requests of the organization, or of the connection's project, th
 
  * Checks are the pull request's build validation and status policies: failing if any is rejected, running if any is queued or running, and passing if any is approved.
  * The review is sent back where any reviewer voted Waiting for author or Rejected, required where a reviewer policy is not yet met or a required reviewer has not approved, and approved where a reviewer policy passes or anyone approved.
- * Each pull request costs two requests on top of the two searches: its policy evaluations and its threads, which hold its pushes and votes beside its comments.
+ * Each pull request costs a request on top of the two searches for its policy evaluations, and another for its threads, which hold its pushes and votes beside its comments. The threads are read again only once the list shows a push or a changed vote or reviewer, or ten minutes after they were last read, so a poll where nothing moved costs the evaluations alone. A comment shows nowhere in the list, so one that comes without a push or a vote takes up to ten minutes to move its row, or to end a deferral of it.
 
 
 ## Authors
@@ -182,9 +182,9 @@ Checked 2026-09-23.
 Not checked live.
 
  * `_apis/connectionData` names the credential's user in `authenticatedUser.id`, which is asked once per connection and remembered.
- * `_apis/git/pullrequests` with `searchCriteria.status=active` and `searchCriteria.reviewerId` or `searchCriteria.creatorId` searches the organization, or a project with the project in the path. Each pull request carries its `reviewers` with their `vote` (10 approved, 5 approved with suggestions, 0 none, -5 waiting for author, -10 rejected), `isRequired` and `hasDeclined`, its `mergeStatus` (`conflicts` for a conflict), `isDraft` and `forkSource` [docs].
+ * `_apis/git/pullrequests` with `searchCriteria.status=active` and `searchCriteria.reviewerId` or `searchCriteria.creatorId` searches the organization, or a project with the project in the path. Each pull request carries its `reviewers` with their `vote` (10 approved, 5 approved with suggestions, 0 none, -5 waiting for author, -10 rejected), `isRequired` and `hasDeclined`, its `mergeStatus` (`conflicts` for a conflict), `isDraft`, `forkSource`, and `lastMergeSourceCommit.commitId`, the head of the source branch when the pull request was last merged, which Azure DevOps does again after every push [docs].
  * `_apis/policy/evaluations?artifactId=vstfs:///CodeReview/CodeReviewId/{projectId}/{pullRequestId}` (api-version 7.1-preview.1) answers each policy's `status`, `queued`, `running`, `approved`, `rejected`, `notApplicable` or `broken`, under its `configuration.type.id` [docs].
- * The list has no time but `creationDate`. A pull request's threads carry `lastUpdatedDate`, and Azure DevOps writes a thread of its own for a push and for a vote, named by a `CodeReviewThreadType` property of `RefUpdate` and `VoteUpdate`; those and the threads with a person's comment are what modified counts.
+ * The list has no time but `creationDate`. A pull request's threads carry `lastUpdatedDate`, and Azure DevOps writes a thread of its own for a push and for a vote, named by a `CodeReviewThreadType` property of `RefUpdate` and `VoteUpdate`; those and the threads with a person's comment are what modified counts. Nothing in the list moves for a comment alone [docs].
 
 
 ### Queue order

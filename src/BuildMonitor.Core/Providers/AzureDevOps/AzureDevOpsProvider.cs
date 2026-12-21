@@ -504,6 +504,12 @@ sealed class AzureDevOpsProvider : ProviderBase
     ];
 
     /// <summary>
+    /// Where the threads last read for each pull request are remembered, by its id, which is one
+    /// across the organization.
+    /// </summary>
+    const string activityKey = "pull-request-activity";
+
+    /// <summary>
     /// The active pull requests the user opened, and those they are a reviewer of and have not yet
     /// voted on or declined, across the organization, or the one project a connection is scoped to.
     /// Azure DevOps keeps a reviewer on the pull request once they have voted, where GitHub takes
@@ -511,10 +517,11 @@ sealed class AzureDevOpsProvider : ProviderBase
     /// request they approved a week ago would sit in the review section until it was merged.
     /// <para>
     /// The list says nothing of checks or of when anything last happened, so each pull request
-    /// costs two requests more: its policy evaluations, which are its build validations, required
-    /// statuses and reviewer rules, and its threads, which hold its pushes and votes beside its
-    /// comments. A review requested of a team the user is in is not asked for: the search matches
-    /// only the reviewer named.
+    /// costs a request more for its policy evaluations, which are its build validations, required
+    /// statuses and reviewer rules, and another for its threads, which hold its pushes and votes
+    /// beside its comments, whenever <see cref="AzureDevOpsActivity.Holds"/> says those last read
+    /// no longer stand. A review requested of a team the user is in is not asked for: the search
+    /// matches only the reviewer named.
     /// </para>
     /// </summary>
     public override async Task<IReadOnlyList<PullRequest>> FetchPullRequests(ProviderContext context, Cancel cancel)
@@ -545,10 +552,21 @@ sealed class AzureDevOpsProvider : ProviderBase
 
         found.AddRange(authored.Select(_ => (_, PullRequestRole.Authored)));
         found.RemoveAll(_ => _.Raw.Repository is not {Id.Length: > 0, Name.Length: > 0, Project.Name.Length: > 0});
-        return await Concurrently.Map(
+        context.Memory.TryGet<IReadOnlyDictionary<long, AzureDevOpsActivity>>(activityKey, out var known);
+        var now = DateTimeOffset.UtcNow;
+        var fetched = await Concurrently.Map(
             found,
-            (_, token) => PullRequestOf(context, _.Raw, _.Role, token),
+            (_, token) => PullRequestOf(context, _.Raw, _.Role, known?.GetValueOrDefault(_.Raw.PullRequestId), now, token),
             cancel);
+        // Replaced whole rather than added to, so a pull request no longer listed is forgotten.
+        var remembered = new Dictionary<long, AzureDevOpsActivity>(fetched.Length);
+        for (var index = 0; index < found.Count; index++)
+        {
+            remembered[found[index].Raw.PullRequestId] = fetched[index].Activity;
+        }
+
+        context.Memory.Set(activityKey, remembered);
+        return [.. fetched.Select(_ => _.PullRequest)];
     }
 
     /// <summary>
@@ -574,7 +592,7 @@ sealed class AzureDevOpsProvider : ProviderBase
         return id;
     }
 
-    static async Task<PullRequest> PullRequestOf(ProviderContext context, AzureDevOpsPullRequest raw, PullRequestRole role, Cancel cancel)
+    static async Task<(PullRequest PullRequest, AzureDevOpsActivity Activity)> PullRequestOf(ProviderContext context, AzureDevOpsPullRequest raw, PullRequestRole role, AzureDevOpsActivity? known, DateTimeOffset now, Cancel cancel)
     {
         var repository = raw.Repository!;
         var project = repository.Project!;
@@ -587,18 +605,19 @@ sealed class AzureDevOpsProvider : ProviderBase
             $"{Encode(project.Name)}/_apis/policy/evaluations?artifactId={Encode(artifact)}&api-version=7.1-preview.1",
             AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsPolicyEvaluation,
             cancel);
-        var threadsTask = GetOrNone(
+        var activityTask = Activity(
             context,
+            raw,
             $"{Encode(project.Name)}/_apis/git/repositories/{Encode(repository.Id!)}/pullRequests/{number}/threads?{apiVersion}",
-            AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsThread,
+            known,
+            now,
             cancel);
-        await Task.WhenAll(evaluationsTask, threadsTask);
+        await Task.WhenAll(evaluationsTask, activityTask);
         var evaluations = (await evaluationsTask)?.Value ?? [];
-        var threads = (await threadsTask)?.Value ?? [];
+        var activity = await activityTask;
         var repoUrl = $"{context.Http.BaseAddress}{Encode(project.Name)}/_git/{Encode(repository.Name!)}";
-        var (updated, modified) = ActivityOf(raw.CreationDate, threads);
         context.Identities.Add(raw.CreatedBy?.Id, raw.CreatedBy?.DisplayName);
-        return new(
+        var pullRequest = new PullRequest(
             context.Connection.Id,
             role,
             $"{project.Name}/{repository.Name}",
@@ -615,8 +634,47 @@ sealed class AzureDevOpsProvider : ProviderBase
             ForkOf(raw, repository),
             HeadName(raw.TargetRefName ?? ""),
             raw.CreationDate,
-            updated,
-            modified);
+            activity.Updated,
+            activity.Modified);
+        return (pullRequest, activity);
+    }
+
+    /// <summary>
+    /// The pull request's dates from <paramref name="known"/> while that still holds, and from its
+    /// threads, read again, once it does not.
+    /// </summary>
+    static async Task<AzureDevOpsActivity> Activity(ProviderContext context, AzureDevOpsPullRequest raw, string threadsPath, AzureDevOpsActivity? known, DateTimeOffset now, Cancel cancel)
+    {
+        var change = ChangeOf(raw);
+        if (known is not null &&
+            known.Holds(change, now))
+        {
+            return known;
+        }
+
+        var threads = (await GetOrNone(context, threadsPath, AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsThread, cancel))?.Value ?? [];
+        var (updated, modified) = ActivityOf(raw.CreationDate, threads);
+        return new(change, now, updated, modified);
+    }
+
+    /// <summary>
+    /// What the list shows of a pull request that a thread is written for: the head of its branch,
+    /// which a push moves, and who reviews it and how each voted. A change to either is a thread
+    /// the dates last read do not count, so they are read again.
+    /// </summary>
+    static string ChangeOf(AzureDevOpsPullRequest raw)
+    {
+        var builder = new StringBuilder(raw.LastMergeSourceCommit?.CommitId);
+        foreach (var reviewer in raw.Reviewers.OrderBy(_ => _.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            builder.Append(CultureInfo.InvariantCulture, $"|{reviewer.Id}:{reviewer.Vote}");
+            if (reviewer.HasDeclined)
+            {
+                builder.Append(":declined");
+            }
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>

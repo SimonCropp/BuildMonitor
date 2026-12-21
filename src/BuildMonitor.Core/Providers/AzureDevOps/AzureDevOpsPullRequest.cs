@@ -18,4 +18,8 @@ class AzureDevOpsPullRequest
     public AzureDevOpsRepository? Repository { get; set; }
     public List<AzureDevOpsReviewer> Reviewers { get; set; } = [];
     public AzureDevOpsForkSource? ForkSource { get; set; }
+
+    // The head of the source branch when the pull request was last merged, which it is again
+    // after every push.
+    public AzureDevOpsCommitRef? LastMergeSourceCommit { get; set; }
 }

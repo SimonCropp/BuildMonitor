@@ -1,6 +1,7 @@
 /// <summary>
 /// The pull requests waiting on the user, from the two searches and each pull request's policy
-/// evaluations and threads.
+/// evaluations and threads, the threads read again only once a push, a vote or ten minutes says
+/// what was read last may no longer stand.
 /// </summary>
 public class AzureDevOpsPullRequestTests
 {
@@ -22,6 +23,18 @@ public class AzureDevOpsPullRequestTests
     static string Threads(int id) =>
         $"{organization}/Web/_apis/git/repositories/r1/pullRequests/{id}/threads?api-version=7.1";
 
+    /// <summary>
+    /// The user's own two, with the head of the pane's branch and the vote on the polyfill as
+    /// given, so a test can push to one or vote on the other between polls.
+    /// </summary>
+    static string Authored(string paneHead = "a20", int lockVote = -5) =>
+        $$$"""
+        {"count":2,"value":[
+          {"pullRequestId":20,"status":"active","title":"Pull request pane","isDraft":true,"mergeStatus":"conflicts","sourceRefName":"refs/heads/pr-pane","targetRefName":"refs/heads/main","creationDate":"2025-12-31T10:00:00Z","createdBy":{"id":"me","displayName":"Simon"},"repository":{{{webRepository}}},"reviewers":[{"id":"me","vote":0},{"id":"other","vote":5}],"lastMergeSourceCommit":{"commitId":"{{{paneHead}}}"},"forkSource":{"name":"refs/heads/pr-pane","repository":{"id":"r9","name":"Web-fork","project":{"id":"p2","name":"Forks"} } } },
+          {"pullRequestId":21,"status":"active","title":"Add Lock polyfill","isDraft":false,"mergeStatus":"queued","sourceRefName":"refs/heads/lock","targetRefName":"refs/heads/main","creationDate":"2025-12-20T10:00:00Z","createdBy":{"id":"me","displayName":"Simon"},"repository":{{{webRepository}}},"reviewers":[{"id":"other","vote":{{{lockVote}}},"isRequired":true}],"lastMergeSourceCommit":{"commitId":"a21"} }
+        ]}
+        """;
+
     static FakeHttpHandler Handler() =>
         new FakeHttpHandler()
             .Get(connectionData, me)
@@ -29,20 +42,13 @@ public class AzureDevOpsPullRequestTests
                 reviewSearch,
                 $$$"""
                 {"count":4,"value":[
-                  {"pullRequestId":12,"status":"active","title":"Scrub inline guids","isDraft":false,"mergeStatus":"succeeded","sourceRefName":"refs/heads/scrub-guids","targetRefName":"refs/heads/main","creationDate":"2025-12-29T10:00:00Z","createdBy":{"id":"jd","displayName":"Jane Doe"},"repository":{{{webRepository}}},"reviewers":[{"id":"me","vote":0,"isRequired":false},{"id":"other","vote":10}]},
+                  {"pullRequestId":12,"status":"active","title":"Scrub inline guids","isDraft":false,"mergeStatus":"succeeded","sourceRefName":"refs/heads/scrub-guids","targetRefName":"refs/heads/main","creationDate":"2025-12-29T10:00:00Z","createdBy":{"id":"jd","displayName":"Jane Doe"},"repository":{{{webRepository}}},"reviewers":[{"id":"me","vote":0,"isRequired":false},{"id":"other","vote":10}],"lastMergeSourceCommit":{"commitId":"a12"} },
                   {"pullRequestId":13,"status":"active","title":"Already approved","isDraft":false,"mergeStatus":"succeeded","sourceRefName":"refs/heads/approved","targetRefName":"refs/heads/main","creationDate":"2025-12-29T10:00:00Z","createdBy":{"id":"jd","displayName":"Jane Doe"},"repository":{{{webRepository}}},"reviewers":[{"id":"me","vote":10}]},
                   {"pullRequestId":14,"status":"active","title":"Declined","isDraft":false,"mergeStatus":"succeeded","sourceRefName":"refs/heads/declined","targetRefName":"refs/heads/main","creationDate":"2025-12-29T10:00:00Z","createdBy":{"id":"jd","displayName":"Jane Doe"},"repository":{{{webRepository}}},"reviewers":[{"id":"me","vote":0,"hasDeclined":true}]},
                   {"pullRequestId":20,"status":"active","title":"Pull request pane","isDraft":true,"mergeStatus":"conflicts","sourceRefName":"refs/heads/pr-pane","targetRefName":"refs/heads/main","creationDate":"2025-12-31T10:00:00Z","createdBy":{"id":"me","displayName":"Simon"},"repository":{{{webRepository}}},"reviewers":[{"id":"me","vote":0}]}
                 ]}
                 """)
-            .Get(
-                authoredSearch,
-                $$$"""
-                {"count":2,"value":[
-                  {"pullRequestId":20,"status":"active","title":"Pull request pane","isDraft":true,"mergeStatus":"conflicts","sourceRefName":"refs/heads/pr-pane","targetRefName":"refs/heads/main","creationDate":"2025-12-31T10:00:00Z","createdBy":{"id":"me","displayName":"Simon"},"repository":{{{webRepository}}},"reviewers":[{"id":"me","vote":0},{"id":"other","vote":5}],"forkSource":{"name":"refs/heads/pr-pane","repository":{"id":"r9","name":"Web-fork","project":{"id":"p2","name":"Forks"} } } },
-                  {"pullRequestId":21,"status":"active","title":"Add Lock polyfill","isDraft":false,"mergeStatus":"queued","sourceRefName":"refs/heads/lock","targetRefName":"refs/heads/main","creationDate":"2025-12-20T10:00:00Z","createdBy":{"id":"me","displayName":"Simon"},"repository":{{{webRepository}}},"reviewers":[{"id":"other","vote":-5,"isRequired":true}]}
-                ]}
-                """)
+            .Get(authoredSearch, Authored())
             .Get(
                 Evaluations(12),
                 """
@@ -118,6 +124,76 @@ public class AzureDevOpsPullRequestTests
         await provider.FetchPullRequests(context, Cancel.None);
         await provider.FetchPullRequests(context, Cancel.None);
         await Assert.That(handler.Requests.Count(_ => _ == $"GET {connectionData}")).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// With nothing pushed or voted since, the threads read on the last poll still stand: only the
+    /// policy evaluations, which a finishing build changes without a push, are asked for again,
+    /// and the dates the threads gave are kept.
+    /// </summary>
+    [Test]
+    public async Task ThreadsAreReusedWhileNothingMoves()
+    {
+        var handler = Handler();
+        var context = ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso"));
+        var provider = ProviderTestHelpers.Provider("azure-devops");
+        await provider.FetchPullRequests(context, Cancel.None);
+        var pullRequests = await provider.FetchPullRequests(context, Cancel.None);
+        await Assert.That(handler.Requests.Count(_ => _.Contains("/threads?", StringComparison.Ordinal))).IsEqualTo(3);
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {Evaluations(20)}")).IsEqualTo(2);
+        var pane = pullRequests.Single(_ => _.Number == "20");
+        await Assert.That(pane.Modified).IsEqualTo(new(2026, 1, 1, 13, 0, 0, TimeSpan.Zero));
+        await Assert.That(pane.Updated).IsEqualTo(new(2026, 1, 2, 10, 0, 0, TimeSpan.Zero));
+    }
+
+    /// <summary>
+    /// A push moves the head of the branch the list shows, so that pull request's threads are read
+    /// again, and only that one's.
+    /// </summary>
+    [Test]
+    public async Task APushReadsTheThreadsAgain()
+    {
+        var handler = Handler();
+        var context = ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso"));
+        var provider = ProviderTestHelpers.Provider("azure-devops");
+        await provider.FetchPullRequests(context, Cancel.None);
+        handler.Get(authoredSearch, Authored(paneHead: "b20"));
+        await provider.FetchPullRequests(context, Cancel.None);
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {Threads(20)}")).IsEqualTo(2);
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {Threads(21)}")).IsEqualTo(1);
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {Threads(12)}")).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A vote shows in the list as the reviewer's vote, so that pull request's threads are read
+    /// again, and only that one's.
+    /// </summary>
+    [Test]
+    public async Task AVoteReadsTheThreadsAgain()
+    {
+        var handler = Handler();
+        var context = ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso"));
+        var provider = ProviderTestHelpers.Provider("azure-devops");
+        await provider.FetchPullRequests(context, Cancel.None);
+        handler.Get(authoredSearch, Authored(lockVote: 10));
+        await provider.FetchPullRequests(context, Cancel.None);
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {Threads(21)}")).IsEqualTo(2);
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {Threads(20)}")).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A comment shows nowhere in the list, so threads read ten minutes ago are read again whatever
+    /// the list shows; and what it shows changing is read again at once.
+    /// </summary>
+    [Test]
+    public async Task ThreadsHoldForTenMinutesUntilAPushOrVote()
+    {
+        var asked = new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero);
+        var activity = new AzureDevOpsActivity("a20|me:0", asked, asked, asked);
+        await Assert.That(activity.Holds("a20|me:0", asked.AddMinutes(9))).IsTrue();
+        await Assert.That(activity.Holds("a20|me:0", asked.AddMinutes(10))).IsFalse();
+        await Assert.That(activity.Holds("b20|me:0", asked)).IsFalse();
+        await Assert.That(activity.Holds("a20|me:10", asked)).IsFalse();
     }
 
     /// <summary>
