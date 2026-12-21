@@ -22,7 +22,7 @@ static class PullRequestProjection
         }
 
         var rows = Project(state);
-        last = new(state.PullRequests, state.Settings, state.Search, state.ClosedSections, rows);
+        last = new(BranchChecks.Of(state), state.Settings, state.Search, state.ClosedSections, rows);
         return rows;
     }
 

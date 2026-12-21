@@ -635,7 +635,10 @@ sealed class AzureDevOpsProvider : ProviderBase
             HeadName(raw.TargetRefName ?? ""),
             raw.CreationDate,
             activity.Updated,
-            activity.Modified);
+            activity.Modified,
+            // The policies are all Azure DevOps reports on: a team that builds every push rather
+            // than through a build validation has its runs counted from the tray's own builds.
+            raw.LastMergeSourceCommit?.CommitId);
         return (pullRequest, activity);
     }
 

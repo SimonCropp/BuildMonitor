@@ -16,7 +16,8 @@
       BaseBranch: main,
       Created: DateTimeOffset_1,
       Updated: DateTimeOffset_1,
-      Modified: DateTimeOffset_1
+      Modified: DateTimeOffset_1,
+      HeadCommit: a12
     },
     {
       ConnectionId: azure-devops,
@@ -36,7 +37,8 @@
       BaseBranch: main,
       Created: DateTimeOffset_2,
       Updated: DateTimeOffset_3,
-      Modified: DateTimeOffset_4
+      Modified: DateTimeOffset_4,
+      HeadCommit: a20
     },
     {
       ConnectionId: azure-devops,
@@ -54,7 +56,8 @@
       BaseBranch: main,
       Created: DateTimeOffset_5,
       Updated: DateTimeOffset_5,
-      Modified: DateTimeOffset_5
+      Modified: DateTimeOffset_5,
+      HeadCommit: a21
     }
   ],
   Requests: [

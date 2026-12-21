@@ -19,6 +19,9 @@
 /// <param name="Modified">When its branch last got a commit or anyone last commented on it or
 /// reviewed it, and never before <paramref name="Created"/>: what
 /// <see cref="PullRequestOrder.Modified"/> orders by.</param>
+/// <param name="HeadCommit">The commit its branch is at, where the provider says, so
+/// <see cref="BranchChecks"/> can fold in the tray's own builds of it. Null where the host's checks
+/// already count every build of that commit, as GitHub's do.</param>
 record PullRequest(
     string ConnectionId,
     PullRequestRole Role,
@@ -37,4 +40,5 @@ record PullRequest(
     string BaseBranch,
     DateTimeOffset Created,
     DateTimeOffset Updated,
-    DateTimeOffset Modified);
+    DateTimeOffset Modified,
+    string? HeadCommit = null);

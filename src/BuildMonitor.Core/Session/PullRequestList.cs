@@ -13,7 +13,9 @@ static class PullRequestList
     /// they have waited on the user longest, and their own most recently touched first; by
     /// <see cref="PullRequestOrder.Modified"/>, the most recently pushed to, commented on or
     /// reviewed first in both. Empty while the option is off, so nothing polled before it was
-    /// turned off is served after.
+    /// turned off is served after. Each with the tray's own builds of its head commit counted in its
+    /// checks, by <see cref="BranchChecks"/>, so one failing its branch's build is waiting on its
+    /// author as one failing a check its host reports is.
     /// </summary>
     public static ImmutableArray<PullRequest> Shown(SessionState state)
     {
@@ -24,7 +26,7 @@ static class PullRequestList
 
         var filters = state.Settings.Filters;
         var deferrals = state.Settings.Deferrals;
-        var shown = state.PullRequests
+        var shown = BranchChecks.Of(state)
             .Where(_ => !Filters.ExcludesRepo(filters, _.RepoName) &&
                         !Deferrals.HidesPullRequest(deferrals, _))
             .ToList();

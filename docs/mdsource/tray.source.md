@@ -106,7 +106,7 @@ Ordered by Modified in [Options](options.md#order-pull-requests-by), each sectio
 
 Each pull request's row carries:
 
- * a status square for its checks, across every CI service that reports to GitHub rather than only those BuildMonitor watches: green passing, red failing, blue running and grey none. It opens the pull request, whose page lists them
+ * a status square for its checks, across every CI service that reports to GitHub rather than only those BuildMonitor watches: green passing, red failing, blue running and grey none. On Azure DevOps, which reports only the build validations and status policies of the branch it targets, the builds BuildMonitor watches of the commit its branch is at count too, the newest run of each pipeline: a pull request whose branch builds on every push, with no policy, is red while that build is. It opens the pull request, whose page lists what its host reports
  * the mark of its host and its repository, which open the repository
  * a mark for whichever of these matters most: changes asked for, a conflict, an approval, a review still to give, or a draft
  * its number and title, which open the pull request
