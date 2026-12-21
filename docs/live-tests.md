@@ -161,7 +161,7 @@ Each token is created while signed in as the sandbox account:
 | Provider | Create the token at | Notes |
 |---|---|---|
 | GitHub Actions | https://github.com/settings/personal-access-tokens/new | Resource owner: the sandbox organization. Repository access: the sandbox repository only. |
-| Azure DevOps | `https://dev.azure.com/<organization>/_usersSettings/tokens` | Organization: the sandbox organization only. Scope: Build, Read & execute. |
+| Azure DevOps | `https://dev.azure.com/<organization>/_usersSettings/tokens` | Organization: the sandbox organization only. Scopes: Build, Read & execute; Code, Read, for the pull request search. |
 | GitLab CI | https://gitlab.com/-/user_settings/personal_access_tokens | **Generate token > Fine-grained token**, limited to the sandbox group. |
 | Bitbucket Pipelines | https://id.atlassian.com/manage-profile/security/api-tokens | **Create API token with scopes**, app Bitbucket. |
 | AppVeyor | https://ci.appveyor.com/api-keys | The v1 key. |
