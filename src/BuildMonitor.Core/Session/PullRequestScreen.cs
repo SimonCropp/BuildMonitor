@@ -32,7 +32,7 @@ static class PullRequestScreen
         // Across every pull request rather than the visible rows, and the ones a filter hides, so
         // the columns hold still while scrolling and typing, as the builds' do.
         var authors = AuthorNames.Of(shown
-            .Where(_ => _.Role == PullRequestRole.Review)
+            .Where(_ => _.Role != PullRequestRole.Authored)
             .Select(_ => _.Author));
         var visible = rows.Skip(top).Take(body).ToList();
         var composed = new List<BuildRow>(visible.Count);
@@ -73,7 +73,7 @@ static class PullRequestScreen
             shown.Count(_ => _.Checks == PullRequestChecks.Failing),
             shown.Count(_ => _.Checks == PullRequestChecks.Pending),
             names,
-            [.. rows.Where(_ => _.PullRequest is null).Select(_ => MonitorSession.SectionName(_.Section))],
+            [.. rows.Where(_ => _.PullRequest is null).Select(_ => _.Name)],
             [
                 .. shown
                     .Select(DetailText)
@@ -99,7 +99,7 @@ static class PullRequestScreen
     /// a reviewer. The last is left out at none, as the builds' header leaves out none failing. All
     /// of them rather than those a filter leaves, as the builds' header counts every pipeline.
     /// Before the first answer it says so, since "0 to review" then claimed a quiet morning the poll
-    /// had not yet looked for.
+    /// had not yet looked for. Others' last, and left out at none, as waiting is.
     /// </summary>
     static string Header(SessionState state, ImmutableArray<PullRequest> shown)
     {
@@ -110,8 +110,19 @@ static class PullRequestScreen
 
         var review = shown.Count(_ => _.Role == PullRequestRole.Review);
         var waiting = shown.Count(PullRequestList.WaitsOnReview);
-        var header = $"{review} to review, {shown.Length - review - waiting} yours";
-        return waiting > 0 ? $"{header}, {waiting} waiting" : header;
+        var others = shown.Count(_ => _.Role == PullRequestRole.Other);
+        var header = $"{review} to review, {shown.Length - review - waiting - others} yours";
+        if (waiting > 0)
+        {
+            header = $"{header}, {waiting} waiting";
+        }
+
+        if (others > 0)
+        {
+            header = $"{header}, {others} others";
+        }
+
+        return header;
     }
 
     /// <summary>
@@ -196,7 +207,8 @@ static class PullRequestScreen
         }
 
         var mark = ReviewMarks.Of(pullRequest);
-        var author = pullRequest is {Role: PullRequestRole.Review, Author: { } login} &&
+        // Who opened it, on every row but the user's own, which they opened.
+        var author = pullRequest is {Role: not PullRequestRole.Authored, Author: { } login} &&
                      authors.TryGetValue(login.Trim(), out var shown)
             ? shown
             : "";
@@ -224,14 +236,14 @@ static class PullRequestScreen
     }
 
     /// <summary>
-    /// A section's header: its name and how many it holds, behind the arrow a group of builds has.
-    /// No square of its own, since its pull requests' checks are not one state, and no chips.
+    /// A header: its name and how many it holds, behind the arrow a group of builds has. No square
+    /// of its own, since its pull requests' checks are not one state, and no chips.
     /// </summary>
     static BuildRow ComposeSection(PullRequestRow row, bool selected, PullRequestOrder order) =>
         new(
             RowKind.Group,
             BuildStatus.Unknown,
-            MonitorSession.SectionName(row.Section),
+            row.Name,
             ChipKind.None,
             "",
             ChipKind.None,
@@ -244,10 +256,16 @@ static class PullRequestScreen
             selected,
             row.Expanded,
             [],
-            [new(RowPart.Row, SectionTooltip(row.Section, order))]);
+            [new(RowPart.Row, SectionTooltip(row, order))]);
 
-    static string SectionTooltip(PullRequestSection section, PullRequestOrder order)
+    static string SectionTooltip(PullRequestRow row, PullRequestOrder order)
     {
+        var section = row.Section;
+        if (row is {Section: PullRequestSection.Others, Repo: { } repo})
+        {
+            return $"Others' open pull requests in {repo}, the newest first. Its menu acts on all of them";
+        }
+
         if (section == PullRequestSection.Review &&
             order == PullRequestOrder.Modified)
         {
@@ -303,6 +321,11 @@ static class PullRequestScreen
     /// </summary>
     static string TimingTooltip(PullRequest pullRequest, PullRequestOrder order, string opened, string updated, string modified)
     {
+        if (pullRequest.Role == PullRequestRole.Other)
+        {
+            return opened;
+        }
+
         if (order == PullRequestOrder.Modified)
         {
             return modified;
@@ -377,13 +400,19 @@ static class PullRequestScreen
     public static PaneLayout Layout(SessionState state, PaneArrangement arrangement, BuildsPage builds, BuildsPage pullRequests)
     {
         var shown = PullRequestList.Shown(state);
-        var waiting = shown.Any(_ => _.Role == PullRequestRole.Review || PullRequestList.WaitsOnAuthor(_));
+        var waiting = shown.Any(PullRequestList.WaitsOnUser);
+        var tooltip = "Pull requests waiting on your review, and your own";
+        if (state.Settings.ShowOtherPullRequests)
+        {
+            tooltip = "Pull requests waiting on your review, your own, and others' in the repos you watch";
+        }
+
         return new(
             arrangement,
             state.ActivePane,
             [
                 new(Pane.Builds, "Builds", builds.Header, builds.FailingCount > 0, "The builds of every connection"),
-                new(Pane.PullRequests, "Pull requests", pullRequests.Header, waiting, "Pull requests waiting on your review, and your own")
+                new(Pane.PullRequests, "Pull requests", pullRequests.Header, waiting, tooltip)
             ]);
     }
 }

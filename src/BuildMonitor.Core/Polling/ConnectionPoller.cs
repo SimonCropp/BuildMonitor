@@ -830,10 +830,21 @@ sealed class ConnectionPoller
             return;
         }
 
+        // A refresh asks for others' too, which otherwise wait out their own slower interval.
+        if (everything)
+        {
+            context.Memory.Remove(OtherPullRequests.MemoryKey);
+        }
+
         IReadOnlyList<PullRequest> pullRequests;
         try
         {
-            pullRequests = await provider.FetchPullRequests(context, cancel);
+            pullRequests = await provider.FetchPullRequests(
+                context with
+                {
+                    WatchedRepos = PullRequestList.Watched(state, connection.Id)
+                },
+                cancel);
         }
         catch (Exception exception) when (!cancel.IsCancellationRequested)
         {

@@ -668,7 +668,64 @@ sealed class AzureDevOpsProvider : ProviderBase
         }
 
         context.Memory.Set(activityKey, remembered);
-        return [.. fetched.Select(_ => _.PullRequest)];
+        IReadOnlyList<PullRequest> own = [.. fetched.Select(_ => _.PullRequest)];
+        var others = await OtherPullRequests.Of(context, _ => FetchOthers(context, _, cancel), now, cancel);
+        return OtherPullRequests.Beside(own, others);
+    }
+
+    /// <summary>
+    /// Others' active pull requests in the watched Azure Repos repositories: one listing of each
+    /// project they are in, kept to the repositories watched, so a project of fifty repositories
+    /// costs one request rather than fifty. A project with more active than the listing's
+    /// <see cref="pullRequestsPerSearch"/> shows its newest.
+    /// <para>
+    /// Nothing more is asked of each, where the user's own cost two requests apiece: a busy
+    /// project's hundred would cost two hundred more, every <see cref="OtherPullRequests.Interval"/>,
+    /// out of the same quota as the builds. Their checks are the tray's own builds of their head
+    /// commit instead, by <see cref="BranchChecks"/>, their review is the votes the listing
+    /// carries without the policies, and their dates are when each was opened, which is what they
+    /// are ordered by. A repository on GitHub that a definition builds is not this connection's to
+    /// list.
+    /// </para>
+    /// </summary>
+    static async Task<IReadOnlyList<PullRequest>> FetchOthers(ProviderContext context, ImmutableArray<WatchedRepo> repos, Cancel cancel)
+    {
+        var root = context.Http.BaseAddress.ToString();
+        var ours = repos
+            .Where(_ => _.Project is {Length: > 0} &&
+                        _.Url.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var watched = ours
+            .Select(_ => _.Url)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var projects = ours
+            .Select(_ => _.Project!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        // A project deleted since its builds were listed answers with a 404, which leaves its
+        // repositories with none rather than failing the rest.
+        var listed = await Concurrently.Map(
+            projects,
+            (_, token) => GetOrNone(
+                context,
+                $"{Encode(_)}/_apis/git/pullrequests?searchCriteria.status=active&$top={pullRequestsPerSearch}&{apiVersion}",
+                AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsPullRequest,
+                token),
+            cancel);
+        var pullRequests = new List<PullRequest>();
+        foreach (var raw in listed.SelectMany(_ => _?.Value ?? []))
+        {
+            if (raw.Repository is not {Id.Length: > 0, Name.Length: > 0, Project.Name.Length: > 0} repository ||
+                !watched.Contains(RepoUrl(context, repository)))
+            {
+                continue;
+            }
+
+            pullRequests.Add(Mapped(context, raw, PullRequestRole.Other, PullRequestChecks.None, ReviewOf(raw, []), raw.CreationDate, raw.CreationDate));
+        }
+
+        return pullRequests;
     }
 
     /// <summary>
@@ -717,9 +774,26 @@ sealed class AzureDevOpsProvider : ProviderBase
         await Task.WhenAll(evaluationsTask, activityTask);
         var evaluations = (await evaluationsTask)?.Value ?? [];
         var activity = await activityTask;
-        var repoUrl = $"{context.Http.BaseAddress}{Encode(project.Name)}/_git/{Encode(repository.Name!)}";
+        var pullRequest = Mapped(context, raw, role, ChecksOf(evaluations), ReviewOf(raw, evaluations), activity.Updated, activity.Modified);
+        return (pullRequest, activity);
+    }
+
+    /// <summary>
+    /// The repository's page, as a build of it names it in <see cref="RepositoryLinks"/>, so
+    /// others' pull requests are kept to the repositories whose builds are watched by comparing the
+    /// two.
+    /// </summary>
+    static string RepoUrl(ProviderContext context, AzureDevOpsRepository repository) =>
+        $"{context.Http.BaseAddress}{Encode(repository.Project!.Name)}/_git/{Encode(repository.Name!)}";
+
+    static PullRequest Mapped(ProviderContext context, AzureDevOpsPullRequest raw, PullRequestRole role, PullRequestChecks checks, PullRequestReview review, DateTimeOffset updated, DateTimeOffset modified)
+    {
+        var repository = raw.Repository!;
+        var project = repository.Project!;
+        var number = raw.PullRequestId.ToString(CultureInfo.InvariantCulture);
+        var repoUrl = RepoUrl(context, repository);
         context.Identities.Add(raw.CreatedBy?.Id, raw.CreatedBy?.DisplayName);
-        var pullRequest = new PullRequest(
+        return new(
             context.Connection.Id,
             role,
             $"{project.Name}/{repository.Name}",
@@ -729,19 +803,18 @@ sealed class AzureDevOpsProvider : ProviderBase
             $"{repoUrl}/pullrequest/{number}",
             raw.CreatedBy?.DisplayName,
             raw.IsDraft,
-            ChecksOf(evaluations),
-            ReviewOf(raw, evaluations),
+            checks,
+            review,
             raw.MergeStatus == "conflicts",
             HeadName(raw.SourceRefName ?? ""),
             ForkOf(raw, repository),
             HeadName(raw.TargetRefName ?? ""),
             raw.CreationDate,
-            activity.Updated,
-            activity.Modified,
+            updated,
+            modified,
             // The policies are all Azure DevOps reports on: a team that builds every push rather
             // than through a build validation has its runs counted from the tray's own builds.
             raw.LastMergeSourceCommit?.CommitId);
-        return (pullRequest, activity);
     }
 
     /// <summary>

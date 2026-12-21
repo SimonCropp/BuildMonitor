@@ -39,13 +39,21 @@ public class PullRequestDeferTests
     }
 
     /// <summary>
-    /// A section's header stands for no one pull request, so it has none to put off.
+    /// A section's header stands for every pull request under it, so it puts them all off together,
+    /// as several picked out are.
     /// </summary>
     [Test]
-    public async Task AHeaderOffersNone()
+    public async Task AHeaderDefersEveryOneUnderIt()
     {
-        var state = MonitorSession.OpenPullRequestMenu(PullRequestFixtures.OnPullRequests(), 0);
-        await Assert.That(state.Menu!.Items.Any(_ => _.Command == CommandKind.Defer)).IsFalse();
+        var actions = new RecordingActions();
+        var pullRequests = PullRequestFixtures.OnPullRequests();
+        var header = PullRequestProjection.Rows(pullRequests)[0];
+        var state = Apply(pullRequests, new(RightClickedRow: 0), actions);
+        var item = state.Menu!.Items.ToList().FindIndex(_ => _.Label == $"Defer {header.Count} pull requests for 3 days");
+        state = Apply(state, new(ClickedMenuItem: item), actions);
+        await Assert.That(state.Status).IsEqualTo($"Deferred the {header.Count} pull requests for 3 days");
+        await Assert.That(actions.SavedSettings!.Deferrals.Select(_ => _.Key))
+            .IsEquivalentTo(header.Members.Select(_ => _.Url));
     }
 
     [Test]

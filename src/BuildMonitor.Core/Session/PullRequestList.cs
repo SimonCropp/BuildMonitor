@@ -16,6 +16,11 @@ static class PullRequestList
     /// turned off is served after. Each with the tray's own builds of its head commit counted in its
     /// checks, by <see cref="BranchChecks"/>, so one failing its branch's build is waiting on its
     /// author as one failing a check its host reports is.
+    /// <para>
+    /// Others' last, while <see cref="Settings.ShowOtherPullRequests"/> is on, by repository and
+    /// within each the newest first, whatever the order: Azure DevOps lists them with no date but
+    /// when each was opened, which is all they can be ordered by on both hosts alike.
+    /// </para>
     /// </summary>
     public static ImmutableArray<PullRequest> Shown(SessionState state)
     {
@@ -26,14 +31,21 @@ static class PullRequestList
 
         var filters = state.Settings.Filters;
         var deferrals = state.Settings.Deferrals;
+        var showOthers = state.Settings.ShowOtherPullRequests;
         var shown = BranchChecks.Of(state)
             .Where(_ => !Filters.ExcludesRepo(filters, _.RepoName) &&
-                        !Deferrals.HidesPullRequest(deferrals, _))
+                        !Deferrals.HidesPullRequest(deferrals, _) &&
+                        (showOthers || _.Role != PullRequestRole.Other))
             .ToList();
         var reviews = shown.Where(_ => _.Role == PullRequestRole.Review);
         var authored = shown
             .Where(_ => _.Role == PullRequestRole.Authored)
             .OrderByDescending(WaitsOnAuthor);
+        var others = shown
+            .Where(_ => _.Role == PullRequestRole.Other)
+            .OrderBy(_ => _.RepoName, StringComparer.OrdinalIgnoreCase)
+            .ThenByDescending(_ => _.Created)
+            .ThenBy(_ => _.Url, StringComparer.Ordinal);
         if (state.Settings.PullRequestOrder == PullRequestOrder.Modified)
         {
             return
@@ -43,7 +55,8 @@ static class PullRequestList
                     .ThenBy(_ => _.Url, StringComparer.Ordinal),
                 .. authored
                     .ThenByDescending(_ => _.Modified)
-                    .ThenBy(_ => _.Url, StringComparer.Ordinal)
+                    .ThenBy(_ => _.Url, StringComparer.Ordinal),
+                .. others
             ];
         }
 
@@ -54,7 +67,31 @@ static class PullRequestList
                 .ThenBy(_ => _.Url, StringComparer.Ordinal),
             .. authored
                 .ThenByDescending(_ => _.Updated)
-                .ThenBy(_ => _.Url, StringComparer.Ordinal)
+                .ThenBy(_ => _.Url, StringComparer.Ordinal),
+            .. others
+        ];
+    }
+
+    /// <summary>
+    /// The repositories of a connection's builds that the filters leave, for
+    /// <see cref="ProviderContext.WatchedRepos"/>: each once, in one order, so a listing of the same
+    /// ones holds. None while the option, or the pull requests as a whole, are off.
+    /// </summary>
+    public static ImmutableArray<WatchedRepo> Watched(SessionState state, string connectionId)
+    {
+        if (!state.Settings.ShowPullRequests ||
+            !state.Settings.ShowOtherPullRequests)
+        {
+            return [];
+        }
+
+        return
+        [
+            .. Filters.Apply(state.Settings.Filters, state.Builds.Where(_ => _.ConnectionId == connectionId))
+                .Where(_ => _.RepoUrl is {Length: > 0})
+                .Select(_ => new WatchedRepo(_.RepoName, _.RepoUrl!, _.Project))
+                .DistinctBy(_ => _.Url, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(_ => _.Url, StringComparer.OrdinalIgnoreCase)
         ];
     }
 
@@ -62,10 +99,15 @@ static class PullRequestList
     /// What a row's age counts from, which is what its section is ordered by: how long a review
     /// request has waited and how long since one of the user's own last moved, or under
     /// <see cref="PullRequestOrder.Modified"/>, how long since anything was pushed, said or
-    /// reviewed.
+    /// reviewed. Someone else's from when it was opened, whatever the order, as they are ordered.
     /// </summary>
     public static DateTimeOffset AgeFrom(Settings settings, PullRequest pullRequest)
     {
+        if (pullRequest.Role == PullRequestRole.Other)
+        {
+            return pullRequest.Created;
+        }
+
         if (settings.PullRequestOrder == PullRequestOrder.Modified)
         {
             return pullRequest.Modified;
@@ -97,6 +139,14 @@ static class PullRequestList
         pullRequest is {Role: PullRequestRole.Authored, Review: PullRequestReview.Required, Draft: false} &&
         !WaitsOnAuthor(pullRequest);
 
+    /// <summary>
+    /// Whether the user has something to do on it: review it, or move one of their own. What the
+    /// tab lights up for. Not someone else's, failing or not, which is its author's to move.
+    /// </summary>
+    public static bool WaitsOnUser(PullRequest pullRequest) =>
+        pullRequest.Role == PullRequestRole.Review ||
+        (pullRequest.Role == PullRequestRole.Authored && WaitsOnAuthor(pullRequest));
+
     public static PullRequestSection SectionOf(PullRequest pullRequest)
     {
         if (pullRequest.Role == PullRequestRole.Review)
@@ -104,6 +154,16 @@ static class PullRequestList
             return PullRequestSection.Review;
         }
 
-        return WaitsOnReview(pullRequest) ? PullRequestSection.Waiting : PullRequestSection.Yours;
+        if (pullRequest.Role == PullRequestRole.Other)
+        {
+            return PullRequestSection.Others;
+        }
+
+        if (WaitsOnReview(pullRequest))
+        {
+            return PullRequestSection.Waiting;
+        }
+
+        return PullRequestSection.Yours;
     }
 }

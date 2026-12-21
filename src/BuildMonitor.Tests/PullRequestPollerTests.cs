@@ -46,8 +46,15 @@ public class PullRequestPollerTests
         return (host, secrets);
     }
 
+    // The searches for the user's own, not the query of others' in the repositories watched,
+    // which goes to the same address on its own interval.
     static int Searches(FakeHttpHandler handler) =>
-        handler.Requests.Count(_ => _.StartsWith($"POST {graphUrl}", StringComparison.Ordinal));
+        handler.Requests.Count(_ => _.StartsWith($"POST {graphUrl}", StringComparison.Ordinal) &&
+                                    _.Contains("search(", StringComparison.Ordinal));
+
+    static int OthersQueries(FakeHttpHandler handler) =>
+        handler.Requests.Count(_ => _.StartsWith($"POST {graphUrl}", StringComparison.Ordinal) &&
+                                    _.Contains("repository(", StringComparison.Ordinal));
 
     [Test]
     public async Task AWatchingPollBringsThePullRequests()
@@ -133,5 +140,53 @@ public class PullRequestPollerTests
 
         await poller.PollOnce(Cancel.None);
         await Assert.That(Searches(handler)).IsEqualTo(3);
+    }
+
+    /// <summary>
+    /// Others' in the repositories watched are asked for with the first poll, then only once their
+    /// slower interval has passed, while a refresh asks at once.
+    /// </summary>
+    [Test]
+    public async Task OthersWaitForTheirIntervalButNotForARefresh()
+    {
+        var (host, secrets) = Setup();
+        var handler = Handler();
+        var now = Fixtures.Now;
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, new(), handler, null, () => now);
+
+        await poller.PollDue(Cancel.None);
+        await Assert.That(OthersQueries(handler)).IsEqualTo(1);
+        await Assert.That(handler.Requests.Single(_ => _.Contains("repository(", StringComparison.Ordinal)))
+            .Contains("""repository(owner:\u0022VerifyTests\u0022,name:\u0022DiffEngine\u0022)""");
+
+        now += ConnectionPoller.PullRequestFloor;
+        await poller.PollDue(Cancel.None);
+        await Assert.That(Searches(handler)).IsEqualTo(2);
+        await Assert.That(OthersQueries(handler)).IsEqualTo(1);
+
+        await poller.PollOnce(Cancel.None);
+        await Assert.That(OthersQueries(handler)).IsEqualTo(2);
+    }
+
+    /// <summary>
+    /// With the option off, no repository is asked of.
+    /// </summary>
+    [Test]
+    public async Task OthersOffAsksForNone()
+    {
+        var (host, secrets) = Setup();
+        host.Mutate(_ => _ with
+        {
+            Settings = _.Settings with
+            {
+                ShowOtherPullRequests = false
+            }
+        });
+        var handler = Handler();
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, new(), handler, null, () => Fixtures.Now);
+
+        await poller.PollDue(Cancel.None);
+        await Assert.That(Searches(handler)).IsEqualTo(1);
+        await Assert.That(OthersQueries(handler)).IsEqualTo(0);
     }
 }

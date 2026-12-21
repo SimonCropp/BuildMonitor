@@ -974,6 +974,10 @@ sealed class GitHubProvider : ProviderBase
     /// fails. A connection named for one owner is about that owner's repositories, as discovery
     /// is, and keeps only theirs.
     /// </para>
+    /// <para>
+    /// Others' in the repositories watched follow, from <see cref="FetchOthers"/> through
+    /// <see cref="OtherPullRequests"/>, on their own slower interval.
+    /// </para>
     /// </summary>
     public override async Task<IReadOnlyList<PullRequest>> FetchPullRequests(ProviderContext context, Cancel cancel)
     {
@@ -998,7 +1002,8 @@ sealed class GitHubProvider : ProviderBase
         var pullRequests = new List<PullRequest>();
         Add(response.Data?.Review, PullRequestRole.Review);
         Add(response.Data?.Authored, PullRequestRole.Authored);
-        return pullRequests;
+        var others = await OtherPullRequests.Of(context, _ => FetchOthers(context, _, cancel), DateTimeOffset.UtcNow, cancel);
+        return OtherPullRequests.Beside(pullRequests, others);
 
         void Add(GitHubGraphSearch? search, PullRequestRole role)
         {
@@ -1019,6 +1024,104 @@ sealed class GitHubProvider : ProviderBase
                 pullRequests.Add(PullRequestOf(context.Connection.Id, role, node, repository));
             }
         }
+    }
+
+    /// <summary>
+    /// The most of one repository's others a request lists, the newest first. A repository with
+    /// more open than this is past reading in a tray, and each one asked for costs a share of a
+    /// point whether it is there or not.
+    /// </summary>
+    public const int OthersPerRepository = 20;
+
+    /// <summary>
+    /// The most repositories one request asks of: a connection watching hundreds asks in several,
+    /// each well under what GitHub allows one query to cost.
+    /// </summary>
+    public const int RepositoriesPerRequest = 50;
+
+    /// <summary>
+    /// The open pull requests of each watched repository, under an alias each in one GraphQL
+    /// request, with the fields the user's own are asked for, so they are drawn alike. A search
+    /// naming every repository would cost less, but it is cut off at 256 characters, which a
+    /// dozen names fill, and one busy repository would take the whole of its page. This costs
+    /// about a point for every five repositories, every <see cref="OtherPullRequests.Interval"/>.
+    /// <para>
+    /// A repository the token may not see, or gone since its builds were listed, is a null beside
+    /// an error, and the rest still arrive, as in the searches. Each one's own and those asked of
+    /// the user come back too, and <see cref="OtherPullRequests.Beside"/> drops them.
+    /// </para>
+    /// </summary>
+    async Task<IReadOnlyList<PullRequest>> FetchOthers(ProviderContext context, ImmutableArray<WatchedRepo> repos, Cancel cancel)
+    {
+        var named = new List<(string Owner, string Name)>();
+        foreach (var repo in repos)
+        {
+            // Put in the query as written, so a name GitHub would not have given a repository is
+            // left out rather than trusted inside quotes.
+            if (repo.Name.Split('/') is [{Length: > 0} owner, {Length: > 0} name] &&
+                Plain(owner) &&
+                Plain(name))
+            {
+                named.Add((owner, name));
+            }
+        }
+
+        var pullRequests = new List<PullRequest>();
+        foreach (var chunk in named.Chunk(RepositoriesPerRequest))
+        {
+            var body = HttpJson.Json(new(OthersQuery(chunk)), GitHubGraphContext.Default.GitHubGraphRequest);
+            var response = await context.Http.Send(HttpMethod.Post, GraphPath(context.Connection), body, GitHubGraphContext.Default.GitHubGraphRepositoriesResponse, cancel);
+            if (response.Errors is {Count: > 0} errors)
+            {
+                if (errors.Any(_ => _.Type == "RATE_LIMITED"))
+                {
+                    throw new RateLimitException(null);
+                }
+
+                if (response.Data is null)
+                {
+                    throw new HttpRequestException($"Listing others' pull requests failed: {errors[0].Message}");
+                }
+
+                Log.Warning("Listing others' pull requests on {Connection} left {Count} out: {Error}", context.Connection.Name, errors.Count, errors[0].Message);
+            }
+
+            if (response.Data is not { } data)
+            {
+                continue;
+            }
+
+            foreach (var repository in data.Values)
+            {
+                foreach (var node in repository?.PullRequests?.Nodes ?? [])
+                {
+                    if (node is {Url.Length: > 0, Repository: { } listed})
+                    {
+                        pullRequests.Add(PullRequestOf(context.Connection.Id, PullRequestRole.Other, node, listed));
+                    }
+                }
+            }
+        }
+
+        return pullRequests;
+    }
+
+    static bool Plain(string part) =>
+        part.All(_ => char.IsAsciiLetterOrDigit(_) || _ is '-' or '_' or '.');
+
+    static string OthersQuery(IReadOnlyList<(string Owner, string Name)> repos)
+    {
+        var builder = new StringBuilder("query{");
+        for (var index = 0; index < repos.Count; index++)
+        {
+            var (owner, name) = repos[index];
+            builder.Append(CultureInfo.InvariantCulture, $"r{index}:repository(owner:\"{owner}\",name:\"{name}\"){{pullRequests(states:OPEN,first:{OthersPerRepository},orderBy:{{field:CREATED_AT,direction:DESC}}){{nodes{{...pr}}}}}}");
+        }
+
+        builder.Append("}fragment pr on PullRequest{");
+        builder.Append(pullRequestFields);
+        builder.Append('}');
+        return builder.ToString();
     }
 
     static PullRequest PullRequestOf(string connectionId, PullRequestRole role, GitHubGraphPullRequest node, GitHubGraphRepository repository)

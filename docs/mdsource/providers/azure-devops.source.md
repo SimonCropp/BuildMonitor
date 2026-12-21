@@ -25,6 +25,7 @@ The active pull requests of the organization, or of the connection's project, th
 
  * Checks are the pull request's build validation and status policies: failing if any is rejected, running if any is queued or running, and passing if any is approved.
  * The review is sent back where any reviewer voted Waiting for author or Rejected, required where a reviewer policy is not yet met or a required reviewer has not approved, and approved where a reviewer policy passes or anyone approved.
+ * [Others' pull requests](../options.md#show-others-pull-requests-in-watched-repos) in the watched Azure Repos repositories are one listing of each project they are in, at most every five minutes, with nothing asked of each: their checks are the watched builds of the commit their branch is at, their review the votes in the listing, and their age when each was opened.
  * Each pull request costs a request on top of the two searches for its policy evaluations, and another for its threads, which hold its pushes and votes beside its comments. The threads are read again only once the list shows a push or a changed vote or reviewer, or ten minutes after they were last read, so a poll where nothing moved costs the evaluations alone. A comment shows nowhere in the list, so one that comes without a push or a vote takes up to ten minutes to move its row, or to end a deferral of it.
 
 

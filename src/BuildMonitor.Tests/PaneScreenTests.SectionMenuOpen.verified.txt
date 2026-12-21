@@ -2,18 +2,18 @@
 | [Builds: 6 pipelines, 1 failing, 4 running] [*Pull requests: 2 to review, 3 yours, 2 waiting*] Filter: [           > |
 +----------------------------------------------------------------------------------------------------------------------+
 | >   [-] To review                  2 pull requests                                                                   |
-|   +----------+ll          review   #301 Add Lock polyfill                           1d   octocat                     |
-|   | Collapse |            changes  #1412 Scrub inline guids                         3h   jdoe                        |
-|   | Refresh  |                     3 pull requests                                                                   |
-|   +----------+gine        conflict #640 Tray rewrite                                5d                               |
-|         BuildMonitor      draft    #171 Draft: Pull request pane                    1h                               |
-|   +     Verify            approved #1409 Async scrubbers                            2h                               |
-|     [+] Waiting on review          2 pull requests                                                                   |
-|                                                                                                                      |
-|                                                                                                                      |
-|                                                                                                                      |
-|                                                                                                                      |
-|                                                                                                                      |
+|   +----------------------------------+1 Add Lock polyfill                           1d   octocat                     |
+|   | Open 2 pull requests             |12 Scrub inline guids                         3h   jdoe                        |
+|   | Open 2 repos                     |ull requests                                                                   |
+|   | Copy 2 pull request URLs         |0 Tray rewrite                                5d                               |
+|   |----------------------------------|1 Draft: Pull request pane                    1h                               |
+|   | Collapse                         |09 Async scrubbers                            2h                               |
+|   | Refresh                          |ull requests                                                                   |
+|   |----------------------------------|                                                                               |
+|   | Defer 2 pull requests for 1 day  |                                                                               |
+|   | Defer 2 pull requests for 3 days |                                                                               |
+|   | Defer 2 pull requests for 7 days |                                                                               |
+|   +----------------------------------+                                                                               |
 |                                                                                                                      |
 |                                                                                                                      |
 |                                                                                                                      |

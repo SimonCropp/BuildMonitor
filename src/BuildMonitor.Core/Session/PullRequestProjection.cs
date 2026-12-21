@@ -1,8 +1,9 @@
 /// <summary>
 /// The rows of the pull request list: <see cref="PullRequestList.Shown"/>, narrowed by the filter
-/// box, under a header for each section that has any. The one rule every reader of
-/// <see cref="SessionState.PullRequestPosition"/> goes through, as <see cref="RowProjection"/> is
-/// for the builds.
+/// box, under a header for each section that has any, and others' under one for each repository,
+/// beside the sections rather than inside one, since no head draws a header inside another. The
+/// one rule every reader of <see cref="SessionState.PullRequestPosition"/> goes through, as
+/// <see cref="RowProjection"/> is for the builds.
 /// <para>
 /// Handed back while the state holds the same instances of what it read, for the reason the
 /// builds' rows are: the clock rebuilds the screen every second the window is open, and every
@@ -22,7 +23,7 @@ static class PullRequestProjection
         }
 
         var rows = Project(state);
-        last = new(BranchChecks.Of(state), state.Settings, state.Search, state.ClosedSections, rows);
+        last = new(BranchChecks.Of(state), state.Settings, state.Search, state.ClosedSections, state.OpenedOtherRepos, rows);
         return rows;
     }
 
@@ -36,29 +37,65 @@ static class PullRequestProjection
         foreach (var section in (PullRequestSection[]) [PullRequestSection.Review, PullRequestSection.Yours, PullRequestSection.Waiting])
         {
             // In the order Shown puts them, which within the user's own is those waiting on them first.
-            var members = shown.Where(_ => PullRequestList.SectionOf(_) == section).ToList();
-            if (members.Count == 0)
-            {
-                continue;
-            }
-
+            ImmutableArray<PullRequest> members = [.. shown.Where(_ => PullRequestList.SectionOf(_) == section)];
             // A filter typed opens a closed section, as it lifts a build out of its closed group:
             // a match hidden under a header reads as no match.
             var expanded = search.Length > 0 ||
                            !state.ClosedSections.Contains(section);
-            rows.Add(new(RowKind.Group, section, null, members.Count, expanded));
-            if (!expanded)
-            {
-                continue;
-            }
+            Add(rows, section, MonitorSession.SectionName(section), members, expanded, null);
+        }
 
-            foreach (var pullRequest in members)
-            {
-                rows.Add(new(RowKind.Member, section, pullRequest));
-            }
+        // Shown puts them in order of repository, so each one's run together.
+        var others = shown
+            .Where(_ => _.Role == PullRequestRole.Other)
+            .GroupBy(_ => _.RepoName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var shortNames = others
+            .GroupBy(_ => BuildExtensions.ShortRepoName(_.Key), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(_ => _.Key, _ => _.Count(), StringComparer.OrdinalIgnoreCase);
+        foreach (var repo in others)
+        {
+            var expanded = search.Length > 0 ||
+                           state.OpenedOtherRepos.Contains(repo.Key);
+            Add(rows, PullRequestSection.Others, OthersName(repo.Key, shortNames), [.. repo], expanded, repo.Key);
         }
 
         return rows.ToImmutable();
+    }
+
+    static void Add(ImmutableArray<PullRequestRow>.Builder rows, PullRequestSection section, string name, ImmutableArray<PullRequest> members, bool expanded, string? repo)
+    {
+        if (members.IsEmpty)
+        {
+            return;
+        }
+
+        rows.Add(new(RowKind.Group, section, null, name, members, expanded, repo));
+        if (!expanded)
+        {
+            return;
+        }
+
+        foreach (var pullRequest in members)
+        {
+            rows.Add(new(RowKind.Member, section, pullRequest, name, Repo: repo));
+        }
+    }
+
+    /// <summary>
+    /// What a header of one repository's others is called: the repository by the short name its
+    /// rows go by, or by its whole name where another header would share the short one, as two
+    /// owners' forks of one project do.
+    /// </summary>
+    static string OthersName(string repo, IReadOnlyDictionary<string, int> shortNames)
+    {
+        var name = BuildExtensions.ShortRepoName(repo);
+        if (shortNames.GetValueOrDefault(name) > 1)
+        {
+            name = repo;
+        }
+
+        return $"Others · {name}";
     }
 
     /// <summary>

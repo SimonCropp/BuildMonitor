@@ -1241,7 +1241,7 @@ static class MonitorSession
             }
 
             if (other is {PullRequest: null} &&
-                other.Section == row.Section)
+                other.SameHeader(row))
             {
                 return candidate;
             }
@@ -1251,24 +1251,46 @@ static class MonitorSession
     }
 
     /// <summary>
-    /// Opens a section of the pull request list or closes it, and selects its header, since the
-    /// rows under the cursor change either way and a pull request's row would vanish on closing.
+    /// Opens a section of the pull request list or closes it, by the one header it has.
     /// </summary>
-    public static SessionState ToggleSection(SessionState state, PullRequestSection section)
+    public static SessionState ToggleSection(SessionState state, PullRequestSection section) =>
+        ToggleSection(state, new PullRequestRow(RowKind.Group, section, null, SectionName(section)));
+
+    /// <summary>
+    /// Opens a header of the pull request list or closes it, a section's or one repository's
+    /// others', and selects it, since the rows under the cursor change either way and a pull
+    /// request's row would vanish on closing. <paramref name="row"/> is the header or a row under
+    /// it.
+    /// </summary>
+    public static SessionState ToggleSection(SessionState state, PullRequestRow row)
     {
-        var opened = state.ClosedSections.Remove(section);
-        var closed = ReferenceEquals(opened, state.ClosedSections)
-            ? state.ClosedSections.Add(section)
-            : opened;
-        var next = state with
+        SessionState next;
+        if (row is {Section: PullRequestSection.Others, Repo: { } repo})
         {
-            ClosedSections = closed
-        };
+            var shut = state.OpenedOtherRepos.Remove(repo);
+            next = state with
+            {
+                OpenedOtherRepos = ReferenceEquals(shut, state.OpenedOtherRepos)
+                    ? state.OpenedOtherRepos.Add(repo)
+                    : shut
+            };
+        }
+        else
+        {
+            var opened = state.ClosedSections.Remove(row.Section);
+            next = state with
+            {
+                ClosedSections = ReferenceEquals(opened, state.ClosedSections)
+                    ? state.ClosedSections.Add(row.Section)
+                    : opened
+            };
+        }
+
         var rows = PullRequestProjection.Rows(next);
         for (var index = 0; index < rows.Length; index++)
         {
             if (rows[index] is {PullRequest: null} header &&
-                header.Section == section)
+                header.SameHeader(row))
             {
                 return SelectPullRequestRow(next, index);
             }
@@ -1282,7 +1304,8 @@ static class MonitorSession
     /// links and chips do, its URL to copy, the deferrals a failed build's row offers, and the
     /// excludes a build's row offers for its repository, which take its builds with it: the filters
     /// are one list for both. Nothing that changes a service's builds, since a pull request's row
-    /// stands for none.
+    /// stands for none. A header's is that of every pull request under it, as if each were picked
+    /// out, so one repository's others can be opened, deferred or excluded together.
     /// </summary>
     public static SessionState OpenPullRequestMenu(SessionState state, int row)
     {
@@ -1308,7 +1331,18 @@ static class MonitorSession
         var items = ImmutableArray.CreateBuilder<MenuItem>();
         if (target.PullRequest is not { } pullRequest)
         {
-            items.Add(new(target.Expanded ? "Collapse" : "Expand", CommandKind.ToggleGroup));
+            MenuItem toggle = new(target.Expanded ? "Collapse" : "Expand", CommandKind.ToggleGroup);
+            // A header stands for its pull requests, open or closed, so its menu is theirs, as it
+            // would be with every one of them picked out, beside the collapse that is its own.
+            if (!target.Members.IsDefaultOrEmpty)
+            {
+                return SelectPullRequestRow(state, row) with
+                {
+                    Menu = new(row, MarkedPullRequestItems(state, target.Members, toggle), Pane: Pane.PullRequests)
+                };
+            }
+
+            items.Add(toggle);
             items.Add(new("Refresh", CommandKind.Refresh));
         }
         else
@@ -1327,7 +1361,7 @@ static class MonitorSession
                 items.Add(new("Clone in GitHub Desktop", CommandKind.CloneRepo));
             }
 
-            items.Add(new($"Collapse {SectionName(target.Section)}", CommandKind.ToggleGroup));
+            items.Add(new($"Collapse {target.Name}", CommandKind.ToggleGroup));
             items.Add(new("Refresh", CommandKind.Refresh));
             foreach (var days in Deferrals.Days)
             {
@@ -1354,8 +1388,9 @@ static class MonitorSession
     /// its clone, and the collapse of its section, which several can span. The directory and the
     /// excludes are offered where they all share one, since one filter has to drop every one of
     /// them, and opening one of several checkouts would be opening one picked at random.
+    /// <paramref name="toggle"/> is a header's own collapse, where the pull requests are a header's.
     /// </summary>
-    static ImmutableArray<MenuItem> MarkedPullRequestItems(SessionState state, ImmutableArray<PullRequest> pullRequests)
+    static ImmutableArray<MenuItem> MarkedPullRequestItems(SessionState state, ImmutableArray<PullRequest> pullRequests, MenuItem? toggle = null)
     {
         var items = ImmutableArray.CreateBuilder<MenuItem>();
         items.Add(new($"Open {ScreenBuilder.Plural(pullRequests.Length, "pull request")}", CommandKind.OpenPullRequest));
@@ -1365,6 +1400,11 @@ static class MonitorSession
         if (PullRequestChips.SharedDirectory(state, pullRequests) is not null)
         {
             items.Add(new("Open directory", CommandKind.OpenRepoDirectory));
+        }
+
+        if (toggle is not null)
+        {
+            items.Add(toggle);
         }
 
         items.Add(new("Refresh", CommandKind.Refresh));
@@ -1412,13 +1452,15 @@ static class MonitorSession
     }
 
     /// <summary>
-    /// What a section's header calls it, and its menu's Collapse.
+    /// What a section's header calls it, and its menu's Collapse. Each repository's others are
+    /// named for it, by <see cref="PullRequestProjection"/>.
     /// </summary>
     public static string SectionName(PullRequestSection section) =>
         section switch
         {
             PullRequestSection.Review => "To review",
             PullRequestSection.Yours => "Yours",
+            PullRequestSection.Others => "Others",
             _ => "Waiting on review"
         };
 
@@ -1523,6 +1565,7 @@ static class MonitorSession
         values[FormFields.GroupByOrg] = Flag(settings.GroupByOrg);
         values[FormFields.RecentPasses] = settings.RecentPasses.ToString();
         values[FormFields.ShowPullRequests] = Flag(settings.ShowPullRequests);
+        values[FormFields.ShowOtherPullRequests] = Flag(settings.ShowOtherPullRequests);
         values[FormFields.PullRequestOrder] = settings.PullRequestOrder.ToString();
         values[FormFields.Theme] = settings.Theme.ToString();
         values[FormFields.PollInterval] = settings.PollIntervalSeconds.ToString();
@@ -2842,8 +2885,18 @@ static class MonitorSession
             return state;
         }
 
-        var others = state.PullRequests
+        // One another connection lists as someone else's gives way to this one listing it as the
+        // user's, whichever was polled first: an account that is not the user's can watch the
+        // repository the user's account was asked to review in.
+        var theirs = pullRequests
+            .Where(_ => _.Role != PullRequestRole.Other)
+            .Select(_ => _.Url)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var elsewhere = state.PullRequests
             .Where(_ => _.ConnectionId != connectionId)
+            .ToList();
+        var others = elsewhere
+            .Where(_ => _.Role != PullRequestRole.Other || !theirs.Contains(_.Url))
             .ToList();
         var listed = others
             .Select(_ => _.Url)
@@ -2853,6 +2906,7 @@ static class MonitorSession
             .ToList();
         var polled = state.PullRequestPolls.GetValueOrDefault(connectionId);
         if (polled is {Error: null} &&
+            others.Count == elsewhere.Count &&
             own.SequenceEqual(state.PullRequests.Where(_ => _.ConnectionId == connectionId)))
         {
             return state;

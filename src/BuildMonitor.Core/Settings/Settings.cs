@@ -23,6 +23,15 @@ record Settings
     public bool ShowPullRequests { get; init; } = true;
 
     /// <summary>
+    /// Also lists the open pull requests of other people in the repositories the builds list
+    /// watches, under a closed header for each repository, at most every
+    /// <see cref="OtherPullRequests.Interval"/>. On by default, and only while
+    /// <see cref="ShowPullRequests"/> is: those of a busy repository are worth a glance before its
+    /// build goes red, and the repositories they come from are already the ones being watched.
+    /// </summary>
+    public bool ShowOtherPullRequests { get; init; } = true;
+
+    /// <summary>
     /// What the pull requests are ordered by within each section. <see cref="PullRequestOrder.Created"/>,
     /// the first value, is the default, so a file written before this existed reads as the order it
     /// was shown in then.

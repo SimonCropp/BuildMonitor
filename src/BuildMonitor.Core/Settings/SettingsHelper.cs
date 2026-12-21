@@ -51,6 +51,15 @@ static class SettingsHelper
             };
         }
 
+        // And again for the others' pull requests, which are on by default too.
+        if (!Names(json, nameof(Settings.ShowOtherPullRequests)))
+        {
+            settings = settings with
+            {
+                ShowOtherPullRequests = new Settings().ShowOtherPullRequests
+            };
+        }
+
         // Same reason, and a string's type default is null rather than the empty its initializer
         // says: a file written before CodeDirectory existed would put a null through the options
         // page and into the form, where everything downstream takes it for a string. The property

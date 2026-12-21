@@ -222,4 +222,45 @@ public class AzureDevOpsPullRequestTests
         var context = ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso"));
         await Assert.That(async () => await ProviderTestHelpers.Provider("azure-devops").FetchPullRequests(context, Cancel.None)).Throws<HttpRequestException>();
     }
+
+    const string projectListing = $"{organization}/Web/_apis/git/pullrequests?searchCriteria.status=active&$top=100&api-version=7.1";
+
+    const string docsRepository = """{"id":"r2","name":"Docs","project":{"id":"p1","name":"Web"}}""";
+
+    /// <summary>
+    /// Others' in the watched repositories: one listing of the project they are in, kept to the
+    /// repositories watched, and nothing asked of each. One asked of the user, and the user's own,
+    /// are those rather than someone else's; one in a repository nobody watches is left out; and
+    /// a repository on GitHub that a definition builds is not this connection's to list.
+    /// </summary>
+    [Test]
+    public async Task OthersInTheWatchedRepositories()
+    {
+        var handler = Handler()
+            .Get(
+                projectListing,
+                $$$"""
+                {"count":4,"value":[
+                  {"pullRequestId":30,"status":"active","title":"Faster startup","isDraft":false,"mergeStatus":"succeeded","sourceRefName":"refs/heads/startup","targetRefName":"refs/heads/main","creationDate":"2026-01-01T08:00:00Z","createdBy":{"id":"ana","displayName":"Ana"},"repository":{{{webRepository}}},"reviewers":[{"id":"other","vote":-10}],"lastMergeSourceCommit":{"commitId":"a30"} },
+                  {"pullRequestId":31,"status":"active","title":"Typo","isDraft":false,"mergeStatus":"succeeded","sourceRefName":"refs/heads/typo","targetRefName":"refs/heads/main","creationDate":"2026-01-01T08:00:00Z","createdBy":{"id":"ana","displayName":"Ana"},"repository":{{{docsRepository}}},"reviewers":[]},
+                  {"pullRequestId":12,"status":"active","title":"Scrub inline guids","isDraft":false,"mergeStatus":"succeeded","sourceRefName":"refs/heads/scrub-guids","targetRefName":"refs/heads/main","creationDate":"2025-12-29T10:00:00Z","createdBy":{"id":"jd","displayName":"Jane Doe"},"repository":{{{webRepository}}},"reviewers":[{"id":"me","vote":0}]},
+                  {"pullRequestId":21,"status":"active","title":"Add Lock polyfill","isDraft":false,"mergeStatus":"queued","sourceRefName":"refs/heads/lock","targetRefName":"refs/heads/main","creationDate":"2025-12-20T10:00:00Z","createdBy":{"id":"me","displayName":"Simon"},"repository":{{{webRepository}}},"reviewers":[]}
+                ]}
+                """);
+        var context = ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso")) with
+        {
+            WatchedRepos =
+            [
+                new("Web", $"{organization}/Web/_git/Web", "Web"),
+                new("Polyfill", "https://github.com/SimonCropp/Polyfill", "Web")
+            ]
+        };
+        var pullRequests = await ProviderTestHelpers.Provider("azure-devops").FetchPullRequests(context, Cancel.None);
+        await Verify(new
+        {
+            others = pullRequests.Where(_ => _.Role == PullRequestRole.Other),
+            mine = pullRequests.Where(_ => _.Role != PullRequestRole.Other).Select(_ => $"{_.Role} {_.Number}"),
+            handler.Requests
+        });
+    }
 }

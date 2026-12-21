@@ -148,8 +148,10 @@ sealed class MonitorTools(IProtocolClient client)
             return list;
         }
 
+        // Not others', which the list leaves out, so asking for them would answer none.
         if (!Enum.TryParse<PullRequestRole>(role.Trim(), ignoreCase: true, out var parsed) ||
-            !Enum.IsDefined(parsed))
+            !Enum.IsDefined(parsed) ||
+            parsed == PullRequestRole.Other)
         {
             throw new InvalidOperationException($"Unknown role {role}: pass review or authored, or nothing for both.");
         }

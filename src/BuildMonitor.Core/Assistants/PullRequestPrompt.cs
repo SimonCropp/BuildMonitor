@@ -56,6 +56,11 @@ static class PullRequestPrompt
             return "A pull request the user was asked to review. Review it.";
         }
 
+        if (pullRequest.Role == PullRequestRole.Other)
+        {
+            return "Someone else's pull request, in a repository the user watches. Review it.";
+        }
+
         if (!Triages(pullRequest))
         {
             return "The user's own pull request. Review it as a reviewer would.";

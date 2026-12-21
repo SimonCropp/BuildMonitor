@@ -277,12 +277,15 @@ static class Snapshot
 
     /// <summary>
     /// The pull requests in the order the list shows them, and the connections that could not say
-    /// what is waiting: one not polled yet, or whose last poll failed.
+    /// what is waiting: one not polled yet, or whose last poll failed. Not others', which wait on
+    /// nobody here: an assistant asked what to review would otherwise be handed every open pull
+    /// request of every repository watched.
     /// </summary>
     public static PullRequestListDto PullRequests(SessionState state)
     {
         var watching = state.Settings.ShowPullRequests;
         var pullRequests = PullRequestList.Shown(state)
+            .Where(_ => _.Role != PullRequestRole.Other)
             .Select(_ => PullRequest(state, _))
             .ToList();
         if (!watching)

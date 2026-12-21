@@ -5,6 +5,7 @@
 class FakeHttpHandler : HttpMessageHandler
 {
     Dictionary<string, FakeResponse> responses = new(StringComparer.OrdinalIgnoreCase);
+    List<(string Key, string Contains, FakeResponse Response)> byBody = [];
 
     public List<string> Requests { get; } = [];
     public List<HttpRequestHeaders> RequestHeaders { get; } = [];
@@ -12,6 +13,17 @@ class FakeHttpHandler : HttpMessageHandler
     public FakeHttpHandler Map(string method, string url, string body, HttpStatusCode status = HttpStatusCode.OK, params (string Name, string Value)[] headers)
     {
         responses[$"{method} {url}"] = new(status, body, headers);
+        return this;
+    }
+
+    /// <summary>
+    /// A response for the requests to one address whose body holds <paramref name="contains"/>,
+    /// ahead of <see cref="Map"/>'s: GraphQL takes every query at one address, and tells them apart
+    /// only by what is sent. The last mapped that matches wins.
+    /// </summary>
+    public FakeHttpHandler MapWhen(string method, string url, string contains, string body)
+    {
+        byBody.Add(($"{method} {url}", contains, new(HttpStatusCode.OK, body, [])));
         return this;
     }
 
@@ -45,12 +57,13 @@ class FakeHttpHandler : HttpMessageHandler
     {
         var url = request.RequestUri!.ToString();
         var line = $"{request.Method} {url}";
+        var sent = "";
         if (request.Content is not null)
         {
-            var body = await request.Content.ReadAsStringAsync(cancel);
-            if (body.Length > 0)
+            sent = await request.Content.ReadAsStringAsync(cancel);
+            if (sent.Length > 0)
             {
-                line += $"\n  {body}";
+                line += $"\n  {sent}";
             }
         }
 
@@ -65,7 +78,10 @@ class FakeHttpHandler : HttpMessageHandler
         }
 
         var key = $"{request.Method} {url}";
-        if (!responses.TryGetValue(key, out var response))
+        var response = byBody.LastOrDefault(_ => string.Equals(_.Key, key, StringComparison.OrdinalIgnoreCase) &&
+                                                 sent.Contains(_.Contains, StringComparison.Ordinal)).Response;
+        if (response is null &&
+            !responses.TryGetValue(key, out response))
         {
             var withoutQuery = url.IndexOf('?') is var index and >= 0 ? url[..index] : url;
             if (!responses.TryGetValue($"{request.Method} {withoutQuery}", out response))

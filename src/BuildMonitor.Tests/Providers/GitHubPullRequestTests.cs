@@ -1,5 +1,8 @@
+using System.Text.RegularExpressions;
+
 /// <summary>
-/// The pull requests waiting on the user, from the one GraphQL request that asks for both kinds.
+/// The pull requests waiting on the user, from the one GraphQL request that asks for both kinds,
+/// and others' in the repositories watched, from one more on its own interval.
 /// </summary>
 public class GitHubPullRequestTests
 {
@@ -37,6 +40,106 @@ public class GitHubPullRequestTests
             pullRequests,
             handler.Requests
         });
+    }
+
+    const string othersAnswer =
+        """
+        {"data":{
+          "r0":null,
+          "r1":{"pullRequests":{"nodes":[
+            {"number":1500,"title":"Faster scrubbing","url":"https://github.com/VerifyTests/Verify/pull/1500","isDraft":false,"createdAt":"2026-01-01T08:00:00Z","updatedAt":"2026-01-01T09:00:00Z","reviewDecision":"REVIEW_REQUIRED","mergeable":"MERGEABLE","headRefName":"faster","baseRefName":"main","author":{"login":"octocat"},"repository":{"nameWithOwner":"VerifyTests/Verify","url":"https://github.com/VerifyTests/Verify"},"headRepository":{"nameWithOwner":"VerifyTests/Verify"},"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}},
+            {"number":1412,"title":"Scrub inline guids","url":"https://github.com/VerifyTests/Verify/pull/1412","isDraft":false,"createdAt":"2025-12-29T10:00:00Z","updatedAt":"2026-01-01T09:00:00Z","reviewDecision":"CHANGES_REQUESTED","mergeable":"MERGEABLE","headRefName":"scrub-guids","baseRefName":"main","author":{"login":"jdoe"},"repository":{"nameWithOwner":"VerifyTests/Verify","url":"https://github.com/VerifyTests/Verify"},"headRepository":{"nameWithOwner":"jdoe/Verify"},"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}},
+            null
+          ]}}
+        },
+        "errors":[{"type":"NOT_FOUND","message":"Could not resolve to a Repository with the name 'SimonCropp/Gone'."}]}
+        """;
+
+    static ProviderContext Watching(FakeHttpHandler handler) =>
+        ProviderTestHelpers.Context("github", handler) with
+        {
+            WatchedRepos =
+            [
+                new("SimonCropp/Gone", "https://github.com/SimonCropp/Gone", null),
+                new("VerifyTests/Verify", "https://github.com/VerifyTests/Verify", null),
+                new("bad\"owner/Name", "https://github.com/bad/Name", null)
+            ]
+        };
+
+    /// <summary>
+    /// Others' in the watched repositories, each asked under an alias of one request with the
+    /// fields the searches ask for. A repository gone since its builds were listed is a null beside
+    /// an error, and the rest arrive. One the user was asked to review is that, not someone else's,
+    /// and a name GitHub would not have given a repository is never put in the query.
+    /// </summary>
+    [Test]
+    public async Task OthersInTheWatchedRepositories()
+    {
+        var handler = new FakeHttpHandler()
+            .Map("POST", graphUrl, bothKinds)
+            .MapWhen("POST", graphUrl, "repository(", othersAnswer);
+        var pullRequests = await ProviderTestHelpers.Provider("github").FetchPullRequests(Watching(handler), Cancel.None);
+        var query = handler.Requests.Single(_ => _.Contains("repository(", StringComparison.Ordinal));
+        await Verify(new
+            {
+                others = pullRequests
+                    .Where(_ => _.Role == PullRequestRole.Other)
+                    .Select(_ => $"#{_.Number} by {_.Author}, checks {_.Checks}, review {_.Review}"),
+                reviews = pullRequests
+                    .Where(_ => _.Role == PullRequestRole.Review)
+                    .Select(_ => _.Url),
+                asked = Regex.Matches(query, @"(r\d+):repository\(owner:\\u0022(.+?)\\u0022,name:\\u0022(.+?)\\u0022\)\{pullRequests\(states:OPEN,first:20")
+                    .Select(_ => $"{_.Groups[1]} {_.Groups[2]}/{_.Groups[3]}")
+            })
+            .Snapshot(
+                """
+                {
+                  others: [
+                    #1500 by octocat, checks Failing, review Required
+                  ],
+                  reviews: [
+                    https://github.com/VerifyTests/Verify/pull/1412
+                  ],
+                  asked: [
+                    r0 SimonCropp/Gone,
+                    r1 VerifyTests/Verify
+                  ]
+                }
+                """);
+    }
+
+    /// <summary>
+    /// Others' are asked for once in their interval, and the same ones handed back between, while
+    /// the user's own are searched for every time.
+    /// </summary>
+    [Test]
+    public async Task OthersAreListedOncePerInterval()
+    {
+        var handler = new FakeHttpHandler()
+            .Map("POST", graphUrl, bothKinds)
+            .MapWhen("POST", graphUrl, "repository(", othersAnswer);
+        var context = Watching(handler);
+        var provider = ProviderTestHelpers.Provider("github");
+        await provider.FetchPullRequests(context, Cancel.None);
+        var again = await provider.FetchPullRequests(context, Cancel.None);
+        await Assert.That(handler.Requests.Count(_ => _.Contains("repository(", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(handler.Requests.Count(_ => _.Contains("search(", StringComparison.Ordinal))).IsEqualTo(2);
+        await Assert.That(again.Count(_ => _.Role == PullRequestRole.Other)).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A listing of others that fails is logged and the poll of the user's own still answers: one
+    /// failure would otherwise blank the whole list.
+    /// </summary>
+    [Test]
+    public async Task OthersFailingLeavesTheUsersOwn()
+    {
+        var handler = new FakeHttpHandler()
+            .Map("POST", graphUrl, bothKinds)
+            .MapWhen("POST", graphUrl, "repository(", """{"errors":[{"type":"INTERNAL","message":"Something went wrong"}]}""");
+        var pullRequests = await ProviderTestHelpers.Provider("github").FetchPullRequests(Watching(handler), Cancel.None);
+        await Assert.That(pullRequests.Count).IsEqualTo(3);
+        await Assert.That(pullRequests.Any(_ => _.Role == PullRequestRole.Other)).IsFalse();
     }
 
     const string dated =

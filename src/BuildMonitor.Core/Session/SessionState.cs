@@ -121,6 +121,15 @@ record SessionState(
     public ImmutableHashSet<PullRequestSection> ClosedSections { get; init; } = [PullRequestSection.Waiting];
 
     /// <summary>
+    /// The repositories whose header of others' pull requests has been opened, by
+    /// <see cref="PullRequest.RepoName"/>. Kept the other way round to
+    /// <see cref="ClosedSections"/>, since every one starts closed: a busy organisation's others
+    /// would otherwise bury what waits on the user under rows nobody asked for. Only ever in memory,
+    /// as the pull requests are.
+    /// </summary>
+    public ImmutableHashSet<string> OpenedOtherRepos { get; init; } = ImmutableHashSet.Create<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// The build rows picked out together with Control or Shift, by <see cref="Build.Key"/>, so a
     /// poll that re-sorts the rows leaves the same builds picked rather than whichever moved into
     /// their places. Empty unless two or more are: one alone is just the selection, which

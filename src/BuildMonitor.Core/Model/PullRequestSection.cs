@@ -10,5 +10,7 @@ enum PullRequestSection
     // The user's own, waiting on them: sent back, failing, in conflict, a draft, or ready to merge.
     Yours,
     // The user's own, waiting only on a review still to come.
-    Waiting
+    Waiting,
+    // Someone else's, in a repository the builds list watches: under a header for each repository.
+    Others
 }

@@ -51,6 +51,7 @@ static class OptionsDraft
             GroupByOrg = form.Flag(FormFields.GroupByOrg),
             RecentPasses = passes,
             ShowPullRequests = form.Flag(FormFields.ShowPullRequests),
+            ShowOtherPullRequests = form.Flag(FormFields.ShowOtherPullRequests),
             PullRequestOrder = Enum.TryParse<PullRequestOrder>(form.Value(FormFields.PullRequestOrder), out var order) ? order : current.PullRequestOrder,
             Theme = Enum.TryParse<Theme>(form.Value(FormFields.Theme), out var theme) ? theme : current.Theme,
             PollIntervalSeconds = poll,

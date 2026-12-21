@@ -6,11 +6,18 @@
 /// <see cref="BranchChecks.Of"/> folded the builds into, which is the same array across a poll of
 /// builds that moved none of their checks.
 /// </summary>
-sealed record ProjectedPullRequests(ImmutableArray<PullRequest> PullRequests, Settings Settings, string Search, ImmutableHashSet<PullRequestSection> ClosedSections, ImmutableArray<PullRequestRow> Rows)
+sealed record ProjectedPullRequests(
+    ImmutableArray<PullRequest> PullRequests,
+    Settings Settings,
+    string Search,
+    ImmutableHashSet<PullRequestSection> ClosedSections,
+    ImmutableHashSet<string> OpenedOtherRepos,
+    ImmutableArray<PullRequestRow> Rows)
 {
     public bool IsFor(SessionState state) =>
         PullRequests == BranchChecks.Of(state) &&
         ReferenceEquals(Settings, state.Settings) &&
         Search == state.Search &&
-        ReferenceEquals(ClosedSections, state.ClosedSections);
+        ReferenceEquals(ClosedSections, state.ClosedSections) &&
+        ReferenceEquals(OpenedOtherRepos, state.OpenedOtherRepos);
 }

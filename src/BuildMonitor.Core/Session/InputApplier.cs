@@ -220,7 +220,7 @@ static class InputApplier
             if (state.PullRequestPosition.SelectedRow == clicked &&
                 MonitorSession.SelectedPullRequestRow(state) is {PullRequest: null} header)
             {
-                return MonitorSession.ToggleSection(state, header.Section);
+                return MonitorSession.ToggleSection(state, header);
             }
 
             return state;
@@ -324,6 +324,15 @@ static class InputApplier
     {
         var row = MonitorSession.SelectedPullRequestRow(state);
         var pullRequest = row?.PullRequest;
+        // A header's menu is its pull requests', so what it offers acts on each of them, as on
+        // several picked out. Enter and its Collapse still open or close it.
+        if (row is {PullRequest: null, Members.IsDefaultOrEmpty: false} &&
+            command is not (CommandKind.OpenBuild or CommandKind.ToggleGroup) &&
+            MarkedPullRequestCommand(state, row.Members, command, target, actions, window) is { } acted)
+        {
+            return acted;
+        }
+
         switch (command)
         {
             case CommandKind.ToggleGroup:
@@ -333,7 +342,7 @@ static class InputApplier
                     return state;
                 }
 
-                return MonitorSession.ToggleSection(state, row.Section);
+                return MonitorSession.ToggleSection(state, row);
             case CommandKind.OpenBuild:
             case CommandKind.OpenPullRequest:
                 if (pullRequest is not null)

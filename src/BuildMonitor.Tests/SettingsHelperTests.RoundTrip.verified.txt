@@ -5,6 +5,7 @@
   ShowForksAndCollaborations: false,
   NotifyOnFailure: true,
   ShowPullRequests: false,
+  ShowOtherPullRequests: true,
   PollIntervalSeconds: 45,
   RunningPollIntervalSeconds: 10,
   HistoryDays: 30,

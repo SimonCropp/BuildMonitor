@@ -93,6 +93,13 @@ On by default. Each GitHub and Azure DevOps connection is also asked for the ope
 Both kinds come back in one GraphQL search, at most 50 of each, polled at the [poll interval](#poll-intervals) but no more often than once a minute, and every five minutes while the window is hidden, minimized or the computer is locked. A connection named for an organization or user keeps only the pull requests in its repositories, and the [exclude filters](filters.md) leave out those of a repository they exclude. A failed search, a rate limit included, backs off on its own and keeps the pull requests it last found, without holding up that connection's builds.
 
 
+### Show others' pull requests in watched repos
+
+On by default, while Show pull requests is. Each GitHub and Azure DevOps connection is also asked for the open pull requests of other people in the repositories of its builds the [exclude filters](filters.md) leave, which the window lists under a closed header for each repository (see [Pull requests](tray.md#pull-requests)). They are asked for at most every five minutes, and at once on a refresh, so a check or a new pull request can take that long to show. The MCP server's [`list_pull_requests`](mcp.md#list_pull_requests) and `buildmonitor status` leave them out, as they wait on nobody here.
+
+On GitHub they are one GraphQL request, each repository asking for its newest 20, which costs about a point for every five repositories. On Azure DevOps they are one listing of each project the repositories are in, its newest 100 active pull requests, with nothing more asked of each one: their checks are the builds BuildMonitor watches of the commit each branch is at, their review the votes, and their age when each was opened. A listing that fails is logged and the last one kept, without holding up the user's own. Off, nothing of this is asked for.
+
+
 ### Order pull requests by
 
 Created, the default, or Modified. By Created, the pull requests to review come the longest waiting first, and the user's own the most recently updated first, by GitHub's own time for that, which a label, an assignee or a review request moves as surely as a push. By Modified, every section comes the most recently modified first: when the pull request's branch last got a commit, or anyone last commented on it or submitted a review of it, whichever is latest, and never before it was opened. Of the user's own, those waiting on them come first either way, and a row's age counts from the time its section is ordered by.

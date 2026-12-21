@@ -55,6 +55,14 @@ record ProviderContext(Connection Connection, HttpJson Http)
     /// </summary>
     public BuildAccess Access { get; init; }
 
+    /// <summary>
+    /// The repositories of this connection's builds that the filters leave, whose other open pull
+    /// requests <see cref="IProvider.FetchPullRequests"/> lists beside the user's own, through
+    /// <see cref="OtherPullRequests"/>. Set only when polling pull requests with
+    /// <see cref="Settings.ShowOtherPullRequests"/> on; any other call lists none.
+    /// </summary>
+    public ImmutableArray<WatchedRepo> WatchedRepos { get; init; } = [];
+
     public string Scope(string id) =>
         Connection.ScopeValue(id);
 }

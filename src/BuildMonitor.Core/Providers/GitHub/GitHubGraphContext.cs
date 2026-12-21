@@ -5,4 +5,5 @@
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true, Converters = [typeof(PooledStringConverter)])]
 [JsonSerializable(typeof(GitHubGraphRequest))]
 [JsonSerializable(typeof(GitHubGraphResponse))]
+[JsonSerializable(typeof(GitHubGraphRepositoriesResponse))]
 partial class GitHubGraphContext : JsonSerializerContext;

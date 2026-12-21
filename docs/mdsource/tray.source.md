@@ -88,7 +88,7 @@ Closing the window hides it; the tray keeps running. Exit is in the tray menu.
 
 <img src="../src/BuildMonitor.Windows.Tests/MonitorFormTests.PullRequests.verified.png">
 
-The open pull requests waiting on the signed in account, from every GitHub and Azure DevOps connection: those it was asked to review and those it opened. GitHub counts a review asked of a team it is on as well as one asked by name; Azure DevOps only the one asked by name, and only until the account votes or declines (see [Azure DevOps](providers/azure-devops.md#pull-requests)). They are on by default and turned off in [Options](options.md#pull-requests). Without a connection that lists them the window is the builds alone, as above, with no tab.
+The open pull requests waiting on the signed in account, from every GitHub and Azure DevOps connection: those it was asked to review and those it opened, and below them others' in the repositories the builds list watches. GitHub counts a review asked of a team it is on as well as one asked by name; Azure DevOps only the one asked by name, and only until the account votes or declines (see [Azure DevOps](providers/azure-devops.md#pull-requests)). They are on by default and turned off in [Options](options.md#pull-requests). Without a connection that lists them the window is the builds alone, as above, with no tab.
 
 A narrow window shows one list at a time behind two tabs, Builds and Pull requests, each counting what its list holds. A dot on a tab says its list has something waiting on the user: a failed build, or a pull request to review or of their own that needs them. Click a tab, or press Ctrl+1 or Ctrl+2, to show its list, and Ctrl+Tab to swap. Each list keeps its own selection and scroll.
 
@@ -103,6 +103,10 @@ The pull requests come in three sections, each opened and closed as a group of b
  * Waiting on review: the user's own that wait only on a review still to come, with nothing for them to do until it does, the most recently updated first. It starts closed, as a group of passing builds does, and a filter opens it
 
 Ordered by Modified in [Options](options.md#order-pull-requests-by), each section comes the most recently modified first instead: the last commit, comment or review.
+
+After those come others' open pull requests in the repositories the builds list watches, those nobody asked the user to review, under a header for each repository, such as `Others · Verify`, in order of its name. Each header starts closed, counts its pull requests, and opens on a click as a section does; its rows name who opened each and come the newest first, whatever the order chosen. The tab counts them last, as `3 others`, and they never light its dot, since a failing one is its author's to move. Turn them off in [Options](options.md#show-others-pull-requests-in-watched-repos), or drop one repository's with Exclude repo.
+
+Right click a header, a section's or a repository's, for the menu of every pull request under it, open or closed, as if each were picked out: open them all or their repository, copy their URLs, open their folder where they share one checkout, defer them all, or exclude the repository or organization they share. Its Collapse or Expand opens or closes it.
 
 Each pull request's row carries:
 
