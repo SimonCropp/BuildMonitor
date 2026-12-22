@@ -28,10 +28,10 @@ public class AzureDevOpsPullRequestTests
     /// given, so a test can push to one or vote on the other between polls.
     /// </summary>
     static string Authored(string paneHead = "a20", int lockVote = -5) =>
-        $$$"""
+        $$"""
         {"count":2,"value":[
-          {"pullRequestId":20,"status":"active","title":"Pull request pane","isDraft":true,"mergeStatus":"conflicts","sourceRefName":"refs/heads/pr-pane","targetRefName":"refs/heads/main","creationDate":"2025-12-31T10:00:00Z","createdBy":{"id":"me","displayName":"Simon"},"repository":{{{webRepository}}},"reviewers":[{"id":"me","vote":0},{"id":"other","vote":5}],"lastMergeSourceCommit":{"commitId":"{{{paneHead}}}"},"forkSource":{"name":"refs/heads/pr-pane","repository":{"id":"r9","name":"Web-fork","project":{"id":"p2","name":"Forks"} } } },
-          {"pullRequestId":21,"status":"active","title":"Add Lock polyfill","isDraft":false,"mergeStatus":"queued","sourceRefName":"refs/heads/lock","targetRefName":"refs/heads/main","creationDate":"2025-12-20T10:00:00Z","createdBy":{"id":"me","displayName":"Simon"},"repository":{{{webRepository}}},"reviewers":[{"id":"other","vote":{{{lockVote}}},"isRequired":true}],"lastMergeSourceCommit":{"commitId":"a21"} }
+          {"pullRequestId":20,"status":"active","title":"Pull request pane","isDraft":true,"mergeStatus":"conflicts","sourceRefName":"refs/heads/pr-pane","targetRefName":"refs/heads/main","creationDate":"2025-12-31T10:00:00Z","createdBy":{"id":"me","displayName":"Simon"},"repository":{{webRepository}},"reviewers":[{"id":"me","vote":0},{"id":"other","vote":5}],"lastMergeSourceCommit":{"commitId":"{{paneHead}}"},"forkSource":{"name":"refs/heads/pr-pane","repository":{"id":"r9","name":"Web-fork","project":{"id":"p2","name":"Forks"} } } },
+          {"pullRequestId":21,"status":"active","title":"Add Lock polyfill","isDraft":false,"mergeStatus":"queued","sourceRefName":"refs/heads/lock","targetRefName":"refs/heads/main","creationDate":"2025-12-20T10:00:00Z","createdBy":{"id":"me","displayName":"Simon"},"repository":{{webRepository}},"reviewers":[{"id":"other","vote":{{lockVote}},"isRequired":true}],"lastMergeSourceCommit":{"commitId":"a21"} }
         ]}
         """;
 

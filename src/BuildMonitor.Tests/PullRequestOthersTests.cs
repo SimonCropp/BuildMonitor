@@ -215,7 +215,14 @@ public class PullRequestOthersTests
         // A second account on the same host, as a work one beside a personal one.
         state = MonitorSession.ApplySettings(state, state.Settings with
         {
-            Connections = [.. state.Settings.Connections, Fixtures.GitHub with {Id = "work", Name = "Work"}]
+            Connections =
+            [
+                .. state.Settings.Connections, Fixtures.GitHub with
+                {
+                    Id = "work",
+                    Name = "Work"
+                }
+            ]
         });
         state = MonitorSession.ApplyPullRequests(state, "gh", [Other(1412, "VerifyTests/Verify", TimeSpan.FromHours(1))]);
         state = MonitorSession.ApplyPullRequests(state, "work", [PullRequestFixtures.Make(1412, connectionId: "work")]);
@@ -229,7 +236,7 @@ public class PullRequestOthersTests
     [Test]
     public async Task WatchedAreTheConnectionsFilteredRepositories()
     {
-        Build Run(string pipeline, string repo) =>
+        static Build Run(string pipeline, string repo) =>
             Fixtures.Build("gh", pipeline, pipeline, repo, "main", "1", BuildStatus.Succeeded, started: Fixtures.Now - TimeSpan.FromHours(1), finished: Fixtures.Now);
 
         var state = MonitorSession.ApplyPoll(
