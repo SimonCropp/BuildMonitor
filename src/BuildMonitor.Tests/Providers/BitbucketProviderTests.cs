@@ -172,6 +172,24 @@ public class BitbucketProviderTests
             """);
     }
 
+    /// <summary>
+    /// A failed step with no log answers 404, and the other failed steps' logs are still read.
+    /// </summary>
+    [Test]
+    public async Task AFailedStepWithNoLogKeepsTheOthers()
+    {
+        var handler = Handler()
+            .Get(
+                "https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines/{u2}/steps",
+                """{"values":[{"uuid":"{s1}","name":"Setup","state":{"name":"COMPLETED","result":{"name":"ERROR"}}},{"uuid":"{s2}","name":"Test","state":{"name":"COMPLETED","result":{"name":"FAILED"}}}]}""")
+            .Get("https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines/{u2}/steps/{s2}/log", "npm ERR! Test failed.\n");
+        var context = ProviderTestHelpers.Context("bitbucket", handler, user: "simon@example.com", scope: ("workspace", "verify"));
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("bitbucket", context);
+        var log = await ProviderTestHelpers.Provider("bitbucket").FetchLog(context, builds.Single(_ => _.RunNumber == "87"), Cancel.None);
+        await Assert.That(log).Contains("==> Setup <==\nBitbucket kept no log for this step.");
+        await Assert.That(log).Contains("==> Test <==\nnpm ERR! Test failed.");
+    }
+
     const string repository = "https://api.bitbucket.org/2.0/repositories/verify/diffengine";
 
     static Task<BranchFate> FateOf(FakeHttpHandler handler, string branch, string? pullRequest = null, string repositoryUrl = "https://bitbucket.org/verify/diffengine") =>

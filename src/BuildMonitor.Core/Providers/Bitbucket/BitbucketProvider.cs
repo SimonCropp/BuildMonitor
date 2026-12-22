@@ -286,6 +286,22 @@ sealed class BitbucketProvider : ProviderBase
     }
 
     /// <summary>
+    /// A step that failed before it ran, or whose log Bitbucket has since let go, answers its log
+    /// with a 404. Thrown, it lost the logs of every other failed step, and Copy log copied nothing.
+    /// </summary>
+    static async Task<string> StepLog(ProviderContext context, string path, Cancel cancel)
+    {
+        try
+        {
+            return await context.Http.GetLog(path, cancel, "*/*");
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+        {
+            return "Bitbucket kept no log for this step.";
+        }
+    }
+
+    /// <summary>
     /// The logs of the pipeline's failed steps. A log request that accepts JSON or plain text is
     /// refused with a 406, so it accepts anything. A finished step's log is a redirect to storage that
     /// wants no credential, which the handler follows.
@@ -300,7 +316,7 @@ sealed class BitbucketProvider : ProviderBase
             var steps = await context.Http.Get(path, BitbucketContext.Default.BitbucketStepPage, cancel);
             foreach (var step in steps.Values.Where(_ => _.State?.Result?.Name is "FAILED" or "ERROR"))
             {
-                logs.Add((step.Name ?? step.Uuid, await context.Http.GetLog($"{pipeline}/steps/{Encode(step.Uuid)}/log", cancel, "*/*")));
+                logs.Add((step.Name ?? step.Uuid, await StepLog(context, $"{pipeline}/steps/{Encode(step.Uuid)}/log", cancel)));
             }
 
             path = steps.Next;
