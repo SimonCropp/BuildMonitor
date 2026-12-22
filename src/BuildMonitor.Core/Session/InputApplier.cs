@@ -635,14 +635,14 @@ static class InputApplier
     {
         var rows = RowProjection.Rows(state);
         // The folder and the repository are what a group's row carries, since both resolve its
-        // members rather than one build, and a run set's branch, which its members share. Every
-        // other command reads the row's build, so a group would do nothing anyway, and letting one
-        // through would have a stale frame's click toggle the group.
+        // members rather than one build, and a run set's branch and pull request, which its members
+        // share. Every other command reads the row's build, so a group would do nothing anyway, and
+        // letting one through would have a stale frame's click toggle the group.
         if (row < 0 ||
             row >= rows.Length ||
             (rows[row].Build is null &&
              chip is not (ChipKind.OpenDirectory or ChipKind.Repo) &&
-             !(chip == ChipKind.Branch && rows[row].Group is {IsRunSet: true})))
+             !(chip is ChipKind.Branch or ChipKind.PullRequest && rows[row].Group is {IsRunSet: true})))
         {
             return state;
         }

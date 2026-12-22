@@ -662,7 +662,8 @@ static class ScreenBuilder
     /// <summary>
     /// A group's count, and for a run set the branch its push went to. A set counts what its push
     /// has done so far as well as what is still going, since the runs that finished have left it:
-    /// "3 running" alone read as a push of three checks when twelve more had already passed.
+    /// "3 running" alone read as a push of three checks when twelve more had already passed. A push
+    /// that passed whole is a set of passes, which its passed count already holds.
     /// </summary>
     static (string Count, string Branch) GroupDetailParts(Row row)
     {
@@ -672,7 +673,7 @@ static class ScreenBuilder
         }
 
         var running = row.Members.Count(_ => _.Status == BuildStatus.Running);
-        var queued = row.Members.Length - running;
+        var queued = row.Members.Count(_ => _.Status == BuildStatus.Queued);
         List<string> counts = [];
         AddCount(counts, running, "running");
         AddCount(counts, queued, "queued");
@@ -701,7 +702,10 @@ static class ScreenBuilder
         if (row.Build is not { } build)
         {
             var (count, setBranch) = GroupDetailParts(row);
-            Append(spans, count, ChipKind.None);
+            // A set's count stands where a build's pipeline does, which opens its run, and opens
+            // the pull request its push is checking: the one page that says how every run went.
+            var countLink = row.Group is {IsRunSet: true} && row.Members[0].PullRequestUrl is not null ? ChipKind.PullRequest : ChipKind.None;
+            Append(spans, count, countLink);
             // The branch opens as a member's would: every member of a set shares it.
             Append(spans, setBranch, row.Members[0].BranchUrl is null ? ChipKind.None : ChipKind.Branch, DetailSpan.BranchIcon);
             return spans;
@@ -883,16 +887,28 @@ static class ScreenBuilder
     /// A run set's own row: the repository, what its push has running, queued and done, and its
     /// branch, then the bar and countdown of the run expected to finish last, which is when the
     /// push is done. Running blue while any member runs, so the set sorts and reads as what it
-    /// holds. No chip that acts on a build, as on a group, and the author only where every member
-    /// was started by the same one, which a push always is.
+    /// holds, and green once every run passed, with how long ago the last of them finished. No chip
+    /// that acts on a build, as on a group, but the pull request's, which every member shares, and
+    /// the author only where every member was started by the same one, which a push always is.
     /// </summary>
     static BuildRow ComposeRunSet(SessionState state, Row row, bool selected, DateTimeOffset now, IReadOnlyDictionary<string, string> authors, IReadOnlyDictionary<(string ConnectionId, string RepoName), List<string>> siblings)
     {
-        var slowest = Slowest(state, row.Members, now);
-        var (fraction, timing) = Progress.Compute(slowest, Estimator.Estimate(slowest, state.Medians), now);
+        var status = RunSetStatus(row.Members);
+        var last = status == BuildStatus.Succeeded ? LastFinished(row.Members) : Slowest(state, row.Members, now);
+        var (fraction, timing) = Progress.Compute(last, Estimator.Estimate(last, state.Medians), now);
         var shared = LocalRepos.Shared(state.LocalRepos, row.Members);
         var repo = RowTooltips.Shared(row.Members);
-        var status = row.Members.Any(_ => _.Status == BuildStatus.Running) ? BuildStatus.Running : BuildStatus.Queued;
+        List<RowChip> chips = [];
+        if (RowChips.PullRequestOf(row.Members[0]) is { } pullRequest)
+        {
+            chips.Add(pullRequest);
+        }
+
+        if (shared is not null)
+        {
+            chips.Add(new(ChipKind.OpenDirectory, "Open dir", shared, "folder"));
+        }
+
         var author = "";
         if (row.Members[0].Author?.Trim() is { } first &&
             row.Members.All(_ => string.Equals(_.Author?.Trim(), first, StringComparison.Ordinal)) &&
@@ -917,10 +933,35 @@ static class ScreenBuilder
             timing,
             selected,
             row.Expanded,
-            shared is null ? [] : [new(ChipKind.OpenDirectory, "Open dir", shared, "folder")],
-            RowTooltips.OfRunSet(row, slowest, timing),
+            chips,
+            RowTooltips.OfRunSet(row, last, timing),
             author);
     }
+
+    /// <summary>
+    /// Running while any member runs, queued while any waits, and passed once none does, which only
+    /// a push whose every run passed is.
+    /// </summary>
+    static BuildStatus RunSetStatus(ImmutableArray<Build> members)
+    {
+        if (members.Any(_ => _.Status == BuildStatus.Running))
+        {
+            return BuildStatus.Running;
+        }
+
+        if (members.Any(_ => _.Status == BuildStatus.Queued))
+        {
+            return BuildStatus.Queued;
+        }
+
+        return BuildStatus.Succeeded;
+    }
+
+    /// <summary>
+    /// The member of a passed push that finished last, which is when the push passed.
+    /// </summary>
+    static Build LastFinished(ImmutableArray<Build> members) =>
+        members.MaxBy(_ => _.Finished ?? _.Started ?? _.Queued ?? DateTimeOffset.MinValue)!;
 
     static string ProviderOf(SessionState state, Build build) =>
         state.Connection(build.ConnectionId)!.Connection.ProviderId;

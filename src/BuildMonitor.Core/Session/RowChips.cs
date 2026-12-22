@@ -71,17 +71,9 @@ static class RowChips
     public static IReadOnlyList<RowChip> Of(Build build, ProviderDescriptor descriptor, ImmutableDictionary<string, string> localRepos, bool triaging, long tick = 0, Assistant? assistant = null, bool cloneable = false)
     {
         List<RowChip> chips = [];
-        // The number is the one thing about a pull request worth a row's width: which one it is.
-        // The rest is the icon, and the whole of it is in the tooltip.
-        if (build.PullRequestUrl is not null)
+        if (PullRequestOf(build) is { } pullRequest)
         {
-            var number = build.PullRequestNumber;
-            chips.Add(new(
-                ChipKind.PullRequest,
-                number is null ? "PR" : $"PR {number}",
-                number is null ? "Open PR" : $"Open PR: {number}",
-                "pull-request",
-                number ?? ""));
+            chips.Add(pullRequest);
         }
 
         // Retry and Cancel name the service: they are the two buttons that change what is running
@@ -148,6 +140,28 @@ static class RowChips
         }
 
         return chips;
+    }
+
+    /// <summary>
+    /// The chip that opens the build's pull request, or null where it names none. The number is
+    /// the one thing about a pull request worth a row's width: which one it is. The rest is the
+    /// icon, and the whole of it is in the tooltip. A build's row and a run set's carry the same
+    /// one, so the column of pull requests reads alike down the rows.
+    /// </summary>
+    public static RowChip? PullRequestOf(Build build)
+    {
+        if (build.PullRequestUrl is null)
+        {
+            return null;
+        }
+
+        var number = build.PullRequestNumber;
+        return new(
+            ChipKind.PullRequest,
+            number is null ? "PR" : $"PR {number}",
+            number is null ? "Open PR" : $"Open PR: {number}",
+            "pull-request",
+            number ?? "");
     }
 
     /// <summary>

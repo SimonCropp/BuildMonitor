@@ -29,6 +29,12 @@ public class MonitorFormTests
     public Task Groups() =>
         Capture(Fixtures.WithTwoFailures());
 
+    // A pull request's push whose every check passed, on one green row among the recent passes,
+    // its count a link and its pull request's button beside it.
+    [Test]
+    public Task PassedPush() =>
+        Capture(Fixtures.WithPassedPullRequestPush());
+
     // A prefix group, open: it names no one repository, so its row has no mark to lead with and
     // its members name the repositories they came from.
     [Test]

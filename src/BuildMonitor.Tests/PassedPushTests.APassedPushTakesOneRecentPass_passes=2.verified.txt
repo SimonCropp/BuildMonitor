@@ -1,0 +1,10 @@
+﻿[
+  Build jenkins/build-all/main Running  members=0 passed=0,
+  Build octo/Projects-1/ Running  members=0 passed=0,
+  Build gh/DiffEngine/test.yml/main Running  members=0 passed=0,
+  Build jenkins/nightly/ Queued  members=0 passed=0,
+  Build gh/Verify/test.yml/feature/inline Failed  members=0 passed=0,
+  Build gh/Verify/nuget.yml/main Succeeded  members=0 passed=0,
+  Group   run:gh/verifytests/verify/simon/argument-polyfills/f00d members=5 passed=5,
+  Build gh/DiffEngine/docs.yml/main Succeeded  members=0 passed=0
+]

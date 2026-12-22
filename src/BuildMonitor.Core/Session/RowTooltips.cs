@@ -104,9 +104,12 @@ static class RowTooltips
 
     /// <summary>
     /// A run set's own row. Closed, it names none of its runs, so the hover lists them, each with
-    /// what it is doing; the bar's says which run it is the bar of.
+    /// what it is doing; the bar's says which run it is the bar of, or, once the push has passed,
+    /// which run passed last. The count opens the pull request, as the chip beside it does.
     /// </summary>
-    public static IReadOnlyList<RowTooltip> OfRunSet(Row row, Build slowest, string timing)
+    /// <param name="last">The run the timing is of: the one expected to finish last while the push
+    /// runs, and the one that finished last once it has passed.</param>
+    public static IReadOnlyList<RowTooltip> OfRunSet(Row row, Build last, string timing)
     {
         var first = row.Members[0];
         var commit = first.CommitMessage is {Length: > 0} message ? $": {message.Split('\n')[0]}" : "";
@@ -118,11 +121,16 @@ static class RowTooltips
         List<RowTooltip> tooltips =
         [
             new(RowPart.Row, string.Join('\n', lines)),
-            new(RowPart.Timing, $"Last to finish: {slowest.PipelineName}, {timing}")
+            new(RowPart.Timing, $"Last to finish: {last.PipelineName}, {timing}")
         ];
         if (Shared(row.Members) is { } repo)
         {
             tooltips.Add(new(RowPart.Name, $"Open {RepoHosts.NameOf(repo)} project: {first.ShortRepoName()}"));
+        }
+
+        if (RowChips.PullRequestOf(first) is { } pullRequest)
+        {
+            tooltips.Add(new(RowPart.Pipeline, pullRequest.Tooltip));
         }
 
         if (first.BranchUrl is not null)

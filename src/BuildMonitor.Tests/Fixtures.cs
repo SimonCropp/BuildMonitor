@@ -433,29 +433,6 @@ static class Fixtures
     public static SessionState WithPullRequestPush()
     {
         const string branch = "simon/argument-polyfills";
-        const string branchUrl = "https://github.com/VerifyTests/Verify/tree/simon/argument-polyfills";
-        const string pullRequestUrl = "https://github.com/VerifyTests/Verify/pull/1500";
-
-        static Build Check(string workflow, string run, BuildStatus status, TimeSpan? started = null, TimeSpan? took = null, string sha = "f00d") =>
-            Build(
-                GitHub.Id,
-                $"Verify/{workflow}",
-                workflow,
-                "VerifyTests/Verify",
-                branch,
-                run,
-                status,
-                // As GitHub gives them: a run that has started was queued when it started, the
-                // attempt being both. A queue time of its own only for the run still waiting.
-                queued: started is null ? Now - TimeSpan.FromMinutes(9) : null,
-                started: Now - started,
-                finished: took is null ? null : Now - started + took,
-                branchUrl: branchUrl,
-                pullRequest: "1500",
-                pullRequestUrl: pullRequestUrl,
-                commitMessage: "Argument polyfills",
-                author: "Simon Cropp",
-                sha: sha);
 
         return MonitorSession.ApplyPoll(
             WithBuilds(),
@@ -463,13 +440,13 @@ static class Fixtures
             [],
             [
                 .. GitHubBuilds(),
-                Check("build.yml", "301", BuildStatus.Running, TimeSpan.FromMinutes(8)),
-                Check("codeql.yml", "302", BuildStatus.Running, TimeSpan.FromMinutes(2)),
-                Check("docs.yml", "303", BuildStatus.Running, TimeSpan.FromMinutes(5)),
-                Check("pdf.yml", "304", BuildStatus.Queued),
-                Check("lint.yml", "305", BuildStatus.Succeeded, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(1)),
-                Check("vsix.yml", "306", BuildStatus.Failed, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(3)),
-                Check("bench.yml", "290", BuildStatus.Running, TimeSpan.FromMinutes(30), sha: "beef"),
+                PullRequestCheck("build.yml", "301", BuildStatus.Running, TimeSpan.FromMinutes(8)),
+                PullRequestCheck("codeql.yml", "302", BuildStatus.Running, TimeSpan.FromMinutes(2)),
+                PullRequestCheck("docs.yml", "303", BuildStatus.Running, TimeSpan.FromMinutes(5)),
+                PullRequestCheck("pdf.yml", "304", BuildStatus.Queued),
+                PullRequestCheck("lint.yml", "305", BuildStatus.Succeeded, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(1)),
+                PullRequestCheck("vsix.yml", "306", BuildStatus.Failed, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(3)),
+                PullRequestCheck("bench.yml", "290", BuildStatus.Running, TimeSpan.FromMinutes(30), sha: "beef"),
                 Build(
                     GitHub.Id,
                     "Verify/nightly.yml",
@@ -482,6 +459,71 @@ static class Fixtures
             ],
             Now - TimeSpan.FromSeconds(12));
     }
+
+    /// <summary>
+    /// <see cref="WithBuilds"/> plus one push to a pull request of Verify whose five checks have
+    /// finished, all passing unless <paramref name="lint"/> says otherwise, and a pass of Verify's
+    /// nuget.yml on main since, newer than any of them. As many recent passes keep a row of their
+    /// own as <paramref name="recentPasses"/> says.
+    /// </summary>
+    public static SessionState WithPassedPullRequestPush(int recentPasses = 5, BuildStatus lint = BuildStatus.Succeeded)
+    {
+        var state = MonitorSession.ApplyPoll(
+            WithBuilds(),
+            GitHub.Id,
+            [],
+            [
+                .. GitHubBuilds(),
+                PullRequestCheck("build.yml", "301", BuildStatus.Succeeded, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(6)),
+                PullRequestCheck("codeql.yml", "302", BuildStatus.Succeeded, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(4)),
+                PullRequestCheck("docs.yml", "303", BuildStatus.Succeeded, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(2)),
+                PullRequestCheck("pdf.yml", "304", BuildStatus.Succeeded, TimeSpan.FromMinutes(7), TimeSpan.FromMinutes(3)),
+                PullRequestCheck("lint.yml", "305", lint, TimeSpan.FromMinutes(7), TimeSpan.FromMinutes(1)),
+                Build(
+                    GitHub.Id,
+                    "Verify/nuget.yml",
+                    "nuget.yml",
+                    "VerifyTests/Verify",
+                    "main",
+                    "12",
+                    BuildStatus.Succeeded,
+                    started: Now - TimeSpan.FromMinutes(1),
+                    finished: Now - TimeSpan.FromSeconds(30),
+                    branchUrl: "https://github.com/VerifyTests/Verify/tree/main")
+            ],
+            Now - TimeSpan.FromSeconds(12));
+        return state with
+        {
+            Settings = state.Settings with
+            {
+                RecentPasses = recentPasses
+            }
+        };
+    }
+
+    /// <summary>
+    /// One check of the push to Verify's pull request 1500, at <paramref name="sha"/>.
+    /// </summary>
+    static Build PullRequestCheck(string workflow, string run, BuildStatus status, TimeSpan? started = null, TimeSpan? took = null, string sha = "f00d") =>
+        Build(
+            GitHub.Id,
+            $"Verify/{workflow}",
+            workflow,
+            "VerifyTests/Verify",
+            "simon/argument-polyfills",
+            run,
+            status,
+            // As GitHub gives them: a run that has started was queued when it started, the
+            // attempt being both. A queue time of its own only for the run still waiting.
+            queued: started is null ? Now - TimeSpan.FromMinutes(9) : null,
+            started: Now - started,
+            finished: took is null ? null : Now - started + took,
+            branchUrl: "https://github.com/VerifyTests/Verify/tree/simon/argument-polyfills",
+            pullRequest: "1500",
+            pullRequestUrl: "https://github.com/VerifyTests/Verify/pull/1500",
+            commitMessage: "Argument polyfills",
+            author: "Simon Cropp",
+            sha: sha);
 
     /// <summary>
     /// <see cref="WithBuilds"/> plus a Dependabot pull request failing on a pipeline of its own, so the

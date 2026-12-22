@@ -19,6 +19,13 @@
 /// row counts both.
 /// </para>
 /// <para>
+/// A push whose every run passed comes back together, and takes one of the recent passes' rows for
+/// all of its runs rather than one each: a pull request with a workflow per check went green as
+/// that many passes, which took every one of those rows and pushed the passes of everything else
+/// into their groups. Once newer passes take its place, its runs go to their repository's group as
+/// any pass does, since a finished push is only worth a row of its own while it is recent.
+/// </para>
+/// <para>
 /// The last projection is handed back while a state holds the same instances of what it reads. A
 /// poll projected the rows before and after it to keep the selection, and the screen then projected
 /// them again, each a sort and a grouping of every build. The state before a poll is the one the
@@ -96,20 +103,28 @@ static class RowProjection
         var ids = new string?[builds.Length];
         var sharing = new Dictionary<string, List<Build>>();
         // The builds are newest first within their status, so the first passes met are the most
-        // recent, and those keep a row of their own.
+        // recent, and those keep a row of their own, a passed push one for all of its runs.
         var ungrouped = state.Settings.RecentPasses;
+        var passedPushes = PassedPushes(Sorted(state).Sorted, pipelines, ungrouped);
+        var kept = new HashSet<string>();
         for (var index = 0; index < builds.Length; index++)
         {
-            if (ungrouped > 0 &&
-                builds[index].Status == BuildStatus.Succeeded)
+            var build = builds[index];
+            var id = KeptPush(build, passedPushes, kept, ref ungrouped);
+            if (id is null)
             {
-                ungrouped--;
-                continue;
-            }
+                if (ungrouped > 0 &&
+                    build.Status == BuildStatus.Succeeded)
+                {
+                    ungrouped--;
+                    continue;
+                }
 
-            if ((GroupKey.RunSetOf(builds[index]) ?? GroupKey.IdOf(builds[index], prefixes, byOrg)) is not { } id)
-            {
-                continue;
+                id = GroupKey.RunSetOf(build) ?? GroupKey.IdOf(build, prefixes, byOrg);
+                if (id is null)
+                {
+                    continue;
+                }
             }
 
             ids[index] = id;
@@ -119,7 +134,7 @@ static class RowProjection
                 sharing[id] = sharers;
             }
 
-            sharers.Add(builds[index]);
+            sharers.Add(build);
         }
 
         var groups = new Dictionary<string, ImmutableArray<Build>>();
@@ -213,6 +228,108 @@ static class RowProjection
                 .SelectMany(_ => _)
         ];
     }
+
+    /// <summary>
+    /// The pushes whose every run has passed and which more than one row shows, by the parts of
+    /// <see cref="GroupKey.PushOf"/>, so a build is looked up without making its id. A run with no
+    /// row counts too: a push with a run that failed on a branch since gone, or that was cancelled,
+    /// did not pass, and one green row would say it had. None where no pass keeps a row of its own,
+    /// since a passed push is held together only as one of those. From every row's build rather
+    /// than those the filter box matches, so typing does not change which pushes passed.
+    /// </summary>
+    static HashSet<(string ConnectionId, string RepoName, string? Branch, string? Commit)> PassedPushes(ImmutableArray<Build> builds, ImmutableArray<PipelineBuilds> pipelines, int recentPasses)
+    {
+        if (recentPasses == 0)
+        {
+            return [];
+        }
+
+        var passing = new Dictionary<(string ConnectionId, string RepoName, string? Branch, string? Commit), int>();
+        foreach (var build in builds)
+        {
+            if (build is {Status: BuildStatus.Succeeded, CommitSha.Length: > 0})
+            {
+                var parts = PartsOf(build);
+                passing[parts] = passing.GetValueOrDefault(parts) + 1;
+            }
+        }
+
+        var pushes = new HashSet<(string ConnectionId, string RepoName, string? Branch, string? Commit)>();
+        foreach (var (parts, rows) in passing)
+        {
+            if (rows > 1)
+            {
+                pushes.Add(parts);
+            }
+        }
+
+        if (pushes.Count == 0)
+        {
+            return pushes;
+        }
+
+        // The head and lanes rather than Shown, whose iterator is an allocation a pipeline.
+        foreach (var pipeline in pipelines)
+        {
+            if (pipeline.Head is {Status: not BuildStatus.Succeeded} head)
+            {
+                pushes.Remove(PartsOf(head));
+            }
+
+            foreach (var lane in pipeline.Lanes)
+            {
+                pushes.Remove(PartsOf(lane));
+            }
+
+            foreach (var folded in pipeline.Folded)
+            {
+                if (folded.Build.Status != BuildStatus.Succeeded)
+                {
+                    pushes.Remove(PartsOf(folded.Build));
+                }
+            }
+        }
+
+        return pushes;
+    }
+
+    /// <summary>
+    /// The push of a passing build that keeps one of the recent passes' rows for all of its runs,
+    /// or null for any other build. The first of its runs met takes the row, while one is left, and
+    /// the rest join it; met once none is left, its runs go to their group as any pass would.
+    /// </summary>
+    static string? KeptPush(Build build, HashSet<(string ConnectionId, string RepoName, string? Branch, string? Commit)> passedPushes, HashSet<string> kept, ref int ungrouped)
+    {
+        if (passedPushes.Count == 0 ||
+            build.Status != BuildStatus.Succeeded ||
+            !passedPushes.Contains(PartsOf(build)))
+        {
+            return null;
+        }
+
+        var push = GroupKey.PushOf(build)!;
+        if (kept.Contains(push))
+        {
+            return push;
+        }
+
+        if (ungrouped == 0)
+        {
+            return null;
+        }
+
+        ungrouped--;
+        kept.Add(push);
+        return push;
+    }
+
+    /// <summary>
+    /// What <see cref="GroupKey.PushOf"/> names a push by, as parts rather than the id it builds,
+    /// which is two strings a build. Compared as given rather than ignoring case: one service names
+    /// the runs of one push alike.
+    /// </summary>
+    static (string ConnectionId, string RepoName, string? Branch, string? Commit) PartsOf(Build build) =>
+        (build.ConnectionId, build.RepoName, build.Branch, build.CommitSha);
 
     /// <summary>
     /// How many runs of each push have passed and failed, by <see cref="GroupKey.PushOf"/>,
