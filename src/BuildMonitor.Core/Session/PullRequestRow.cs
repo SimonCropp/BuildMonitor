@@ -43,6 +43,16 @@ record PullRequestRow(
     }
 
     /// <summary>
+    /// What names the header the row is, or is under, in <see cref="SessionState.ClosedWhileFiltering"/>:
+    /// its section, and for one repository's others the repository too. The section leads, so a
+    /// repository called "Yours" is not taken for the section.
+    /// </summary>
+    public string HeaderId => Id(Section, Repo);
+
+    public static string Id(PullRequestSection section, string? repo) =>
+        $"{section}:{repo}";
+
+    /// <summary>
     /// Whether <paramref name="other"/> is the same header, or a row under the same one.
     /// </summary>
     public bool SameHeader(PullRequestRow other) =>

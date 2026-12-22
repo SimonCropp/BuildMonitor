@@ -564,7 +564,8 @@ static class MonitorSession
     /// <summary>
     /// Narrows the rows to the builds matching what was typed. The selection keeps its build while
     /// that still shows, and is scrolled into view: every letter moves the rows under it, and a
-    /// selection left above or below the body reads as lost.
+    /// selection left above or below the body reads as lost. A change to what is matched opens
+    /// every pull request header closed under the filter before it, as the first letter did.
     /// </summary>
     public static SessionState Search(SessionState state, string text)
     {
@@ -573,9 +574,17 @@ static class MonitorSession
             return state;
         }
 
+        var closed = state.ClosedWhileFiltering;
+        if (!closed.IsEmpty &&
+            !string.Equals(state.Search.Trim(), text.Trim(), StringComparison.Ordinal))
+        {
+            closed = closed.Clear();
+        }
+
         var searched = EnsureVisible(Follow(state, state with
         {
-            Search = text
+            Search = text,
+            ClosedWhileFiltering = closed
         }));
         return FollowPullRequests(state, searched);
     }
@@ -1260,12 +1269,24 @@ static class MonitorSession
     /// Opens a header of the pull request list or closes it, a section's or one repository's
     /// others', and selects it, since the rows under the cursor change either way and a pull
     /// request's row would vanish on closing. <paramref name="row"/> is the header or a row under
-    /// it.
+    /// it. Under a filter, which opens every header, it is closed only while the filter holds, in
+    /// <see cref="SessionState.ClosedWhileFiltering"/>, so how it was left without one is kept.
     /// </summary>
     public static SessionState ToggleSection(SessionState state, PullRequestRow row)
     {
         SessionState next;
-        if (row is {Section: PullRequestSection.Others, Repo: { } repo})
+        if (PullRequestProjection.Filtering(state))
+        {
+            var id = row.HeaderId;
+            var reopened = state.ClosedWhileFiltering.Remove(id);
+            next = state with
+            {
+                ClosedWhileFiltering = ReferenceEquals(reopened, state.ClosedWhileFiltering)
+                    ? state.ClosedWhileFiltering.Add(id)
+                    : reopened
+            };
+        }
+        else if (row is {Section: PullRequestSection.Others, Repo: { } repo})
         {
             var shut = state.OpenedOtherRepos.Remove(repo);
             next = state with

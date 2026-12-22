@@ -12,6 +12,7 @@ sealed record ProjectedPullRequests(
     string Search,
     ImmutableHashSet<PullRequestSection> ClosedSections,
     ImmutableHashSet<string> OpenedOtherRepos,
+    ImmutableHashSet<string> ClosedWhileFiltering,
     ImmutableArray<PullRequestRow> Rows)
 {
     public bool IsFor(SessionState state) =>
@@ -19,5 +20,6 @@ sealed record ProjectedPullRequests(
         ReferenceEquals(Settings, state.Settings) &&
         Search == state.Search &&
         ReferenceEquals(ClosedSections, state.ClosedSections) &&
-        ReferenceEquals(OpenedOtherRepos, state.OpenedOtherRepos);
+        ReferenceEquals(OpenedOtherRepos, state.OpenedOtherRepos) &&
+        ReferenceEquals(ClosedWhileFiltering, state.ClosedWhileFiltering);
 }

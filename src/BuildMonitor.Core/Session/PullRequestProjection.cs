@@ -23,7 +23,7 @@ static class PullRequestProjection
         }
 
         var rows = Project(state);
-        last = new(BranchChecks.Of(state), state.Settings, state.Search, state.ClosedSections, state.OpenedOtherRepos, rows);
+        last = new(BranchChecks.Of(state), state.Settings, state.Search, state.ClosedSections, state.OpenedOtherRepos, state.ClosedWhileFiltering, rows);
         return rows;
     }
 
@@ -38,10 +38,7 @@ static class PullRequestProjection
         {
             // In the order Shown puts them, which within the user's own is those waiting on them first.
             ImmutableArray<PullRequest> members = [.. shown.Where(_ => PullRequestList.SectionOf(_) == section)];
-            // A filter typed opens a closed section, as it lifts a build out of its closed group:
-            // a match hidden under a header reads as no match.
-            var expanded = search.Length > 0 ||
-                           !state.ClosedSections.Contains(section);
+            var expanded = Expanded(state, search, section, null, !state.ClosedSections.Contains(section));
             Add(rows, section, MonitorSession.SectionName(section), members, expanded, null);
         }
 
@@ -55,13 +52,35 @@ static class PullRequestProjection
             .ToDictionary(_ => _.Key, _ => _.Count(), StringComparer.OrdinalIgnoreCase);
         foreach (var repo in others)
         {
-            var expanded = search.Length > 0 ||
-                           state.OpenedOtherRepos.Contains(repo.Key);
+            var expanded = Expanded(state, search, PullRequestSection.Others, repo.Key, state.OpenedOtherRepos.Contains(repo.Key));
             Add(rows, PullRequestSection.Others, OthersName(repo.Key, shortNames), [.. repo], expanded, repo.Key);
         }
 
         return rows.ToImmutable();
     }
+
+    /// <summary>
+    /// Whether a header's pull requests follow it. A filter typed opens a closed one, as it lifts a
+    /// build out of its closed group, since a match hidden under a header reads as no match; one
+    /// closed from its row since then stays closed, or under a filter no header would close.
+    /// <paramref name="open"/> is whether it is open without one.
+    /// </summary>
+    static bool Expanded(SessionState state, string search, PullRequestSection section, string? repo, bool open)
+    {
+        if (search.Length == 0)
+        {
+            return open;
+        }
+
+        return !state.ClosedWhileFiltering.Contains(PullRequestRow.Id(section, repo));
+    }
+
+    /// <summary>
+    /// Whether the filter box holds anything, as the rows read it, which is what decides whether a
+    /// header is closed through <see cref="SessionState.ClosedWhileFiltering"/>.
+    /// </summary>
+    public static bool Filtering(SessionState state) =>
+        state.Search.Trim().Length > 0;
 
     static void Add(ImmutableArray<PullRequestRow>.Builder rows, PullRequestSection section, string name, ImmutableArray<PullRequest> members, bool expanded, string? repo)
     {

@@ -190,6 +190,20 @@ public class PullRequestOthersTests
     }
 
     /// <summary>
+    /// A header a filter opened closes on a click, without opening it for when the filter is gone.
+    /// </summary>
+    [Test]
+    public async Task AClickClosesAHeaderAFilterOpened()
+    {
+        var actions = new RecordingActions();
+        var state = MonitorSession.Search(State(Others()), "Change 601");
+        state = Apply(state, new(ClickedRow: 0), actions);
+        await Assert.That(PullRequestProjection.Rows(state).Select(_ => _.PullRequest?.Number ?? _.Name))
+            .IsEquivalentTo(["Others · Polyfill"]);
+        await Assert.That(state.OpenedOtherRepos).IsEmpty();
+    }
+
+    /// <summary>
     /// Two repositories of one name under different owners are told apart by their whole names.
     /// </summary>
     [Test]

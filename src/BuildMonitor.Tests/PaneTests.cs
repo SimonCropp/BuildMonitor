@@ -201,6 +201,47 @@ public class PaneTests
         await Assert.That(rows[0].Section).IsEqualTo(PullRequestSection.Waiting);
     }
 
+    /// <summary>
+    /// Under a filter, which opens every section, a click still closes one and a second opens it.
+    /// Closed through the sections closed without a filter, the click changed nothing on screen,
+    /// and clearing the filter showed the section the other way round from how it was left.
+    /// </summary>
+    [Test]
+    public async Task AClickClosesASectionUnderAFilter()
+    {
+        var state = MonitorSession.Search(PullRequestFixtures.OnPullRequests(), "argon");
+        var closed = Apply(state, new(ClickedRow: 0, Pane: Pane.PullRequests));
+        var rows = PullRequestProjection.Rows(closed);
+        await Assert.That(rows.Length).IsEqualTo(1);
+        await Assert.That(rows[0].Expanded).IsFalse();
+        await Assert.That(closed.PullRequestPosition.SelectedRow).IsEqualTo(0);
+
+        var opened = Apply(closed, new(ClickedRow: 0, Pane: Pane.PullRequests));
+        await Assert.That(PullRequestProjection.Rows(opened).Select(_ => _.PullRequest?.Number)).IsEquivalentTo([null, "1415"]);
+
+        var cleared = MonitorSession.Search(closed, "");
+        await Assert.That(cleared.ClosedSections).IsEquivalentTo(state.ClosedSections);
+        await Assert.That(cleared.ClosedWhileFiltering).IsEmpty();
+    }
+
+    /// <summary>
+    /// A section closed under a filter opens again when the filter changes, as the first letter
+    /// opened it, since what it holds changed with it. Space typed around the text matches nothing
+    /// new, so it leaves the section closed.
+    /// </summary>
+    [Test]
+    public async Task ChangingTheFilterOpensASectionClosedUnderIt()
+    {
+        var state = MonitorSession.Search(PullRequestFixtures.OnPullRequests(), "argon");
+        state = Apply(state, new(ClickedRow: 0, Pane: Pane.PullRequests));
+
+        var spaced = MonitorSession.Search(state, "argon ");
+        await Assert.That(PullRequestProjection.Rows(spaced)[0].Expanded).IsFalse();
+
+        var changed = MonitorSession.Search(state, "argo");
+        await Assert.That(PullRequestProjection.Rows(changed).Select(_ => _.PullRequest?.Number)).IsEquivalentTo([null, "1415"]);
+    }
+
     [Test]
     public async Task CopyTakesThePullRequestsUrl()
     {

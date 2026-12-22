@@ -130,6 +130,16 @@ record SessionState(
     public ImmutableHashSet<string> OpenedOtherRepos { get; init; } = ImmutableHashSet.Create<string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// The pull request headers closed from their row while the filter box held what it holds now,
+    /// by <see cref="PullRequestRow.HeaderId"/>. A filter opens every header, so a match hidden
+    /// under one does not read as no match, and a click on a header under a filter toggled
+    /// <see cref="ClosedSections"/> instead: nothing moved on screen, so the header would not
+    /// collapse, and clearing the filter then showed it the other way round from how it was left.
+    /// Emptied whenever the filter's text changes, since that opens every header again.
+    /// </summary>
+    public ImmutableHashSet<string> ClosedWhileFiltering { get; init; } = ImmutableHashSet.Create<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// The build rows picked out together with Control or Shift, by <see cref="Build.Key"/>, so a
     /// poll that re-sorts the rows leaves the same builds picked rather than whichever moved into
     /// their places. Empty unless two or more are: one alone is just the selection, which
