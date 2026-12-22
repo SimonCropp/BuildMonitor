@@ -63,9 +63,17 @@ static class Program
                     return 1;
             }
         }
-        catch (TrayUnreachableException)
+        catch (TrayUnreachableException exception)
         {
-            await Console.Error.WriteLineAsync($"BuildMonitor is not running (nothing answered on port {port}). Run `buildmonitor` to start it.", cancel);
+            // Only a connection nobody took means the tray is not running. One that took too long,
+            // or was answered by something that is not this user's tray, says so instead.
+            if (exception.Fault == TrayFault.NotListening)
+            {
+                await Console.Error.WriteLineAsync($"BuildMonitor is not running (nothing answered on port {port}). Run `buildmonitor` to start it.", cancel);
+                return 3;
+            }
+
+            await Console.Error.WriteLineAsync(exception.Message, cancel);
             return 3;
         }
     }

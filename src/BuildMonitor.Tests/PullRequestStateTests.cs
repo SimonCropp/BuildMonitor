@@ -248,4 +248,44 @@ public class PullRequestStateTests
         });
         await Assert.That(PullRequestList.Shown(state).Select(_ => _.Number)).IsEquivalentTo(["1"]);
     }
+
+    /// <summary>
+    /// The list is worked out once for a state and handed back to every reader of it until what it
+    /// reads moves: a frame asked for it three times, and each time filtered and sorted every pull
+    /// request again.
+    /// </summary>
+    [Test]
+    public async Task TheShownListIsWorkedOutOncePerState()
+    {
+        var state = MonitorSession.ApplyPullRequests(
+            PullRequestFixtures.Watching(),
+            "gh",
+            [PullRequestFixtures.Make(1, PullRequestRole.Review), PullRequestFixtures.Make(2, PullRequestRole.Authored)]);
+        // Against the record rather than PullRequestList's own last answer, or BranchChecks', which
+        // any test running alongside replaces. Moving the selection and reordering leave the pull
+        // requests as they are, so the one array stands for all three states.
+        var settings = state.Settings;
+        var pullRequests = BranchChecks.Of(state);
+        var last = new ShownPullRequests(pullRequests, settings.Filters, settings.Deferrals, settings.ShowOtherPullRequests, settings.PullRequestOrder, PullRequestList.Shown(state));
+        await Assert.That(last.IsFor(pullRequests, state.Settings)).IsTrue();
+        var moved = MonitorSession.SelectPullRequestRow(state, 1);
+        await Assert.That(last.IsFor(pullRequests, moved.Settings)).IsTrue();
+        var reordered = state with
+        {
+            Settings = state.Settings with
+            {
+                PullRequestOrder = PullRequestOrder.Modified
+            }
+        };
+        await Assert.That(last.IsFor(pullRequests, reordered.Settings)).IsFalse();
+        var filtered = state with
+        {
+            Settings = state.Settings with
+            {
+                Filters = [new(FilterKind.Contains, FilterTarget.Repo, "Verify")]
+            }
+        };
+        await Assert.That(PullRequestList.Shown(filtered).Length).IsEqualTo(0);
+        await Assert.That(PullRequestList.Shown(state).Length).IsEqualTo(2);
+    }
 }

@@ -481,7 +481,7 @@ public class ApplyTests
         state = Apply(state, new(ClickedButton: save), actions);
         await Assert.That(state.Page).IsEqualTo(Page.Builds);
         await Assert.That(state.Settings.Connections.Length).IsEqualTo(4);
-        await Assert.That(actions.Calls).IsEquivalentTo(["StoreSecret connection:draft1", "SaveSettings", "Refresh draft1"]);
+        await Assert.That(actions.Calls).IsEquivalentTo(["StoreSecret connection:draft1", "DeleteSecret connection:draft1:refresh", "SaveSettings", "Refresh draft1"]);
         await Assert.That(actions.SavedSettings!.Connections.Last().Name).IsEqualTo("Work");
     }
 
@@ -862,28 +862,21 @@ public class ApplyTests
         await Assert.That(actions.Calls).IsEmpty();
     }
 
+    /// <summary>
+    /// Asked for, not shown: the loop shows the chooser once the mutation has returned. See
+    /// DirectoryChooserTests.
+    /// </summary>
     [Test]
-    public async Task BrowsingPutsTheChosenDirectoryInTheField()
+    public async Task BrowsingAsksForTheChooser()
     {
-        var window = new FakeWindow
-        {
-            Picked = "/code"
-        };
-        var state = MonitorSession.OpenOptions(Fixtures.WithBuilds());
-        state = InputApplier.Apply(state, new(ClickedField: FormFields.CodeDirectory), new RecordingActions().Actions, window);
-        await Assert.That(state.Form!.Value(FormFields.CodeDirectory)).IsEqualTo("/code");
-        await Assert.That(window.Calls).IsEquivalentTo(["PickDirectory "]);
-    }
-
-    [Test]
-    public async Task CancellingTheChooserLeavesTheFieldAlone()
-    {
+        var actions = new RecordingActions();
         var window = new FakeWindow();
         var state = MonitorSession.OpenOptions(Fixtures.WithBuilds());
         state = MonitorSession.FieldChanged(state, FormFields.CodeDirectory, "/was/here");
-        var after = InputApplier.Apply(state, new(ClickedField: FormFields.CodeDirectory), new RecordingActions().Actions, window);
+        var after = InputApplier.Apply(state, new(ClickedField: FormFields.CodeDirectory), actions.Actions, window);
         await Assert.That(after.Form!.Value(FormFields.CodeDirectory)).IsEqualTo("/was/here");
-        await Assert.That(window.Calls).IsEquivalentTo(["PickDirectory /was/here"]);
+        await Assert.That(actions.Calls).IsEquivalentTo(["BrowseDirectory /was/here"]);
+        await Assert.That(window.Calls).IsEmpty();
     }
 
     /// <summary>

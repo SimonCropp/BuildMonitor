@@ -5,6 +5,8 @@
 /// </summary>
 static class PullRequestList
 {
+    static ShownPullRequests? lastShown;
+
     /// <summary>
     /// The pull requests the filters and the deferrals leave, those waiting on the user's review
     /// first, then their own, of which those waiting on them come first, sent back by a reviewer,
@@ -24,16 +26,37 @@ static class PullRequestList
     /// </summary>
     public static ImmutableArray<PullRequest> Shown(SessionState state)
     {
-        if (!state.Settings.ShowPullRequests)
+        var settings = state.Settings;
+        if (!settings.ShowPullRequests)
         {
             return [];
         }
 
-        var filters = state.Settings.Filters;
-        var deferrals = state.Settings.Deferrals;
-        var showOthers = state.Settings.ShowOtherPullRequests;
-        var shown = BranchChecks.Of(state)
-            .Where(_ => !Filters.ExcludesRepo(filters, _.RepoName) &&
+        var pullRequests = BranchChecks.Of(state);
+        if (lastShown is { } last &&
+            last.IsFor(pullRequests, settings))
+        {
+            return last.Shown;
+        }
+
+        var shown = Order(pullRequests, settings);
+        lastShown = new(pullRequests, settings.Filters, settings.Deferrals, settings.ShowOtherPullRequests, settings.PullRequestOrder, shown);
+        return shown;
+    }
+
+    static ImmutableArray<PullRequest> Order(ImmutableArray<PullRequest> pullRequests, Settings settings)
+    {
+        // Boxed once rather than for each pull request, and not asked at all with no filter set.
+        IEnumerable<Filter>? filters = null;
+        if (!settings.Filters.IsEmpty)
+        {
+            filters = settings.Filters;
+        }
+
+        var deferrals = settings.Deferrals;
+        var showOthers = settings.ShowOtherPullRequests;
+        var shown = pullRequests
+            .Where(_ => (filters is null || !Filters.ExcludesRepo(filters, _.RepoName)) &&
                         !Deferrals.HidesPullRequest(deferrals, _) &&
                         (showOthers || _.Role != PullRequestRole.Other))
             .ToList();
@@ -46,7 +69,7 @@ static class PullRequestList
             .OrderBy(_ => _.RepoName, StringComparer.OrdinalIgnoreCase)
             .ThenByDescending(_ => _.Created)
             .ThenBy(_ => _.Url, StringComparer.Ordinal);
-        if (state.Settings.PullRequestOrder == PullRequestOrder.Modified)
+        if (settings.PullRequestOrder == PullRequestOrder.Modified)
         {
             return
             [

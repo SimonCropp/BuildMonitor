@@ -179,6 +179,11 @@ sealed class TeamCityProvider : ProviderBase
             {
                 DefaultBranch = branch
             };
+            // Named before the cutoff is looked at: the none is filed under the branch, and read
+            // under what the configuration's default branch is remembered as, which with nothing
+            // remembered was the unnamed one, so a default branch with nothing since the cutoff was
+            // asked again on every poll rather than once an hour.
+            context.Memory.Set($"default-branch|{pipeline.Id}", branch);
             if (context.Since is { } since &&
                 !HistoryCutoff.Keeps(build, since))
             {
@@ -186,7 +191,6 @@ sealed class TeamCityProvider : ProviderBase
                 continue;
             }
 
-            context.Memory.Set($"default-branch|{pipeline.Id}", branch);
             DefaultRunMemory.Found(context.Memory, pipeline.Id, branch);
             found.Add(build);
         }

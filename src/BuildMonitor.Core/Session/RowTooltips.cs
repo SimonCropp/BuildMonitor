@@ -112,7 +112,7 @@ static class RowTooltips
     public static IReadOnlyList<RowTooltip> OfRunSet(Row row, Build last, string timing)
     {
         var first = row.Members[0];
-        var commit = first.CommitMessage is {Length: > 0} message ? $": {message.Split('\n')[0]}" : "";
+        var commit = first.CommitMessage is {Length: > 0} message ? $": {FirstLine(message)}" : "";
         List<string> lines =
         [
             $"{first.ShortRepoName()} {DetailSpan.BranchIconText}{first.ShortBranchName()}{commit}",
@@ -346,6 +346,7 @@ static class RowTooltips
             return Estimator.Source(build, state.Medians) switch
             {
                 EstimateSource.Provider => "Counting down from the service's estimate",
+                EstimateSource.Percent => "The service's percent, and how long it has run",
                 EstimateSource.History => "Counting down from the median of recent runs",
                 _ => "No estimate yet, so this is how long it has run"
             };

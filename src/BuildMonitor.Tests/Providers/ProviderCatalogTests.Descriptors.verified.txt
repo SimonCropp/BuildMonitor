@@ -240,6 +240,7 @@
     TokenNote: Create the token at {server}/me/security.,
     FetchConcurrency: 4,
     IdleCap: 00:30:00,
+    ProbeInterval: 00:01:00,
     HostsRepositories: false,
     ListsPullRequests: false,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/jenkins.md

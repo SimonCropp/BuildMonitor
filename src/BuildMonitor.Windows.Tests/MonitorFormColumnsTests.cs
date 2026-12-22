@@ -18,4 +18,27 @@ public class MonitorFormColumnsTests
         var state = MonitorSession.Resize(PullRequestFixtures.WithPullRequests(), form.Columns, 30);
         await Assert.That(Panes.Arrangement(state)).IsEqualTo(expected);
     }
+
+    /// <summary>
+    /// None while minimized, so the session keeps the width it had. A minimized window's client
+    /// area is empty, and counted as one column it put a window wide enough for the two lists side
+    /// by side behind tabs, which it came back from the taskbar showing.
+    /// </summary>
+    [Test]
+    public async Task AMinimizedWindowReportsNoColumns()
+    {
+        using var form = new MonitorForm(ScreenBuilder.Title, 1600, MonitorProgram.WindowHeight)
+        {
+            Opacity = 0,
+            ShowInTaskbar = false
+        };
+        form.Show();
+        Application.DoEvents();
+        await Assert.That(form.Drain().Columns).IsGreaterThan(0);
+
+        form.WindowState = FormWindowState.Minimized;
+        var input = form.Drain();
+        await Assert.That(input.Minimized).IsTrue();
+        await Assert.That(input.Columns).IsEqualTo(0);
+    }
 }

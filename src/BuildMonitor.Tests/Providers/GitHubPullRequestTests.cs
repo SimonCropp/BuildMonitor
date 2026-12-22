@@ -142,6 +142,64 @@ public class GitHubPullRequestTests
         await Assert.That(pullRequests.Any(_ => _.Role == PullRequestRole.Other)).IsFalse();
     }
 
+    const string othersWithIds =
+        """
+        {"data":{
+          "r0":{"pullRequests":{"nodes":[
+            {"id":"PR_kwDOA1","number":1500,"title":"Faster scrubbing","url":"https://github.com/VerifyTests/Verify/pull/1500","createdAt":"2025-12-01T10:00:00Z","updatedAt":"2026-01-01T09:00:00Z","headRefName":"faster","baseRefName":"main","author":{"login":"octocat"},"repository":{"nameWithOwner":"VerifyTests/Verify","url":"https://github.com/VerifyTests/Verify"},"commits":{"nodes":[{"commit":{"committedDate":"2025-12-02T10:00:00Z","statusCheckRollup":{"state":"FAILURE"}}}]}},
+            {"id":"PR_kwDOA2","number":1501,"title":"Slower scrubbing","url":"https://github.com/VerifyTests/Verify/pull/1501","createdAt":"2025-12-01T10:00:00Z","updatedAt":"2026-01-01T09:00:00Z","headRefName":"slower","baseRefName":"main","author":{"login":"octocat"},"repository":{"nameWithOwner":"VerifyTests/Verify","url":"https://github.com/VerifyTests/Verify"},"commits":{"nodes":[{"commit":{"committedDate":"2025-12-03T10:00:00Z","statusCheckRollup":{"state":"SUCCESS"}}}]}}
+          ]}}
+        }}
+        """;
+
+    const string activityAnswer =
+        """
+        {"data":{"nodes":[
+          {"id":"PR_kwDOA1","comments":{"nodes":[{"createdAt":"2025-12-05T10:00:00Z"}]},"reviews":{"nodes":[{"submittedAt":"2025-12-04T10:00:00Z"}]}},
+          null
+        ]},
+        "errors":[{"type":"NOT_FOUND","message":"Could not resolve to a node with the global id of 'PR_kwDOA2'"}]}
+        """;
+
+    /// <summary>
+    /// Others' are listed without their last comment and review, which GitHub charges as two more
+    /// lists a pull request, every one of the twenty a repository asks for: about three times what
+    /// the listing cost without them. Those are asked apart, by node id, and only of the ones not
+    /// asked at the same updatedAt before, so a listing that finds nothing moved asks nothing more.
+    /// One not answered keeps its head commit's date, and is asked again by the next listing.
+    /// </summary>
+    [Test]
+    public async Task OthersLastCommentsAndReviewsAreAskedApart()
+    {
+        var handler = new FakeHttpHandler()
+            .Map("POST", graphUrl, """{"data":{"review":{"nodes":[]},"authored":{"nodes":[]}}}""")
+            .MapWhen("POST", graphUrl, "repository(", othersWithIds)
+            .MapWhen("POST", graphUrl, "nodes(ids:", activityAnswer);
+        var context = ProviderTestHelpers.Context("github", handler) with
+        {
+            WatchedRepos = [new("VerifyTests/Verify", "https://github.com/VerifyTests/Verify", null)]
+        };
+        var provider = ProviderTestHelpers.Provider("github");
+        var first = await provider.FetchPullRequests(context, Cancel.None);
+        var listing = handler.Requests.Single(_ => _.Contains("repository(", StringComparison.Ordinal));
+        await Assert.That(listing).DoesNotContain("comments(");
+        await Assert.That(listing).DoesNotContain("reviews(");
+        var asked = handler.Requests.Single(_ => _.Contains("nodes(ids:", StringComparison.Ordinal));
+        await Assert.That(asked).Contains("PR_kwDOA1");
+        await Assert.That(asked).Contains("PR_kwDOA2");
+        await Assert.That(first.Single(_ => _.Number == "1500").Modified).IsEqualTo(December(5));
+        await Assert.That(first.Single(_ => _.Number == "1501").Modified).IsEqualTo(December(3));
+
+        // As a refresh does, so the next listing is due at once.
+        context.Memory.Remove(OtherPullRequests.MemoryKey);
+        var second = await provider.FetchPullRequests(context, Cancel.None);
+        var askedAgain = handler.Requests.Where(_ => _.Contains("nodes(ids:", StringComparison.Ordinal)).ToList();
+        await Assert.That(askedAgain.Count).IsEqualTo(2);
+        await Assert.That(askedAgain[1]).DoesNotContain("PR_kwDOA1");
+        await Assert.That(askedAgain[1]).Contains("PR_kwDOA2");
+        await Assert.That(second.Single(_ => _.Number == "1500").Modified).IsEqualTo(December(5));
+    }
+
     const string dated =
         """
         {"data":{

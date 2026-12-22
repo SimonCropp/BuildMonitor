@@ -158,6 +158,47 @@ public class ScreenTests
     }
 
     /// <summary>
+    /// A fork named as the project shares its group, whose row then links to neither repository,
+    /// so each names itself in full, once, and opens its own: left blank under "Verify", the rows
+    /// said nothing of which repository ran them.
+    /// </summary>
+    [Test]
+    public async Task AForkInTheGroupNamesEachRepositoryInFull()
+    {
+        var state = Fixtures.WithGreenProject();
+        state = MonitorSession.ApplyPoll(
+            state,
+            Fixtures.GitHub.Id,
+            [],
+            [
+                ..state.Builds.Where(_ => _.ConnectionId == Fixtures.GitHub.Id),
+                Fixtures.Build(
+                    Fixtures.GitHub.Id,
+                    "fork/Verify/docs.yml",
+                    "docs.yml",
+                    "SimonCropp/Verify",
+                    "main",
+                    "3",
+                    BuildStatus.Succeeded,
+                    started: Fixtures.Now - TimeSpan.FromHours(4),
+                    finished: Fixtures.Now - TimeSpan.FromHours(4) + TimeSpan.FromMinutes(2),
+                    branchUrl: "https://github.com/SimonCropp/Verify/tree/main")
+            ],
+            Fixtures.Now - TimeSpan.FromSeconds(12));
+        state = MonitorSession.ToggleGroup(state, Fixtures.VerifyPassing);
+        var page = ScreenBuilder.Build(state, Fixtures.Now).Builds!;
+        var members = page.Rows.Where(_ => _.Kind == RowKind.Member).ToList();
+        await Assert.That(string.Join('|', members.Select(_ => _.Name))).IsEqualTo("VerifyTests/Verify||SimonCropp/Verify");
+        await Assert.That(members[0].NameLink).IsEqualTo(ChipKind.Repo);
+        await Assert.That(members[2].NameLink).IsEqualTo(ChipKind.Repo);
+
+        // Alone in its group, the repository's members are still blank under its name.
+        var alone = MonitorSession.ToggleGroup(Fixtures.WithGreenProject(), Fixtures.VerifyPassing);
+        var names = ScreenBuilder.Build(alone, Fixtures.Now).Builds!.Rows.Where(_ => _.Kind == RowKind.Member).Select(_ => _.Name);
+        await Assert.That(names.All(_ => _.Length == 0)).IsTrue();
+    }
+
+    /// <summary>
     /// A member's pipeline loses the group's name at its start as its project does, and then its
     /// project's: under Verify, "VerifyXunit - Security" in VerifyXunit reads as "Security".
     /// </summary>

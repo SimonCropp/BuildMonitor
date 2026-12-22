@@ -12,7 +12,7 @@ sealed class BitbucketProvider : ProviderBase
     // Only what is read, as the probe already asks: whole repositories and pipelines came back
     // with every link and property Bitbucket has for them.
     const string repositoryFields = "next,values.slug,values.full_name,values.links.html.href,values.mainbranch.name";
-    const string pipelineFields = "values.uuid,values.build_number,values.state,values.target.ref_type,values.target.ref_name,values.target.source,values.target.destination,values.target.destination_commit.hash,values.target.commit.hash,values.target.pullrequest.id,values.creator.uuid,values.creator.display_name,values.created_on,values.completed_on";
+    const string pipelineFields = "values.uuid,values.build_number,values.state,values.target.ref_type,values.target.ref_name,values.target.source,values.target.destination,values.target.destination_commit.hash,values.target.commit.hash,values.target.pullrequest.id,values.target.selector.type,values.target.selector.pattern,values.creator.uuid,values.creator.display_name,values.created_on,values.completed_on";
 
     public override async Task<IReadOnlyList<Pipeline>> DiscoverPipelines(ProviderContext context, Cancel cancel)
     {
@@ -138,9 +138,15 @@ sealed class BitbucketProvider : ProviderBase
     {
         var state = run.State?.Name;
         var result = run.State?.Result?.Name;
+        // A pipeline paused on a manual step is in progress until someone runs the step, which can
+        // be days. Read as running it was polled every few seconds for hours, and its countdown ran
+        // out long before; it waits on a person, as GitHub's action_required does.
+        var paused = state == "IN_PROGRESS" &&
+                     run.State?.Stage?.Name == "PAUSED";
         var status = state switch
         {
             "PENDING" => BuildStatus.Queued,
+            "IN_PROGRESS" when paused => BuildStatus.Unknown,
             "IN_PROGRESS" => BuildStatus.Running,
             "COMPLETED" => result switch
             {
@@ -165,10 +171,12 @@ sealed class BitbucketProvider : ProviderBase
         }
 
         // A pull request pipeline names no ref. What stands in for one is what a retry has to send
-        // back: both branches, both commits and the pull request.
+        // back: both branches, both commits and the pull request. The selector goes last, its
+        // pattern after its type, so a pattern holding the separator still reads back whole.
+        var selector = run.Target?.Selector;
         var providerRef = pullRequest is null
-            ? Join(run.Uuid, run.Target?.RefType, run.Target?.RefName, run.Target?.Commit?.Hash)
-            : Join(run.Uuid, "pullrequest", run.Target?.Source, run.Target?.Commit?.Hash, run.Target?.Destination, run.Target?.DestinationCommit?.Hash, pullRequest);
+            ? Join(run.Uuid, run.Target?.RefType, run.Target?.RefName, run.Target?.Commit?.Hash, selector?.Type, selector?.Pattern)
+            : Join(run.Uuid, "pullrequest", run.Target?.Source, run.Target?.Commit?.Hash, run.Target?.Destination, run.Target?.DestinationCommit?.Hash, pullRequest, selector?.Type, selector?.Pattern);
         return new(
             connectionId,
             pipeline.Id,
@@ -177,7 +185,7 @@ sealed class BitbucketProvider : ProviderBase
             name,
             run.BuildNumber.ToString(),
             status,
-            (result ?? state)?.ToLowerInvariant(),
+            paused ? "paused" : (result ?? state)?.ToLowerInvariant(),
             run.CreatedOn,
             run.CreatedOn,
             run.CompletedOn,
@@ -255,16 +263,23 @@ sealed class BitbucketProvider : ProviderBase
     /// <summary>
     /// A pull request pipeline names no ref, and sent back as its commit alone it ran that commit's
     /// default pipeline, outside the pull request. So it goes back as a pull request target, with
-    /// both branches and both commits, since Bitbucket refuses one missing any of them.
+    /// both branches and both commits, since Bitbucket refuses one missing any of them. A tag's goes
+    /// back as its tag, which as a bare commit ran the commit's default pipeline rather than the
+    /// tag's. Each goes with the selector it ran: without it a custom pipeline, or one started by
+    /// hand on another branch, ran whatever its target alone picks, which was another pipeline.
     /// </summary>
     public override Task Retry(ProviderContext context, Build build, Cancel cancel)
     {
-        var parts = Split(build);
+        var body = HttpJson.Json(new(RetryTarget(Split(build))), BitbucketContext.Default.BitbucketTrigger);
+        return context.Http.Send(HttpMethod.Post, $"repositories/{Encode(context.Scope("workspace"))}/{build.PipelineId}/pipelines", body, cancel);
+    }
+
+    static BitbucketTarget RetryTarget(string[] parts)
+    {
         var commit = new BitbucketTargetCommit("commit", parts[3]);
-        var target = parts[1] switch
+        if (parts[1] == "pullrequest")
         {
-            "branch" => new BitbucketTarget("pipeline_ref_target", "branch", parts[2], commit),
-            "pullrequest" => new BitbucketTarget(
+            return new(
                 "pipeline_pullrequest_target",
                 null,
                 null,
@@ -272,11 +287,38 @@ sealed class BitbucketProvider : ProviderBase
                 Source: parts[2],
                 Destination: parts[4],
                 DestinationCommit: new("commit", parts[5]),
-                PullRequest: new(long.Parse(parts[6]))),
-            _ => new BitbucketTarget("pipeline_commit_target", null, null, commit)
-        };
-        var body = HttpJson.Json(new(target), BitbucketContext.Default.BitbucketTrigger);
-        return context.Http.Send(HttpMethod.Post, $"repositories/{Encode(context.Scope("workspace"))}/{build.PipelineId}/pipelines", body, cancel);
+                PullRequest: new(long.Parse(parts[6])),
+                Selector: Selector(parts, 7));
+        }
+
+        if (parts[1].Length > 0)
+        {
+            return new("pipeline_ref_target", parts[1], parts[2], commit, Selector: Selector(parts, 4));
+        }
+
+        return new("pipeline_commit_target", null, null, commit, Selector: Selector(parts, 4));
+    }
+
+    /// <summary>
+    /// The selector a run's ref keeps from <paramref name="index"/> on: its type, then its pattern,
+    /// rejoined, since a custom pipeline's name may hold the separator. A ref kept before the
+    /// selector was has none, and goes back without one, as it did then.
+    /// </summary>
+    static BitbucketTargetSelector? Selector(string[] parts, int index)
+    {
+        if (parts.Length <= index ||
+            parts[index].Length == 0)
+        {
+            return null;
+        }
+
+        var pattern = string.Join('|', parts.Skip(index + 1));
+        if (pattern.Length == 0)
+        {
+            return new(parts[index], null);
+        }
+
+        return new(parts[index], pattern);
     }
 
     public override Task Cancel(ProviderContext context, Build build, Cancel cancel)

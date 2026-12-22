@@ -224,6 +224,92 @@ public class GitHubProviderTests
         await Assert.That(pipelines.Select(_ => _.Id)).Contains("EvotecIT/OfficeIMO/30");
     }
 
+    /// <summary>
+    /// A 403 from the search says it is out of the token's reach, not that the token is dead, so
+    /// the pull requests last found are kept as for any other failure. Thrown, it put the whole
+    /// connection in need of a sign in that would change nothing.
+    /// </summary>
+    [Test]
+    public async Task AForbiddenSearchKeepsThePullRequestsLastFound()
+    {
+        var handler = PullRequestToSomeoneElse();
+        var context = ProviderTestHelpers.Context("github", handler);
+        var provider = ProviderTestHelpers.Provider("github");
+        await provider.DiscoverPipelines(context, Cancel.None);
+        handler.Map("GET", openPullRequests, """{"message":"Resource not accessible by integration"}""", HttpStatusCode.Forbidden);
+        var pipelines = await provider.DiscoverPipelines(context, Cancel.None);
+        await Assert.That(pipelines.Select(_ => _.Id)).Contains("EvotecIT/OfficeIMO/30");
+    }
+
+    /// <summary>
+    /// A pull request in an organization that keeps the token out answers with a 403. It is left
+    /// out, as one gone since the search is, and the user's own repositories are still discovered.
+    /// </summary>
+    [Test]
+    public async Task AForbiddenPullRequestIsLeftOut()
+    {
+        var handler = PullRequestToSomeoneElse()
+            .Map(
+                "GET",
+                "https://api.github.com/repos/EvotecIT/OfficeIMO/pulls/12",
+                """{"message":"Although you appear to have the correct authorization credentials, the `EvotecIT` organization has enabled OAuth App access restrictions"}""",
+                HttpStatusCode.Forbidden);
+        var pipelines = await ProviderTestHelpers.Provider("github").DiscoverPipelines(ProviderTestHelpers.Context("github", handler), Cancel.None);
+        await Assert.That(pipelines.Select(_ => _.Id)).IsEquivalentTo(["VerifyTests/DiffEngine/10"]);
+    }
+
+    /// <summary>
+    /// A pull request's branch never changes, so one the search says has not been updated since
+    /// the last discovery is not asked for it again, and one updated since is. Each discovery, ten
+    /// minutes apart, asked every one of them anew.
+    /// </summary>
+    [Test]
+    public async Task APullRequestNotUpdatedSinceIsNotAskedAgain()
+    {
+        const string asked = "GET https://api.github.com/repos/EvotecIT/OfficeIMO/pulls/12";
+        var handler = PullRequestToSomeoneElse()
+            .Get(openPullRequests, Search("2026-01-01T10:00:00Z"));
+        var context = ProviderTestHelpers.Context("github", handler);
+        var provider = ProviderTestHelpers.Provider("github");
+        await provider.DiscoverPipelines(context, Cancel.None);
+        var again = await provider.DiscoverPipelines(context, Cancel.None);
+        await Assert.That(handler.Requests.Count(_ => _ == asked)).IsEqualTo(1);
+        await Assert.That(again.Select(_ => _.Id)).Contains("EvotecIT/OfficeIMO/30");
+
+        handler.Get(openPullRequests, Search("2026-01-01T11:00:00Z"));
+        await provider.DiscoverPipelines(context, Cancel.None);
+        await Assert.That(handler.Requests.Count(_ => _ == asked)).IsEqualTo(2);
+    }
+
+    static string Search(string updated) =>
+        $$"""
+          {"total_count":1,"items":[
+            {"number":12,"repository_url":"https://api.github.com/repos/EvotecIT/OfficeIMO","updated_at":"{{updated}}"}
+          ]}
+          """;
+
+    /// <summary>
+    /// A push while the listing is paged moves a repository from a later page to one already
+    /// read, so it arrives twice. It is discovered once: twice, its workflows were too, and the
+    /// fetch of its builds failed on the duplicate.
+    /// </summary>
+    [Test]
+    public async Task ARepositoryListedOnTwoPagesIsDiscoveredOnce()
+    {
+        var full = string.Join(
+            ',',
+            Enumerable.Range(0, 99)
+                .Select(_ => $$"""{"full_name":"SimonCropp/Old{{_}}","html_url":"https://github.com/SimonCropp/Old{{_}}","archived":false,"disabled":false,"pushed_at":"2000-01-01T00:00:00Z"}"""));
+        const string diffEngine = """{"full_name":"VerifyTests/DiffEngine","html_url":"https://github.com/VerifyTests/DiffEngine","archived":false,"disabled":false,"pushed_at":"2099-01-01T00:00:00Z","default_branch":"main"}""";
+        var handler = Handler()
+            .Get("https://api.github.com/user/repos?per_page=100&sort=pushed&affiliation=owner,organization_member&page=1", $"[{diffEngine},{full}]")
+            .Get("https://api.github.com/user/repos?per_page=100&sort=pushed&affiliation=owner,organization_member&page=2", $"[{diffEngine}]");
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("github", ProviderTestHelpers.Context("github", handler));
+        var once = await ProviderTestHelpers.DiscoverAndFetch("github", ProviderTestHelpers.Context("github", Handler()));
+        await Assert.That(builds.Select(_ => _.RunNumber)).IsEquivalentTo(once.Select(_ => _.RunNumber));
+        await Assert.That(handler.Requests.Count(_ => _.EndsWith("DiffEngine/actions/workflows?per_page=100", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
     [Test]
     public async Task AConnectionForOneOwnerDoesNotSearchForPullRequests()
     {

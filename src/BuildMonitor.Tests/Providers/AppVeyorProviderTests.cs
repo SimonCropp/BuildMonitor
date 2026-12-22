@@ -26,6 +26,29 @@ public class AppVeyorProviderTests
     }
 
     /// <summary>
+    /// A build whose worker is still being provisioned is waiting, polled as one and cancellable,
+    /// rather than unknown, which was neither.
+    /// </summary>
+    [Test]
+    public async Task AStartingBuildIsQueued()
+    {
+        var handler = Handler()
+            .Get(
+                "https://ci.appveyor.com/api/projects/simon/diffengine/history?recordsNumber=5",
+                """
+                {"project":{"slug":"diffengine"},"builds":[
+                  {"buildId":102,"buildNumber":47,"version":"1.0.47","branch":"main","commitId":"fed321","message":"Start","authorName":"Simon","status":"starting","created":"2026-01-01T11:58:00+00:00"}
+                ]}
+                """);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("appveyor", ProviderTestHelpers.Context("appveyor", handler));
+        var build = builds.Single();
+        await Assert.That(build.Status).IsEqualTo(BuildStatus.Queued);
+        await Assert.That(build.StatusText).IsEqualTo("starting");
+        await Assert.That(build.IsActive).IsTrue();
+        await Assert.That(build.CanCancel).IsTrue();
+    }
+
+    /// <summary>
     /// A project deleted since discovery answers its history with a 404. It has no builds, and the
     /// projects that are still there keep theirs rather than the whole fetch failing.
     /// </summary>

@@ -263,4 +263,93 @@ public class AzureDevOpsPullRequestTests
             handler.Requests
         });
     }
+
+    /// <summary>
+    /// Another's pull request in a watched repository, with its head and its reviewers as given.
+    /// </summary>
+    static string Others(string head = "a30", string reviewers = """{"id":"other","vote":0}""") =>
+        $$$"""
+        {"count":1,"value":[
+          {"pullRequestId":30,"status":"active","title":"Faster startup","isDraft":false,"mergeStatus":"succeeded","sourceRefName":"refs/heads/startup","targetRefName":"refs/heads/main","creationDate":"2026-01-01T08:00:00Z","createdBy":{"id":"ana","displayName":"Ana"},"repository":{{{webRepository}}},"reviewers":[{{{reviewers}}}],"lastMergeSourceCommit":{"commitId":"{{{head}}}"} }
+        ]}
+        """;
+
+    static ProviderContext Watching(FakeHttpHandler handler) =>
+        ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso")) with
+        {
+            WatchedRepos =
+            [
+                new("Web", $"{organization}/Web/_git/Web", "Web")
+            ]
+        };
+
+    static async Task<PullRequest> Other(ProviderContext context)
+    {
+        // As the slower interval others are listed on would have run out.
+        context.Memory.Remove(OtherPullRequests.MemoryKey);
+        var pullRequests = await ProviderTestHelpers.Provider("azure-devops").FetchPullRequests(context, Cancel.None);
+        return pullRequests.Single(_ => _.Number == "30");
+    }
+
+    static DateTimeOffset opened = new(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// Another's pull request whose head or votes moved since the last listing is dated to when that
+    /// listing saw it. Dated to when it was opened, whatever happened since, a deferral of one never
+    /// ended early.
+    /// </summary>
+    [Test]
+    [Arguments("a31", """{"id":"other","vote":0}""")]
+    [Arguments("a30", """{"id":"other","vote":-5}""")]
+    [Arguments("a30", """{"id":"other","vote":0,"hasDeclined":true}""")]
+    public async Task AnotherPullRequestIsModifiedWhenItsHeadOrAVoteMoves(string head, string reviewers)
+    {
+        var handler = Handler().Get(projectListing, Others());
+        var context = Watching(handler);
+        var first = await Other(context);
+        await Assert.That(first.Modified).IsEqualTo(opened);
+        await Assert.That(first.Updated).IsEqualTo(opened);
+
+        var before = DateTimeOffset.UtcNow;
+        handler.Get(projectListing, Others(head, reviewers));
+        var moved = await Other(context);
+        await Assert.That(moved.Modified).IsGreaterThanOrEqualTo(before);
+        await Assert.That(moved.Updated).IsEqualTo(moved.Modified);
+
+        // Seen again with nothing moved since, it keeps the date it was given.
+        var again = await Other(context);
+        await Assert.That(again.Modified).IsEqualTo(moved.Modified);
+    }
+
+    /// <summary>
+    /// A reviewer added who has not voted has done nothing to the pull request, as the user's own
+    /// pull requests' dates leave out the thread Azure DevOps writes for one.
+    /// </summary>
+    [Test]
+    public async Task AReviewerAddedToAnotherPullRequestDoesNotModifyIt()
+    {
+        var handler = Handler().Get(projectListing, Others());
+        var context = Watching(handler);
+        await Other(context);
+        handler.Get(projectListing, Others(reviewers: """{"id":"other","vote":0},{"id":"jd","vote":0}"""));
+        var added = await Other(context);
+        await Assert.That(added.Modified).IsEqualTo(opened);
+    }
+
+    /// <summary>
+    /// Another credential is asked again who it is for. The poller discovers at once with one, and
+    /// remembered for as long as the poller ran, the id of the user signed out went on listing that
+    /// user's pull requests under the one signed in.
+    /// </summary>
+    [Test]
+    public async Task TheUserIsAskedForAgainOnceThePipelinesAreDiscovered()
+    {
+        var handler = Handler().Get($"{organization}/_apis/projects?api-version=7.1&$top=100", """{"count":0,"value":[]}""");
+        var context = ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso"));
+        var provider = ProviderTestHelpers.Provider("azure-devops");
+        await provider.FetchPullRequests(context, Cancel.None);
+        await provider.DiscoverPipelines(context, Cancel.None);
+        await provider.FetchPullRequests(context, Cancel.None);
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {connectionData}")).IsEqualTo(2);
+    }
 }

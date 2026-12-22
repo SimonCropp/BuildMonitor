@@ -310,8 +310,8 @@ public class HttpJsonTests
     {
         var budget = new RateBudget(() => Fixtures.Now);
         var handler = new FakeHttpHandler()
-            .Map("GET", "https://api.github.com/user", """{"login":"simon"}""", HttpStatusCode.OK, ("X-RateLimit-Limit", "5000"), ("X-RateLimit-Remaining", "4984"), ("X-RateLimit-Reset", "4102444800"), ("X-RateLimit-Resource", "core"))
-            .Map("GET", "https://api.github.com/search/issues?q=is:pr", """{"items":[]}""", HttpStatusCode.OK, ("X-RateLimit-Limit", "30"), ("X-RateLimit-Remaining", "29"), ("X-RateLimit-Reset", "4102444800"), ("X-RateLimit-Resource", "search"));
+            .Map("GET", "https://api.github.com/user", """{"login":"simon"}""", HttpStatusCode.OK, ("X-RateLimit-Limit", "5000"), ("X-RateLimit-Remaining", "4984"), ("X-RateLimit-Used", "16"), ("X-RateLimit-Reset", "4102444800"), ("X-RateLimit-Resource", "core"))
+            .Map("GET", "https://api.github.com/search/issues?q=is:pr", """{"items":[]}""", HttpStatusCode.OK, ("X-RateLimit-Limit", "30"), ("X-RateLimit-Remaining", "29"), ("X-RateLimit-Used", "1"), ("X-RateLimit-Reset", "4102444800"), ("X-RateLimit-Resource", "search"));
         using var client = GitHub(handler, budget);
         await client.GetText("user", Cancel.None);
         await client.GetText("search/issues?q=is:pr", Cancel.None);
@@ -405,5 +405,154 @@ public class HttpJsonTests
             .Map("GET", "https://api.github.com/user", """{"message":"Bad credentials"}""", HttpStatusCode.Unauthorized);
         using var client = GitHub(handler);
         await Assert.That(() => client.GetHeader("user", "X-OAuth-Scopes", Cancel.None)).Throws<AuthException>();
+    }
+
+    /// <summary>
+    /// Azure DevOps names the threshold it is nearing in X-RateLimit-Resource too, for people to
+    /// read. Taken for one of GitHub's separate buckets, every rate header it sent was dropped, so a
+    /// connection running into its limit was never seen to.
+    /// </summary>
+    [Test]
+    public async Task AzureDevOpsSpeaksForTheConnectionWhateverItsResource()
+    {
+        var budget = new RateBudget(() => Fixtures.Now);
+        var handler = new FakeHttpHandler()
+            .Map("GET", "https://dev.azure.com/org/_apis/projects", "{}", HttpStatusCode.OK, ("X-RateLimit-Resource", "ATCPU"), ("X-RateLimit-Limit", "200"), ("X-RateLimit-Remaining", "12.5"), ("X-RateLimit-Reset", "4102444800"), ("X-RateLimit-Cost", "0.04905"));
+        using var client = AzureDevOps(handler, budget);
+        await client.GetText("_apis/projects", Cancel.None);
+        await Assert.That(budget.State.Remaining).IsEqualTo(12.5d);
+        await Assert.That(budget.CostTotal).IsEqualTo(0.04905);
+    }
+
+    /// <summary>
+    /// The credential was a default header of the client, so it went with every request, wherever
+    /// the URL pointed: Jenkins and GoCD hand out URLs written from their own configured root URL.
+    /// </summary>
+    [Test]
+    [Arguments("https://api.github.com/user", true)]
+    [Arguments("https://evil.example.com/user", false)]
+    [Arguments("http://api.github.com/user", false)]
+    [Arguments("https://api.github.com:8443/user", false)]
+    public async Task TheCredentialGoesOnlyToTheConnectionsOwnOrigin(string url, bool sent)
+    {
+        var handler = new FakeHttpHandler()
+            .Get(url, "{}");
+        using var client = GitHub(handler);
+        await client.GetText(url, Cancel.None);
+        await Assert.That(handler.RequestHeaders.Single().Authorization is not null).IsEqualTo(sent);
+    }
+
+    [Test]
+    public async Task ATokenInAHeaderOfItsOwnGoesOnlyToTheConnectionsOwnOrigin()
+    {
+        var handler = new FakeHttpHandler()
+            .Get("https://gitlab.example.com/api/v4/projects", "[]")
+            .Get("https://elsewhere.example.com/api/v4/projects", "[]");
+        using var client = new HttpJson(handler, new("https://gitlab.example.com/api/v4/"), AuthScheme.HeaderPrivateToken, "secret", null);
+        await client.GetText("projects", Cancel.None);
+        await client.GetText("https://elsewhere.example.com/api/v4/projects", Cancel.None);
+        await Assert.That(handler.RequestHeaders[0].Contains("PRIVATE-TOKEN")).IsTrue();
+        await Assert.That(handler.RequestHeaders[1].Contains("PRIVATE-TOKEN")).IsFalse();
+    }
+
+    /// <summary>
+    /// Up from plain HTTP to HTTPS on the same host is the same server, and the credential is safer
+    /// for the move.
+    /// </summary>
+    [Test]
+    public async Task AConnectionOverHttpSendsItsCredentialToTheSameHostOverHttps()
+    {
+        var handler = new FakeHttpHandler()
+            .Get("https://ci.example.com/me/api/json", "{}");
+        using var client = new HttpJson(handler, new("http://ci.example.com/"), AuthScheme.BasicUserToken, "secret", "simon");
+        await client.GetText("https://ci.example.com/me/api/json", Cancel.None);
+        await Assert.That(handler.RequestHeaders.Single().Authorization).IsNotNull();
+    }
+
+    [Test]
+    [Arguments("https://org.visualstudio.com/_apis/projects", true)]
+    [Arguments("https://vsblobprodcus3.vsblob.vsassets.io/b/content", true)]
+    [Arguments("http://org.visualstudio.com/_apis/projects", false)]
+    [Arguments("https://notvisualstudio.com/_apis/projects", false)]
+    public async Task AzureDevOpsSendsItsCredentialToItsOtherHosts(string url, bool sent)
+    {
+        var handler = new FakeHttpHandler()
+            .Get(url, "{}");
+        using var client = AzureDevOps(handler);
+        await client.GetText(url, Cancel.None);
+        await Assert.That(handler.RequestHeaders.Single().Authorization is not null).IsEqualTo(sent);
+    }
+
+    /// <summary>
+    /// The deadline cancelled the call's token, which every caller reads as the app stopping the
+    /// call: a probe or a discovery that timed out failed the whole poll, where any other failure of
+    /// theirs is logged and passed over.
+    /// </summary>
+    [Test]
+    public async Task ADeadlineThatPassesIsATimeout()
+    {
+        using var client = new HttpJson(new StalledHttpHandler(), new("https://api.github.com/"), AuthScheme.Bearer, "secret", null, timeout: TimeSpan.FromMilliseconds(100));
+        var exception = await Assert.That(async () => await client.GetText("user", Cancel.None)).Throws<TimeoutException>();
+        await Assert.That(exception!.Message).StartsWith("Nothing arrived from https://api.github.com/user for ");
+        await Assert.That(exception.InnerException).IsAssignableTo<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task ASendWhoseDeadlinePassesIsATimeout()
+    {
+        using var client = new HttpJson(new StalledHttpHandler(), new("https://ci.example.com/"), AuthScheme.BasicUserToken, "secret", "simon", timeout: TimeSpan.FromMilliseconds(100));
+        await Assert.That(async () => await client.Send(HttpMethod.Post, "job/x/build", new StringContent(""), Cancel.None)).Throws<TimeoutException>();
+        await Assert.That(async () => await client.TrySend(HttpMethod.Post, "job/x/build", new StringContent(""), Cancel.None)).Throws<TimeoutException>();
+    }
+
+    /// <summary>
+    /// The body is read under the deadline too, which a download pushes out per chunk: a file that
+    /// stops arriving part way is a timeout, not a cancellation.
+    /// </summary>
+    [Test]
+    public async Task ADownloadThatStopsArrivingIsATimeout()
+    {
+        using var client = new HttpJson(new StalledHttpHandler(midBody: true), new("https://api.github.com/"), AuthScheme.Bearer, "secret", null, timeout: TimeSpan.FromMilliseconds(100));
+        using var destination = new MemoryStream();
+        await Assert.That(async () => await client.Download("artifact", destination, 1024, Cancel.None)).Throws<TimeoutException>();
+        await Assert.That(destination.Length).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task TheCallerCancellingIsStillACancellation()
+    {
+        using var client = new HttpJson(new StalledHttpHandler(), new("https://api.github.com/"), AuthScheme.Bearer, "secret", null);
+        using var cancel = new CancelSource(TimeSpan.FromMilliseconds(100));
+        await Assert.That(async () => await client.GetText("user", cancel.Token)).Throws<OperationCanceledException>();
+    }
+
+    /// <summary>
+    /// A build that archives an HTML report has a web page for an artifact, and every one was
+    /// refused as a sign in page saved under its name.
+    /// </summary>
+    [Test]
+    public async Task AnArtifactThatIsAWebPageIsDownloaded()
+    {
+        var handler = new FakeHttpHandler()
+            .MapBytes("GET", "https://ci.example.com/job/x/3/artifact/coverage/index.html", "<html>Coverage</html>"u8.ToArray(), "text/html");
+        using var client = new HttpJson(handler, new("https://ci.example.com/"), AuthScheme.BasicUserToken, "secret", "simon");
+        using var destination = new MemoryStream();
+        await client.Download("job/x/3/artifact/coverage/index.html", destination, 1024, Cancel.None);
+        await Assert.That(Encoding.UTF8.GetString(destination.ToArray())).IsEqualTo("<html>Coverage</html>");
+    }
+
+    /// <summary>
+    /// A page asked for by name that arrives from somewhere else, such as a server's sign in page,
+    /// is still standing in for the file.
+    /// </summary>
+    [Test]
+    public async Task AWebPageArtifactThatWasRedirectedIsRefused()
+    {
+        var handler = new FakeHttpHandler()
+            .MapHtml("GET", "https://ci.example.com/job/x/3/artifact/coverage/index.html", "<html>Log in</html>", landedOn: "https://ci.example.com/login?from=%2Fjob%2Fx");
+        using var client = new HttpJson(handler, new("https://ci.example.com/"), AuthScheme.BasicUserToken, "secret", "simon");
+        using var destination = new MemoryStream();
+        var exception = await Assert.That(() => client.Download("job/x/3/artifact/coverage/index.html", destination, 1024, Cancel.None)).Throws<HttpRequestException>();
+        await Assert.That(exception!.Message).Contains("text/html where a file was expected");
     }
 }

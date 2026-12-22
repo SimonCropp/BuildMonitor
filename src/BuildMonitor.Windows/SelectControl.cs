@@ -109,6 +109,15 @@ sealed class SelectControl : Control
         base.OnKeyDown(args);
     }
 
+    /// <summary>
+    /// Down as a key of its own rather than a dialog key. A control answers user32's question about
+    /// the arrows with no by default, so the form took Down to move the focus to the next field, and
+    /// it never reached <see cref="OnKeyDown"/> to open the list.
+    /// </summary>
+    protected override bool IsInputKey(Keys keyData) =>
+        (keyData & Keys.KeyCode) == Keys.Down ||
+        base.IsInputKey(keyData);
+
     void ShowMenu()
     {
         MenuTheme.Apply(menu);

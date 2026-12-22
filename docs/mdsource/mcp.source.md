@@ -146,7 +146,7 @@ The files go under the [app's own directory](#where-the-files-go), not the opera
 
 A total of 250 MB is downloaded per build, at most 100 MB of any one file and at most 20 files, taking test reports, logs, approval output, screenshots and coverage before anything else, and smallest first within each of those. Anything left out is named with its size and the reason, so a report that was skipped is never mistaken for one that was never published. Jenkins reports no size for an artifact, so those are fetched under the per-file limit and stopped if they run past it.
 
-Bitbucket and Travis have no artifact API: Bitbucket does not expose a pipeline's artifacts, and Travis stores none of its own. For a build on either, the call answers with the log alone and says which service it could not ask, rather than reporting that the run published nothing.
+Bitbucket and Travis have no artifact API: Bitbucket does not expose a pipeline's artifacts, and Travis stores none of its own. For a build on either, the call answers with the log alone and says which service it could not ask, rather than reporting that the run published nothing. A service that fails to list a run's artifacts is reported the same way, with its error, and the log is still written.
 
 
 ### `summary`
@@ -284,7 +284,7 @@ Claude Code asks to confirm, then notes under its banner that messages from `ser
 
 Each event is a `<channel>` tag whose `event` attribute says what happened, with the build's `key` and `run`, and whose text says it in words:
 
- * `build_failed`: a pipeline's own build has failed since the last look, as `list_failing` counts failures. Each failure is told once. Failures there already when the session started are not, and nor are those the tray lists on its first poll after starting or restarting, which are not news.
+ * `build_failed`: a pipeline's own build has failed since the last look, as `list_failing` counts failures. Each failure is told once. Failures from before the session started are not, wherever the tray first lists them: on its first poll after starting or restarting, or on a large account's later polls, when the tray fetches its pipelines over several cycles to stay inside the services' request limits. One that finished in the few minutes before, which the tray had yet to poll, is told.
  * `build_finished`, `push_finished` and `push_failed`: a build or push that `watch_build` was asked to watch has finished, or with `stopOnFailure` has had a run fail.
  * `watch_failed` and `watch_timed_out`: that watch ended without an answer, because the build could not be found or its push told apart, or because 12 hours passed.
 

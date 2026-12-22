@@ -14,12 +14,14 @@ An Atlassian [API token](https://id.atlassian.com/manage-profile/security/api-to
 
 One per repository, showing its latest pipeline on the repository's main branch, which the repository listing names. Pull request pipelines link to the pull request. A pull request pipeline names the branch it came from as its source rather than as a ref, and is shown on that branch; Bitbucket builds no pull request from a fork.
 
+A pipeline paused on a manual step reads as paused rather than running, since it waits for someone to run the step, which can be days. It is polled as a quiet repository is, rather than every few seconds as a running one, so it shows as running again only when its repository's schedule comes round. It can still be cancelled.
+
 A failed branch whose pull request has been merged, declined or superseded, or which has been deleted, loses its row (see [the window](../tray.md#the-window)). The connection asks Bitbucket: a pull request for its state, and any other branch whether it, or a tag of its name, is still there, and then whether the repository is, since Bitbucket answers a repository the token cannot see with the same 404 as a missing branch. A pull request found open or a branch found there is asked about again after ten minutes. Merged, closed or deleted is not asked again, unless the branch builds again.
 
 
 ## Actions
 
- * Retry starts a new pipeline for the same commit; Bitbucket has no rerun. A pull request pipeline is retried as a pull request pipeline for the same pull request and the same commits of both branches, not as the commit's default pipeline
+ * Retry starts a new pipeline for the same commit; Bitbucket has no rerun. A pull request pipeline is retried as a pull request pipeline for the same pull request and the same commits of both branches, not as the commit's default pipeline. A tag's pipeline is retried for its tag, and every retry names the pipeline the run ran, so a custom pipeline runs again rather than its branch's
  * Cancel stops a pending or running pipeline
  * Log copies the logs of the failed steps
 

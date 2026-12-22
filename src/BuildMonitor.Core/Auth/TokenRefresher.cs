@@ -4,8 +4,19 @@
 /// </summary>
 sealed class TokenRefresher(ISecretStore secrets, HttpMessageHandler handler)
 {
+    /// <summary>
+    /// Never for a connection that uses a pasted token. A sign in's refresh token can outlive the
+    /// switch to a token, and traded on the token's first refusal it put the old sign in's access
+    /// token back in its place: polling went on as whoever had signed in, and the connection said it
+    /// used the token the user had pasted.
+    /// </summary>
     public async Task<bool> TryRefresh(Connection connection, Cancel cancel)
     {
+        if (connection.Auth == AuthMethod.Token)
+        {
+            return false;
+        }
+
         var refresh = secrets.Read(SecretKeys.Refresh(connection.Id));
         if (refresh is null ||
             OAuthClients.For(connection) is not { } client)

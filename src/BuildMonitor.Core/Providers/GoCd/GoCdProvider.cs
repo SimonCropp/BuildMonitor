@@ -21,6 +21,9 @@ sealed class GoCdProvider : ProviderBase
     // Each dashboard pipeline's rights, as of the last discovery. See Rights.
     const string rights = "gocd.rights";
 
+    // Ahead of a pipeline's name, when each of its finished instances finished. See Finished.
+    const string finishes = "gocd.finishes:";
+
     public override Uri BaseAddress(Connection connection) =>
         new(base.BaseAddress(connection), "go/api/");
 
@@ -147,47 +150,134 @@ sealed class GoCdProvider : ProviderBase
             }
 
             var pipelineRights = Rights(context, pipeline);
-            builds.AddRange(history.Pipelines.Take(perPipeline).Select(_ => Convert(context.Connection.Id, server, pipeline, _, pipelineRights)));
+            var key = finishes + pipeline.Id;
+            if (!context.Memory.TryGet<ImmutableDictionary<string, DateTimeOffset?>>(key, out var known))
+            {
+                known = ImmutableDictionary<string, DateTimeOffset?>.Empty;
+            }
+
+            var kept = ImmutableDictionary.CreateBuilder<string, DateTimeOffset?>();
+            foreach (var instance in history.Pipelines.Take(perPipeline))
+            {
+                var finished = await Finished(context, pipeline, instance, known, kept, cancel);
+                builds.Add(Convert(context.Connection.Id, server, pipeline, instance, pipelineRights, finished));
+            }
+
+            // Only the instances still shown, so what is kept does not grow with every one ever run.
+            context.Memory.Set(key, kept.ToImmutable());
         }
 
         return builds;
     }
 
-    static Build Convert(string connectionId, string server, Pipeline pipeline, GoCdInstance instance, (bool Group, bool FirstStage) rights)
+    /// <summary>
+    /// When a finished instance finished: when the last stage it ran last changed. Pipeline history
+    /// gives each job only when it was scheduled, and the latest of those, which stood in for this,
+    /// is when the last job started: a pipeline of one job read as done the moment it began, every
+    /// duration recorded for it was nothing, and its progress and its schedule ran on that.
+    /// <para>
+    /// The stage's own record has the time, at the cost of a request, so it is asked for once for
+    /// each instance and kept, keyed by the stage's run so that a re-run of the stage is asked
+    /// about again. A GoCD too old to have the stage API, or one that answers without the time,
+    /// falls back to when the last job was scheduled, and that is kept too rather than asked for
+    /// every poll.
+    /// </para>
+    /// </summary>
+    static async Task<DateTimeOffset?> Finished(
+        ProviderContext context,
+        Pipeline pipeline,
+        GoCdInstance instance,
+        ImmutableDictionary<string, DateTimeOffset?> known,
+        ImmutableDictionary<string, DateTimeOffset?>.Builder kept,
+        Cancel cancel)
+    {
+        var stages = instance.Stages ?? [];
+        if (Fold(stages).Status is BuildStatus.Running or BuildStatus.Queued ||
+            stages.LastOrDefault(_ => _.Scheduled) is not { } last)
+        {
+            return null;
+        }
+
+        var key = $"{instance.Counter}/{last.Name}/{last.Counter}";
+        if (!known.TryGetValue(key, out var finished))
+        {
+            var stage = await GetOrNone(
+                context,
+                $"stages/{Encode(pipeline.Id)}/{instance.Counter}/{Encode(last.Name)}/{last.Counter}",
+                GoCdContext.Default.GoCdStageInstance,
+                cancel);
+            finished = FromMilliseconds(stage?.Finished()) ?? LastScheduled(stages);
+        }
+
+        kept[key] = finished;
+        return finished;
+    }
+
+    static DateTimeOffset? LastScheduled(List<GoCdStage> stages) =>
+        FromMilliseconds(stages
+            .SelectMany(_ => _.Jobs ?? [])
+            .Max(_ => _.ScheduledDate));
+
+    static DateTimeOffset? FromMilliseconds(long? milliseconds)
+    {
+        if (milliseconds is { } value)
+        {
+            return DateTimeOffset.FromUnixTimeMilliseconds(value);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The stages of an instance folded into one status. A stage GoCD calls Failing has a job that
+    /// failed while others still run, and its result already reads Failed, so it showed as a failed
+    /// build with jobs running: offered a retry rather than a cancel, given a finish time, and
+    /// polled as a finished build is.
+    /// </summary>
+    static (BuildStatus Status, string Text) Fold(List<GoCdStage> stages)
+    {
+        if (stages.Any(_ => _.Status == "Failing"))
+        {
+            return (BuildStatus.Running, "failing");
+        }
+
+        if (stages.Any(_ => _.Status == "Building"))
+        {
+            return (BuildStatus.Running, "building");
+        }
+
+        if (stages.Any(_ => _.Result == "Failed"))
+        {
+            return (BuildStatus.Failed, "failed");
+        }
+
+        if (stages.Any(_ => _.Result == "Cancelled"))
+        {
+            return (BuildStatus.Cancelled, "cancelled");
+        }
+
+        var scheduled = stages.Count(_ => _.Scheduled);
+        if (scheduled > 0 &&
+            stages.Where(_ => _.Scheduled).All(_ => _.Result == "Passed"))
+        {
+            if (scheduled == stages.Count)
+            {
+                return (BuildStatus.Succeeded, "passed");
+            }
+
+            return (BuildStatus.Succeeded, "passed, awaiting approval");
+        }
+
+        return (BuildStatus.Queued, "scheduled");
+    }
+
+    static Build Convert(string connectionId, string server, Pipeline pipeline, GoCdInstance instance, (bool Group, bool FirstStage) rights, DateTimeOffset? finished)
     {
         // An instance with no stages is still a row, one that reads as scheduled.
         var stages = instance.Stages ?? [];
 
         var scheduled = stages.Where(_ => _.Scheduled).ToList();
-        BuildStatus status;
-        string text;
-        if (stages.Any(_ => _.Status == "Building"))
-        {
-            status = BuildStatus.Running;
-            text = "building";
-        }
-        else if (stages.Any(_ => _.Result == "Failed"))
-        {
-            status = BuildStatus.Failed;
-            text = "failed";
-        }
-        else if (stages.Any(_ => _.Result == "Cancelled"))
-        {
-            status = BuildStatus.Cancelled;
-            text = "cancelled";
-        }
-        else if (scheduled.Count > 0 &&
-                 scheduled.All(_ => _.Result == "Passed"))
-        {
-            status = BuildStatus.Succeeded;
-            text = scheduled.Count == stages.Count ? "passed" : "passed, awaiting approval";
-        }
-        else
-        {
-            status = BuildStatus.Queued;
-            text = "scheduled";
-        }
-
+        var (status, text) = Fold(stages);
         var failed = stages.FirstOrDefault(_ => _.Result == "Failed");
         var last = scheduled.LastOrDefault() ?? stages.LastOrDefault();
         // A retry re-runs the failed jobs of the stage that failed, which needs that stage, or
@@ -204,19 +294,7 @@ sealed class GoCdProvider : ProviderBase
         var repo = revisions?
             .Select(_ => Part(_.Material?.Description, "URL: "))
             .FirstOrDefault(_ => _ is not null);
-        var started = instance.ScheduledDate is { } date ? DateTimeOffset.FromUnixTimeMilliseconds(date) : (DateTimeOffset?) null;
-        var jobDates = new List<long?>();
-        foreach (var stage in stages)
-        {
-            if (stage.Jobs is { } jobs)
-            {
-                jobDates.AddRange(jobs.Select(_ => _.ScheduledDate).Where(_ => _ is not null));
-            }
-        }
-
-        DateTimeOffset? finished = status is BuildStatus.Running or BuildStatus.Queued || jobDates.Count == 0
-            ? null
-            : DateTimeOffset.FromUnixTimeMilliseconds(jobDates.Max()!.Value);
+        var started = FromMilliseconds(instance.ScheduledDate);
         return new(
             connectionId,
             pipeline.Id,
@@ -390,8 +468,13 @@ sealed class GoCdProvider : ProviderBase
         }
     }
 
+    /// <summary>
+    /// From the URL the listing gave, which GoCD writes from its own site URL, moved onto the
+    /// connection's address so the token goes where the user pointed it: see
+    /// <see cref="OwnOrigin"/>.
+    /// </summary>
     public override Task<long> DownloadArtifact(ProviderContext context, Build build, BuildArtifact artifact, Stream destination, long maxBytes, Cancel cancel) =>
-        context.Http.Download(artifact.Id, destination, maxBytes, cancel, "*/*");
+        context.Http.Download(OwnOrigin.Rebase(context.Http.BaseAddress, artifact.Id), destination, maxBytes, cancel, "*/*");
 
     public override async Task<ConnectionTest> Test(ProviderContext context, Cancel cancel)
     {

@@ -146,6 +146,26 @@ public class WaitForBuildTests
         await Assert.That(said).IsEmpty();
     }
 
+    /// <summary>
+    /// A client may send an empty string for a commit it was not given. That is no commit: taken
+    /// as one, it matched no run and the wait sat out its whole timeout for a build already done.
+    /// Nor does it count as a commit beside nextRun, which a real one is refused with.
+    /// </summary>
+    [Test]
+    [Arguments("")]
+    [Arguments("   ")]
+    public async Task AnEmptyCommitIsNoCommit(string empty)
+    {
+        var (tools, _) = Create();
+        var said = new List<string>();
+        var result = await tools.WaitForBuild(inline, false, empty, WaitScope.Run, timeout, Steps(said), Cancel.None);
+        await Assert.That(result.TimedOut).IsFalse();
+        await Assert.That(result.Build.Run).IsEqualTo("77");
+        await Assert.That(said).IsEmpty();
+        await Assert.That(MonitorTools.Commit(empty)).IsNull();
+        await Assert.That(MonitorTools.Commit(" 0123456 ")).IsEqualTo("0123456");
+    }
+
     [Test]
     public async Task ARunningBuildIsWaitedOnUntilItFinishes()
     {

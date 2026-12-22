@@ -28,6 +28,8 @@ sealed class FormPanel : Panel
     string? title;
     bool arranging;
     List<Control> controls = [];
+    // Each control's field as its id and kind, which is what the focus is found again by.
+    List<string> keys = [];
     List<FieldChange> changes = [];
     string? clickedField;
     string signature = "";
@@ -217,13 +219,21 @@ sealed class FormPanel : Panel
 
     public void Apply(FormPage form)
     {
-        var next = string.Join('|', form.Fields.Select(_ => $"{_.Id}:{_.Kind}"));
+        var next = string.Join('|', form.Fields.Select(Key));
+        FormFocus? focus = null;
         applying = true;
         try
         {
             if (next != signature)
             {
                 signature = next;
+                // Only on the same page: another page's field with the same id is not the one the
+                // typist was in.
+                if (title == form.Title)
+                {
+                    focus = FocusedField();
+                }
+
                 Rebuild(form);
             }
 
@@ -245,6 +255,109 @@ sealed class FormPanel : Panel
         }
 
         Arrange();
+        // After the values are in, since a box with the focus is never written to, and after the
+        // page is arranged, so the field is scrolled to where it now is.
+        if (focus is not null)
+        {
+            Refocus(focus);
+        }
+    }
+
+    static string Key(Field field) =>
+        $"{field.Id}:{field.Kind}";
+
+    /// <summary>
+    /// The field with the focus, if one has it. Taken before a rebuild, which disposes the control
+    /// that has it: user32 then hands the focus on down the tab order, past the page to the first
+    /// footer button. The keystroke that cleared a field's error rebuilt the page, as the error's
+    /// line goes, so the rest of what was typed was lost and Enter pressed Save with half a value.
+    /// </summary>
+    FormFocus? FocusedField()
+    {
+        var index = controls.FindIndex(_ => _.ContainsFocus);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var leaves = Leaves(controls[index]).ToList();
+        var leaf = leaves.FindIndex(_ => _.Focused);
+        if (leaf < 0)
+        {
+            return null;
+        }
+
+        var key = keys[index];
+        var occurrence = keys.Take(index).Count(_ => _ == key);
+        if (leaves[leaf] is TextBox box)
+        {
+            return new(key, occurrence, leaf, box.SelectionStart, box.SelectionLength);
+        }
+
+        return new(key, occurrence, leaf, 0, 0);
+    }
+
+    /// <summary>
+    /// Gives the focus back to the field that had it before the rebuild, with its caret where it was.
+    /// </summary>
+    void Refocus(FormFocus focus)
+    {
+        var index = -1;
+        var seen = 0;
+        for (var position = 0; position < keys.Count; position++)
+        {
+            if (keys[position] != focus.Key)
+            {
+                continue;
+            }
+
+            if (seen == focus.Occurrence)
+            {
+                index = position;
+                break;
+            }
+
+            seen++;
+        }
+
+        if (index < 0)
+        {
+            return;
+        }
+
+        var leaf = Leaves(controls[index]).ElementAtOrDefault(focus.Leaf);
+        if (leaf is null ||
+            !leaf.Focus())
+        {
+            return;
+        }
+
+        if (leaf is TextBox box)
+        {
+            var start = Math.Min(focus.SelectionStart, box.TextLength);
+            box.Select(start, Math.Min(focus.SelectionLength, box.TextLength - start));
+        }
+    }
+
+    /// <summary>
+    /// The controls of a field that can hold the focus: the control itself, or for a box with a
+    /// note or a button beside it, each of those.
+    /// </summary>
+    static IEnumerable<Control> Leaves(Control control)
+    {
+        if (control.Controls.Count == 0)
+        {
+            yield return control;
+            yield break;
+        }
+
+        foreach (Control child in control.Controls)
+        {
+            foreach (var leaf in Leaves(child))
+            {
+                yield return leaf;
+            }
+        }
     }
 
     /// <summary>
@@ -271,9 +384,11 @@ sealed class FormPanel : Panel
         table.RowStyles.Clear();
         table.RowCount = 0;
         controls.Clear();
+        keys.Clear();
         var row = 0;
         foreach (var field in form.Fields)
         {
+            keys.Add(Key(field));
             var (label, control) = Create(field);
             table.RowStyles.Add(new(SizeType.AutoSize));
             if (label is null)
@@ -543,6 +658,14 @@ sealed class FormPanel : Panel
 
                 break;
             case SelectControl select:
+                // The choices can change while the page stands: the apps a triage prompt can go to
+                // are found after the options page opens, and were missing from it on every visit.
+                if (field.Options is { } options &&
+                    !select.Options.SequenceEqual(options))
+                {
+                    select.Options = options;
+                }
+
                 select.Value = field.Value;
                 break;
             case EditRowLink row:

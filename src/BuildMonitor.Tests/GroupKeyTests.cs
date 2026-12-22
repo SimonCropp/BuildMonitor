@@ -182,4 +182,24 @@ public class GroupKeyTests
         var build = Build("Verify", BuildStatus.Succeeded);
         await Assert.That(GroupKey.IdOf(build, [], byOrg: true)).IsEqualTo("verify");
     }
+
+    /// <summary>
+    /// A passing group's id never reads as a run set's, whatever the service names the group, and
+    /// a colon anywhere else in the name is kept, so a group already open in the settings stays so.
+    /// </summary>
+    [Test]
+    [Arguments("Run: Nightly", "runnightly")]
+    [Arguments("run:", "run")]
+    [Arguments("Nightly: Run", "nightly:run")]
+    [Arguments("Runner: Linux", "runner:linux")]
+    public async Task APassingGroupsIdIsNeverARunSets(string group, string expected)
+    {
+        var build = Build("Api", BuildStatus.Succeeded) with
+        {
+            ProjectGroup = group
+        };
+        await Assert.That(GroupKey.IdOf(build, [])).IsEqualTo(expected);
+        await Assert.That(GroupKey.Of(build, [])!.Id).IsEqualTo(expected);
+        await Assert.That(GroupKey.Of(build, [])!.IsRunSet).IsFalse();
+    }
 }

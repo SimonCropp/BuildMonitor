@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
+
 public class McpHostTests
 {
     /// <summary>
@@ -19,5 +22,17 @@ public class McpHostTests
             var bytes = Convert.FromBase64String(icon.Source[prefix.Length..]);
             await Assert.That(bytes).IsEquivalentTo(Images.TrayPng(TrayIconKind.Idle, size)!);
         }
+    }
+
+    /// <summary>
+    /// The host reads no configuration file or variable: the default one read appsettings.json
+    /// from the working directory, the repository the client was started in, and watched it.
+    /// </summary>
+    [Test]
+    public async Task TheHostReadsNothingFromTheWorkingDirectory()
+    {
+        var builder = McpHost.Builder();
+        // The one source left is the host's own settings, held in memory.
+        await Assert.That(((IConfigurationBuilder) builder.Configuration).Sources.All(_ => _ is MemoryConfigurationSource)).IsTrue();
     }
 }

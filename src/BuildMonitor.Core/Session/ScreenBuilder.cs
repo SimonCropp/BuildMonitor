@@ -19,20 +19,35 @@ static class ScreenBuilder
         // Once for the header and the tray, each of which used to count every pipeline itself.
         var counts = BuildCounts.Of(pipelines);
         var tray = Tray(state, pipelines, counts);
-        var status = Status(state, now);
-        return state.Page switch
+        if (state.Page != Page.Builds)
         {
-            Page.Builds when state.Hidden => WithPanes(state, now, HiddenScreen(state, now, counts, tray, status), hidden: true),
-            Page.Builds => WithPanes(state, now, BuildsScreen(state, now, pipelines, counts, tray, status), hidden: false),
-            _ => FormScreen(state, now, tray, status)
-        };
+            return FormScreen(state, now, tray, Status(state, now, ""));
+        }
+
+        // Once for the rows drawn as selected and the footer's count of them, each of which used to
+        // match every key picked out against every row itself.
+        var marked = MonitorSession.Marked(state);
+        var markedPullRequests = MonitorSession.MarkedPullRequests(state);
+        var picked = marked.Length;
+        if (state.ActivePane == Pane.PullRequests)
+        {
+            picked = markedPullRequests.Length;
+        }
+
+        var status = Status(state, now, Picked(state.ActivePane, picked));
+        if (state.Hidden)
+        {
+            return WithPanes(state, now, HiddenScreen(state, now, counts, tray, status), markedPullRequests, hidden: true);
+        }
+
+        return WithPanes(state, now, BuildsScreen(state, now, pipelines, counts, tray, status, marked), markedPullRequests, hidden: false);
     }
 
     /// <summary>
     /// The builds page with its second list, where it has one. Left as it was where it holds the
     /// builds alone, so a head that predates the second list draws exactly what it always did.
     /// </summary>
-    static Screen WithPanes(SessionState state, DateTimeOffset now, Screen screen, bool hidden)
+    static Screen WithPanes(SessionState state, DateTimeOffset now, Screen screen, ImmutableArray<PullRequest> marked, bool hidden)
     {
         var arrangement = Panes.Arrangement(state);
         if (arrangement == PaneArrangement.Single)
@@ -40,7 +55,7 @@ static class ScreenBuilder
             return screen;
         }
 
-        var pullRequests = PullRequestScreen.Page(state, now, hidden);
+        var pullRequests = PullRequestScreen.Page(state, now, marked, hidden);
         return screen with
         {
             Panes = PullRequestScreen.Layout(state, arrangement, screen.Builds!, pullRequests),
@@ -71,7 +86,7 @@ static class ScreenBuilder
             state.Notification,
             state.Settings.Theme);
 
-    static Screen BuildsScreen(SessionState state, DateTimeOffset now, ImmutableArray<PipelineBuilds> pipelines, BuildCounts counts, TrayModel tray, string status)
+    static Screen BuildsScreen(SessionState state, DateTimeOffset now, ImmutableArray<PipelineBuilds> pipelines, BuildCounts counts, TrayModel tray, string status, ImmutableArray<Build> marked)
     {
         var columns = Columns(state, pipelines);
         var rows = columns.Projected.Rows;
@@ -81,7 +96,6 @@ static class ScreenBuilder
         var composed = new List<BuildRow>(visible.Count);
         // Every row picked out together draws as selected, which is all a head needs to show them:
         // the flag it already draws, rather than a second kind of highlight each head has to learn.
-        var marked = MonitorSession.Marked(state);
         HashSet<string>? keys = null;
         if (!marked.IsEmpty)
         {
@@ -301,14 +315,25 @@ static class ScreenBuilder
     /// already says it. Under a prefix group the members are repositories of their own, so each
     /// names itself: a column of pipeline names said nothing about which repository ran which. Once:
     /// a repository's pipelines follow each other, and the name repeated down the column read as
-    /// that many repositories.
+    /// that many repositories. Where the group's name is that of two repositories, a project and a
+    /// fork of it, each names itself in full, as <see cref="Row.FullName"/> says.
     /// </summary>
     static string MemberName(Row row)
     {
-        var project = row.Build!.ShortRepoName();
-        if (row.NamedAbove ||
-            string.Equals(project, row.Group!.Project, StringComparison.OrdinalIgnoreCase))
+        if (row.NamedAbove)
         {
+            return "";
+        }
+
+        var build = row.Build!;
+        var project = build.ShortRepoName();
+        if (string.Equals(project, row.Group!.Project, StringComparison.OrdinalIgnoreCase))
+        {
+            if (row.FullName)
+            {
+                return build.RepoName;
+            }
+
             return "";
         }
 
@@ -455,7 +480,7 @@ static class ScreenBuilder
                 continue;
             }
 
-            var descriptor = ProviderDescriptors.Get(row.Connection!.Connection.ProviderId);
+            var descriptor = ProviderDescriptors.Get(row.Connection!.ProviderId);
             provider = true;
             name = name || NameIconOf(row, descriptor).Length > 0;
             detail = detail || DetailIconOf(row, descriptor).Icon.Length > 0;
@@ -793,7 +818,7 @@ static class ScreenBuilder
                      authors.TryGetValue(build.Author.Trim(), out var shown)
             ? shown
             : "";
-        var descriptor = ProviderDescriptors.Get(row.Connection!.Connection.ProviderId);
+        var descriptor = ProviderDescriptors.Get(row.Connection!.ProviderId);
         var detailIcon = DetailIconOf(row, descriptor);
         return new(
             row.Kind,
@@ -1247,13 +1272,18 @@ static class ScreenBuilder
     /// to "Polled 3s ago" part way through, which read as a prompt already on the clipboard.
     /// </para>
     /// </summary>
-    public static string Status(SessionState state, DateTimeOffset now)
+    public static string Status(SessionState state, DateTimeOffset now) =>
+        Status(state, now, Picked(state));
+
+    /// <param name="picked">What <see cref="Picked(SessionState)"/> says, worked out by a caller that
+    /// already holds the rows picked out.</param>
+    static string Status(SessionState state, DateTimeOffset now, string picked)
     {
         var problems = Problems(state, now);
         var message = state.Status.Length > 0 ? state.Status : Collecting(state);
         if (message.Length == 0)
         {
-            message = Picked(state);
+            message = picked;
         }
 
         if (message.Length > 0)
@@ -1309,13 +1339,17 @@ static class ScreenBuilder
             return "";
         }
 
-        var count = MonitorSession.MarkedCount(state, state.ActivePane);
+        return Picked(state.ActivePane, MonitorSession.MarkedCount(state, state.ActivePane));
+    }
+
+    static string Picked(Pane pane, int count)
+    {
         if (count == 0)
         {
             return "";
         }
 
-        if (state.ActivePane == Pane.PullRequests)
+        if (pane == Pane.PullRequests)
         {
             return $"{Plural(count, "pull request")} selected";
         }

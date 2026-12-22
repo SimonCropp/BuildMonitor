@@ -182,9 +182,12 @@ sealed class AppVeyorProvider : ProviderBase
 
     static Build Convert(string connectionId, Pipeline pipeline, AppVeyorBuild build)
     {
+        // starting is a build out of the queue while its worker is provisioned, a minute or more of
+        // a fresh VM, which as unknown was neither polled as running nor cancellable. Queued, as
+        // GitLab's preparing is: it has not begun to run, and has no start time yet.
         var status = build.Status switch
         {
-            "queued" => BuildStatus.Queued,
+            "queued" or "starting" => BuildStatus.Queued,
             "running" or "cancelling" => BuildStatus.Running,
             "success" => BuildStatus.Succeeded,
             "failed" => BuildStatus.Failed,

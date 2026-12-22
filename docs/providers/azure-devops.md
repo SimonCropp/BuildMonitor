@@ -32,7 +32,7 @@ The active pull requests of the organization, or of the connection's project, th
 
  * Checks are the pull request's build validation and status policies: failing if any is rejected, running if any is queued or running, and passing if any is approved.
  * The review is sent back where any reviewer voted Waiting for author or Rejected, required where a reviewer policy is not yet met or a required reviewer has not approved, and approved where a reviewer policy passes or anyone approved.
- * [Others' pull requests](../options.md#show-others-pull-requests-in-watched-repos) in the watched Azure Repos repositories are one listing of each project they are in, at most every five minutes, with nothing asked of each: their checks are the watched builds of the commit their branch is at, their review the votes in the listing, and their age when each was opened.
+ * [Others' pull requests](../options.md#show-others-pull-requests-in-watched-repos) in the watched Azure Repos repositories are one listing of each project they are in, at most every five minutes, with nothing asked of each: their checks are the watched builds of the commit their branch is at, their review the votes in the listing, and their age when each was opened until a listing shows its branch pushed to or a vote changed, and then when that listing saw it, which ends a deferral of it. A reviewer added who has not voted moves nothing.
  * Each pull request costs a request on top of the two searches for its policy evaluations, and another for its threads, which hold its pushes and votes beside its comments. The threads are read again only once the list shows a push or a changed vote or reviewer, or ten minutes after they were last read, so a poll where nothing moved costs the evaluations alone. A comment shows nowhere in the list, so one that comes without a push or a vote takes up to ten minutes to move its row, or to end a deferral of it.
 
 
@@ -64,7 +64,7 @@ Every build also leaves behind the name of the identity it was queued for, id an
    calls Run next. Only on a queued row: a build that has started has left the queue. Besides the
    token's Build (Read & execute), the user needs the Manage build queue permission on the
    pipeline, which is a project security setting rather than a token scope
- * Log copies the logs of the failed tasks, or of a failed job when none of its tasks failed
+ * Log copies the logs of the failed tasks, or of a failed job when none of its tasks failed. A build that partially succeeded failed no task, only ones allowed to, which the timeline marks as succeeded with issues, so their logs are copied instead
 
 
 ## Estimates
@@ -75,6 +75,8 @@ The countdown comes from the median of the pipeline's last ten successful runs.
 ## Polling
 
 Builds are fetched a project at a time, each on its own schedule (see [Poll intervals](../options.md#poll-intervals)). Azure DevOps sends no ETags, so every request is a full one, and it allows each user 200 throughput units in any five minutes. Requests are budgeted to half of that by the cost Azure DevOps reports on each response, and a pause it asks for is honoured before it starts delaying requests.
+
+The organization's projects are read a hundred at a time, to the last page or to two thousand projects, past which the rest are left out and the log says so; naming a project in the connection watches that one alone. The account the pull requests are listed for is asked again each time the pipelines are, so another credential lists its own.
 
 Each project asks for the last five builds of every definition, so a busy definition cannot push a quiet one out of the list. Each poll interval, each project is also asked only for builds queued since the newest one seen, which costs a small fraction of a fetch, so a new build on a quiet project shows within about thirty seconds. A retry started outside the tray reuses its build, and may wait for the schedule, which on a quiet project is up to thirty minutes.
 
@@ -94,7 +96,7 @@ config:
 ---
 flowchart TD
     wake(["Wake: something is due,<br/>or Refresh, Retry or Cancel"]) --> listed{"Listed pipelines in<br/>the last 10 minutes?"}
-    listed -- "no" --> discover["GET _apis/projects, unless<br/>one is named, then each<br/>project's _apis/pipelines"]
+    listed -- "no" --> discover["GET _apis/projects, 100 a<br/>page, unless one is named,<br/>then each project's<br/>_apis/pipelines"]
     listed -- "yes" --> probed{"Probed in the<br/>last 30 seconds?"}
     probed -- "no" --> probe["For each project, GET<br/>_apis/build/builds queued<br/>since the newest one seen,<br/>about 0.002 throughput<br/>units when there are none"]
     probe --> moved{"A newer build?"}

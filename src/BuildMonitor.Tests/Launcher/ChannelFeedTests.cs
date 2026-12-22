@@ -35,7 +35,7 @@ public class ChannelFeedTests
             WaitInterval = TimeSpan.FromMilliseconds(10)
         };
         var events = Channel.CreateUnbounded<ChannelEvent>();
-        var feed = new ChannelFeed(tools, (_, cancel) => events.Writer.WriteAsync(_, cancel).AsTask());
+        var feed = new ChannelFeed(tools, (_, cancel) => events.Writer.WriteAsync(_, cancel).AsTask(), () => Fixtures.Now);
         return (feed, host, events);
     }
 
@@ -103,6 +103,61 @@ public class ChannelFeedTests
 
         await feed.Look(Cancel.None);
         await Assert.That(events.Reader.TryRead(out _)).IsFalse();
+    }
+
+    /// <summary>
+    /// A look whose answer will not read, as one cut short by a tray quitting mid write, is skipped
+    /// like any other the tray could not answer. Thrown, it would have ended the hosted service and
+    /// the MCP server with it.
+    /// </summary>
+    [Test]
+    public async Task ALookThatFailsAnyWayDoesNotEndTheWatch()
+    {
+        var host = new SessionHost(Fixtures.WithBuilds());
+        var poller = new Poller(host, new MemorySecretStore(), new(), new FakeHttpHandler());
+        var handler = new MessageHandler(
+            host,
+            poller,
+            _ =>
+            {
+            },
+            _ =>
+            {
+            },
+            new(),
+            () => Fixtures.Now);
+        var malformed = 0;
+        var client = new InProcessClient(
+            handler,
+            _ =>
+            {
+                if (_.Verb == Verb.Failing &&
+                    Interlocked.Increment(ref malformed) == 1)
+                {
+                    return Response.Success("[{\"key\":");
+                }
+
+                return null;
+            });
+        var events = Channel.CreateUnbounded<ChannelEvent>();
+        using var feed = new ChannelFeed(new(client), (_, cancel) => events.Writer.WriteAsync(_, cancel).AsTask(), () => Fixtures.Now)
+        {
+            Interval = TimeSpan.FromMilliseconds(10)
+        };
+        using var stop = new CancelSource();
+        var watching = feed.WatchFailures(stop.Token);
+
+        // Past the malformed answer, then one look that dates the watch's start.
+        while (Volatile.Read(ref malformed) < 3)
+        {
+            await Task.Delay(10);
+        }
+
+        Finish(host, diffEngine, "1234", BuildStatus.Failed);
+        var sent = await Next(events);
+        await Assert.That(sent.Meta["key"]).IsEqualTo(diffEngine);
+        await stop.CancelAsync();
+        await Assert.That(async () => await watching).Throws<OperationCanceledException>();
     }
 
     [Test]

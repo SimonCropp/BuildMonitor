@@ -10,12 +10,51 @@ sealed class TravisProvider : ProviderBase
         new("Travis-API-Version", "3")
     ];
 
+    const int pageSize = 100;
+
+    /// <summary>
+    /// The most pages of repositories read. One page was all discovery read, and an account with a
+    /// hundred and forty active repositories watched the hundred built most recently and nothing of
+    /// the rest. Past this the listing is cut, and says so in the log.
+    /// </summary>
+    const int maxPages = 20;
+
     public override async Task<IReadOnlyList<Pipeline>> DiscoverPipelines(ProviderContext context, Cancel cancel)
     {
-        var repositories = await context.Http.Get("repos?repository.active=true&limit=100&sort_by=default_branch.last_build:desc", TravisContext.Default.TravisRepositories, cancel);
-        return repositories.Repositories
+        var repositories = await Repositories(context, cancel);
+        return repositories
             .Select(_ => new Pipeline(_.Slug, _.Slug, _.Slug, null, $"{Web(context, _.VcsType)}/{_.Slug}", RepoUrl(context, _.Slug, _.VcsType), DefaultBranch: _.DefaultBranch?.Name))
             .ToList();
+    }
+
+    /// <summary>
+    /// Every page of the active repositories, up to <see cref="maxPages"/>, until one says it is the
+    /// last. The first page's address is the listing's own, as it was before there were others.
+    /// </summary>
+    static async Task<List<TravisRepository>> Repositories(ProviderContext context, Cancel cancel)
+    {
+        const string listing = "repos?repository.active=true&limit=100&sort_by=default_branch.last_build:desc";
+        var repositories = new List<TravisRepository>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var page = 0; page < maxPages; page++)
+        {
+            var path = listing;
+            if (page > 0)
+            {
+                path = $"{listing}&offset={page * pageSize}";
+            }
+
+            var found = await context.Http.Get(path, TravisContext.Default.TravisRepositories, cancel);
+            // A repository whose build moved it up a page between two requests is listed twice.
+            repositories.AddRange(found.Repositories.Where(_ => seen.Add(_.Slug)));
+            if (found.Pagination?.IsLast ?? found.Repositories.Count < pageSize)
+            {
+                return repositories;
+            }
+        }
+
+        Log.Warning("{Connection} lists more than {Count} Travis CI repositories; only those are watched", context.Connection.Name, repositories.Count);
+        return repositories;
     }
 
     static bool Hosted(ProviderContext context) =>
@@ -228,6 +267,16 @@ sealed class TravisProvider : ProviderBase
             branchUrl = null;
         }
 
+        // Travis sends no time a build was asked for, and one not yet started, as a restart is
+        // until an agent takes it, has no start or finish either. With no time at all it ordered
+        // below the run before it on the branch, which went on heading the row as though nothing
+        // were queued. Until it starts, its last change of state is when it was asked for.
+        DateTimeOffset? queued = null;
+        if (status == BuildStatus.Queued)
+        {
+            queued = build.UpdatedAt;
+        }
+
         return new(
             context.Connection.Id,
             pipeline.Id,
@@ -237,7 +286,7 @@ sealed class TravisProvider : ProviderBase
             build.Number,
             status,
             build.State,
-            null,
+            queued,
             build.StartedAt,
             build.FinishedAt,
             null,

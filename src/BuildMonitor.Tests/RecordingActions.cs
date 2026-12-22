@@ -18,6 +18,12 @@ class RecordingActions
     public string? RunAtLoginError { get; init; }
 
     /// <summary>
+    /// Why the secret store would not take or let go of a credential, or null for the usual case
+    /// where it does.
+    /// </summary>
+    public string? SecretError { get; init; }
+
+    /// <summary>
     /// Whether the desktop opens a prompt's link. True by default, the usual case where an app found
     /// for its scheme answers it.
     /// </summary>
@@ -44,10 +50,19 @@ class RecordingActions
                 return AssistantOpens;
             },
             (connection, method, _) => Calls.Add($"SignIn {connection.ProviderId} {method}"),
-            _ => Calls.Add("CancelSignIn"),
+            _ => Calls.Add($"CancelSignIn {_}"),
             (connection, token) => Calls.Add($"Test {connection.ProviderId} token={token is not null}"),
-            (key, _) => Calls.Add($"StoreSecret {key}"),
-            _ => Calls.Add($"DeleteSecret {_}"),
+            (key, _) =>
+            {
+                Calls.Add($"StoreSecret {key}");
+                return SecretError;
+            },
+            _ =>
+            {
+                Calls.Add($"DeleteSecret {_}");
+                return SecretError;
+            },
+            _ => Calls.Add($"BrowseDirectory {_}"),
             () => Calls.Add("OpenLogs"),
             _ => Calls.Add($"OpenDirectory {_}"),
             () => Calls.Add("RaiseIssue"),

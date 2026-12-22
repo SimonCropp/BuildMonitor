@@ -20,23 +20,36 @@ static class Estimator
     }
 
     /// <summary>
-    /// Which of the two <see cref="Estimate"/> would have taken, for a row that wants to say so.
-    /// Follows the same precedence rather than restating it, so the answer cannot drift from the
-    /// number it describes.
+    /// What the number beside a running build's bar was worked out from, for a row that wants to
+    /// say so. Takes the cases in the order <see cref="Progress"/> does, and the estimate from
+    /// <see cref="Estimate"/>, so the answer cannot drift from the number it describes: taken as
+    /// any provider number at all, a percent with no time left beside it, which the row counts up
+    /// from the start, was described as a countdown from the service's estimate.
     /// </summary>
     public static EstimateSource Source(Build build, ImmutableDictionary<string, TimeSpan> medians)
     {
-        if (build.Estimate is { Duration: not null } or { Percent: not null } or { Remaining: not null })
+        if (build.Estimate?.Remaining is not null)
         {
             return EstimateSource.Provider;
         }
 
-        if (medians.ContainsKey(build.PipelineKey))
+        if (build.Estimate?.Percent is not null)
         {
-            return EstimateSource.History;
+            return EstimateSource.Percent;
         }
 
-        return EstimateSource.None;
+        if (Estimate(build, medians) is not { } estimate ||
+            estimate <= TimeSpan.Zero)
+        {
+            return EstimateSource.None;
+        }
+
+        if (build.Estimate?.Duration is not null)
+        {
+            return EstimateSource.Provider;
+        }
+
+        return EstimateSource.History;
     }
 
     /// <summary>

@@ -19,6 +19,24 @@ public class SnapshotTests
             .IsEquivalentTo(["gh/Verify/test.yml/feature/inline #77", "gh/Verify/test.yml/main #76"]);
     }
 
+    /// <summary>
+    /// The summary's icon and footer are the window's own, though taken without laying the window
+    /// out: a summary that disagreed with the tray would have an assistant tell the user something
+    /// different from what the icon shows.
+    /// </summary>
+    [Test]
+    public async Task TheSummarySaysWhatTheWindowDoes()
+    {
+        var withStatus = MonitorSession.SetStatus(Fixtures.WithBuilds(), "Retried test.yml #77");
+        foreach (var state in new[] {Fixtures.Empty(), Fixtures.Connected(), Fixtures.WithBuilds(), Fixtures.WithLanes(), withStatus})
+        {
+            var screen = ScreenBuilder.Build(state, Fixtures.Now);
+            var summary = Snapshot.Summary(state, Fixtures.Now);
+            await Assert.That(summary.TrayIcon).IsEqualTo(screen.Tray.Icon.ToString());
+            await Assert.That(summary.Status).IsEqualTo(screen.Status);
+        }
+    }
+
     const string deferredKey = "gh/Verify/test.yml/feature/inline";
 
     static SessionState WithDeferral(DateTimeOffset until)

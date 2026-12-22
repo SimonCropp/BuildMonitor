@@ -1,5 +1,11 @@
 static class SettingsHelper
 {
+    // One write at a time. The options page saves from the thread pool and a poll that ends a
+    // deferral saves from its connection's loop, and two at once both created the one temp file:
+    // the second failed on a file the first still held, or moved away the temp the first was
+    // about to move, and its save was lost with only a warning in the log.
+    static SemaphoreSlim writing = new(1, 1);
+
     /// <summary>
     /// Sync rather than async, deliberately: this runs once at startup before the icon appears,
     /// and the file is a few hundred bytes.
@@ -121,15 +127,23 @@ static class SettingsHelper
     /// </summary>
     public static async Task Write(Settings settings)
     {
-        var path = AppPaths.Settings;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = $"{path}.tmp";
-        await using (var stream = File.Create(temp))
+        await writing.WaitAsync();
+        try
         {
-            await JsonSerializer.SerializeAsync(stream, settings, SettingsContext.Default.Settings);
-        }
+            var path = AppPaths.Settings;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = $"{path}.tmp";
+            await using (var stream = File.Create(temp))
+            {
+                await JsonSerializer.SerializeAsync(stream, settings, SettingsContext.Default.Settings);
+            }
 
-        await Swap(temp, path);
+            await Swap(temp, path);
+        }
+        finally
+        {
+            writing.Release();
+        }
     }
 
     /// <summary>

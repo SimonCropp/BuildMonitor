@@ -7,5 +7,8 @@ enum EstimateSource
 {
     None,
     Provider,
+    // The provider's percent fills the bar, with no time left to count down from, so the number
+    // beside it is how long the run has gone.
+    Percent,
     History
 }

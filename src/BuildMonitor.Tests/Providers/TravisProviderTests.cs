@@ -240,4 +240,81 @@ public class TravisProviderTests
         await Assert.That(builds.Single(_ => _.RunNumber == "119").CanRetry).IsTrue();
         await Assert.That(builds.Single(_ => _.RunNumber == "118").CanRetry).IsFalse();
     }
+
+    const string listing = "https://api.travis-ci.com/repos?repository.active=true&limit=100&sort_by=default_branch.last_build:desc";
+
+    static string Repositories(int first, int count, bool last)
+    {
+        var repositories = string.Join(',', Enumerable.Range(first, count).Select(_ => $$"""{"id":{{_}},"slug":"team/r{{_}}"}"""));
+        return $$"""{"@pagination":{"limit":100,"offset":{{first}},"is_last":{{last.ToString().ToLowerInvariant()}}},"repositories":[{{repositories}}]}""";
+    }
+
+    /// <summary>
+    /// An account past a hundred active repositories. Read to its first page, discovery watched the
+    /// hundred built most recently and nothing of the rest.
+    /// </summary>
+    [Test]
+    public async Task DiscoveryReadsEveryPageOfRepositories()
+    {
+        var handler = new FakeHttpHandler()
+            .Get(listing, Repositories(0, 100, false))
+            .Get($"{listing}&offset=100", Repositories(100, 40, true));
+        var pipelines = await ProviderTestHelpers.Provider("travis").DiscoverPipelines(ProviderTestHelpers.Context("travis", handler), Cancel.None);
+        await Assert.That(pipelines.Count).IsEqualTo(140);
+        await Assert.That(handler.Requests.Count).IsEqualTo(2);
+    }
+
+    /// <summary>
+    /// A full page the pagination says is the last is not followed by a request for an empty one.
+    /// </summary>
+    [Test]
+    public async Task AFullLastPageEndsTheListing()
+    {
+        var handler = new FakeHttpHandler().Get(listing, Repositories(0, 100, true));
+        var pipelines = await ProviderTestHelpers.Provider("travis").DiscoverPipelines(ProviderTestHelpers.Context("travis", handler), Cancel.None);
+        await Assert.That(pipelines.Count).IsEqualTo(100);
+        await Assert.That(handler.Requests.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task DiscoveryStopsAtTwentyPages()
+    {
+        var handler = new FakeHttpHandler().Get(listing, Repositories(0, 100, false));
+        for (var page = 1; page <= 20; page++)
+        {
+            handler.Get($"{listing}&offset={page * 100}", Repositories(page * 100, 100, false));
+        }
+
+        var pipelines = await ProviderTestHelpers.Provider("travis").DiscoverPipelines(ProviderTestHelpers.Context("travis", handler), Cancel.None);
+        await Assert.That(pipelines.Count).IsEqualTo(2000);
+        await Assert.That(handler.Requests).DoesNotContain($"GET {listing}&offset=2000");
+    }
+
+    /// <summary>
+    /// A build created, queued or restarted and not yet started has no start or finish, and Travis
+    /// sends no time it was asked for. With none it ordered below the run before it on its branch,
+    /// which went on heading the row as though nothing were queued.
+    /// </summary>
+    [Test]
+    [Arguments("created")]
+    [Arguments("queued")]
+    [Arguments("received")]
+    public async Task ABuildNotYetStartedIsQueuedAtItsLastChange(string state)
+    {
+        var handler = Handler()
+            .Get(
+                "https://api.travis-ci.com/repo/VerifyTests%2FDiffEngine/builds?limit=5&sort_by=id:desc&include=build.commit",
+                $$$"""
+                {"builds":[
+                  {"id":901,"number":"121","state":"{{{state}}}","started_at":null,"finished_at":null,"updated_at":"2026-01-01T12:00:00Z","event_type":"push","branch":{"name":"main"}},
+                  {"id":900,"number":"120","state":"passed","started_at":"2026-01-01T11:55:00Z","finished_at":"2026-01-01T11:58:00Z","updated_at":"2026-01-01T11:58:00Z","event_type":"push","branch":{"name":"main"}}
+                ]}
+                """);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("travis", ProviderTestHelpers.Context("travis", handler));
+        var queued = builds.Single(_ => _.RunNumber == "121");
+        await Assert.That(queued.Queued).IsEqualTo(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        await Assert.That(builds.MaxBy(_ => _.Ordering)!.RunNumber).IsEqualTo("121");
+        // A started one has its start, and its last change is no time it was asked for.
+        await Assert.That(builds.Single(_ => _.RunNumber == "120").Queued).IsNull();
+    }
 }

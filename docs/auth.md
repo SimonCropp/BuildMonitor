@@ -40,9 +40,13 @@ The connection editor links to the right page for the chosen provider.
 
 The browser flow opens the provider's sign in page in the default browser and listens on a loopback port for the redirect back. The device flow shows a code to enter on a page the browser opens, and needs no listener. The code goes on the clipboard as soon as it arrives, since the page shows it as a label and no toolkit lets a label be selected; Copy code puts it back for a clipboard that has moved on since.
 
+Leaving the sign in page any way at all, by Cancel, Escape, or a page opened from the tray's menu, ends the sign in, and a token it gets after that is not stored.
+
+The browser is told it signed in only when the redirect carries a code and the `state` that sign in sent. A refusal, or a redirect answering some other request, gets a page saying the sign in did not complete, and BuildMonitor says why; the provider's own words are not put on that page.
+
 The listener takes whatever port is free. GitHub and Microsoft Entra accept a loopback redirect on any port, and so does gitlab.com. A self hosted GitLab whose application was registered with a port in its redirect URI, such as `http://127.0.0.1:8420/callback`, needs that port entered as the connection's callback port so the redirect matches.
 
-Refresh tokens are stored beside the access token and used when a poll is refused. If that fails too the connection shows "sign in required" and the tray icon turns amber until it is signed in again.
+Refresh tokens are stored beside the access token and used when a poll is refused, and when a retry, a cancel, a run next or a log read is: each is tried once more with the new token. If that fails too the connection shows "sign in required" and the tray icon turns amber until it is signed in again, and a retry or cancel says to sign in again. A connection saved with a pasted token has its refresh token deleted and is never refreshed, so a sign in from before the switch cannot come back in its place.
 
 
 ### Registering the applications

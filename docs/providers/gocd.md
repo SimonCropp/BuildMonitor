@@ -17,7 +17,7 @@ A [personal access token](https://api.gocd.org/current/#access-tokens), created 
 
 ## Rows
 
-One per pipeline. The stages of an instance fold into one status: building while any stage builds, failed or cancelled when one is, passed when every scheduled stage passed. The branch and the repository both come from the git material, which describes itself as `URL: ..., Branch: main`; a pipeline whose material is not git names no repository, so its row's name is plain text.
+One per pipeline. The stages of an instance fold into one status: building while any stage builds or is failing, which is a stage with a failed job while others still run, failed or cancelled when one is, passed when every scheduled stage passed. A finished instance ends when its last stage last changed, which only the stage's own record says: history gives each job only when it was scheduled. A GoCD older than 19.1, without that record, ends it when its last job was scheduled. The branch and the repository both come from the git material, which describes itself as `URL: ..., Branch: main`; a pipeline whose material is not git names no repository, so its row's name is plain text.
 
 
 ## Actions
@@ -36,7 +36,7 @@ The countdown comes from the median of the pipeline's last ten successful instan
 
 ## Polling
 
-Each pipeline's history is fetched on its own schedule (see [Poll intervals](../options.md#poll-intervals)), and history carries no ETag, so each request returns a full response. Each poll interval the dashboard is read instead, with a conditional request that answers 304 while nothing visible changed. A pipeline whose instance counter or stage statuses moved is fetched at once. Progress inside a running job does not change the dashboard, and waits for the schedule.
+Each pipeline's history is fetched on its own schedule (see [Poll intervals](../options.md#poll-intervals)), and history carries no ETag, so each request returns a full response. An instance seen finished for the first time costs one more request, for its last stage's record, which is kept. Each poll interval the dashboard is read instead, with a conditional request that answers 304 while nothing visible changed. A pipeline whose instance counter or stage statuses moved is fetched at once. Progress inside a running job does not change the dashboard, and waits for the schedule.
 
 ```mermaid
 ---
@@ -66,7 +66,7 @@ flowchart TD
     quiet --> due
     failed --> due
     due -- "no" --> sleep(["Sleep until a pipeline,<br/>the probe or the<br/>listing is due"])
-    due -- "yes, most urgent first" --> fetch["GET pipelines/{name}/history<br/>?page_size=10,<br/>keeping the newest 5"]
+    due -- "yes, most urgent first" --> fetch["GET pipelines/{name}/history<br/>?page_size=10,<br/>keeping the newest 5, and<br/>GET stages/… for the last<br/>stage of each instance<br/>newly finished"]
     fetch -- "200" --> rows["Update its rows"]
     fetch -- "failure" --> backoff["Back off that pipeline,<br/>doubling up to 10 minutes"]
     rows --> sleep
@@ -105,7 +105,8 @@ None for history, which is per pipeline. The dashboard has no branch, commit, au
  * `history?page_size` must be between 10 and 100. Anything else is a 400: "The query parameter 'page_size', if specified must be a number between 10 and 100." Paging continues with `after` and `before` cursors [source].
  * The dashboard answers 202 until its cache has loaded [source].
  * `Accept: application/vnd.go.cd+json` without a version gets the latest version of each API, from 19.8 [docs], so pin versions where the shape matters.
- * A failing stage, where a job failed while others still run, reports the result Failed with a status other than Building [source].
+ * A failing stage, where a job failed while others still run, reports the result Failed with the status `Failing` rather than `Building` [source].
+ * Pipeline history gives each job only its `scheduled_date`. When a stage finished comes from the stage instance API, `stages/{pipeline}/{counter}/{stage}/{counter}`, from 19.1: as `last_transitioned_time` from 20.9, and from each job's `job_state_transitions` before that [docs].
 
 
 ### Permissions

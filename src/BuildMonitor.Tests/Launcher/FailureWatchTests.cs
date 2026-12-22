@@ -1,13 +1,18 @@
 /// <summary>
-/// Which failures a channel announces. Each is told once, and only from a connection the tray had
-/// polled by the look before, so a tray just started or restarted does not announce every failure
-/// the account already had.
+/// Which failures a channel announces. Each is told once, and only one that finished after the watch
+/// began, so a tray just started or restarted, or one whose first poll the request quota spreads over
+/// several cycles, does not announce every failure the account already had.
 /// </summary>
 public class FailureWatchTests
 {
-    static DateTimeOffset finished = Fixtures.Now;
+    static DateTimeOffset began = Fixtures.Now;
+    static DateTimeOffset before = Fixtures.Now - TimeSpan.FromHours(3);
+    static DateTimeOffset after = Fixtures.Now + TimeSpan.FromMinutes(2);
 
-    static BuildDto Failed(string key, string run, DateTimeOffset? at = null, string connection = "GitHub") =>
+    static FailureWatch Watch() =>
+        new(() => began);
+
+    static BuildDto Failed(string key, string run, DateTimeOffset? at, string connection = "GitHub") =>
         new(
             key,
             connection,
@@ -18,7 +23,7 @@ public class FailureWatchTests
             nameof(BuildStatus.Failed),
             null,
             null,
-            at ?? finished,
+            at,
             -1,
             "",
             "",
@@ -31,21 +36,21 @@ public class FailureWatchTests
             false,
             false);
 
-    static List<ConnectionDto> Polled(params string[] names) =>
-        [.. names.Select(_ => new ConnectionDto(_, _, "GitHub Actions", "Ok", null, Fixtures.Now, 1))];
+    static List<ConnectionDto> Polled(params string[] ids) =>
+        [.. ids.Select(_ => new ConnectionDto(_, "GitHub", "GitHub Actions", "Ok", null, Fixtures.Now, 1))];
 
-    static List<ConnectionDto> Unpolled(params string[] names) =>
-        [.. names.Select(_ => new ConnectionDto(_, _, "GitHub Actions", "Unknown", null, null, 0))];
+    static List<ConnectionDto> Unpolled(params string[] ids) =>
+        [.. ids.Select(_ => new ConnectionDto(_, "GitHub", "GitHub Actions", "Unknown", null, null, 0))];
 
     [Test]
     public async Task AFailureIsNewsOnceAfterTheFirstLook()
     {
-        var watch = new FailureWatch();
-        await Assert.That(watch.Next([Failed("a", "1")], Polled("GitHub"))).IsEmpty();
+        var watch = Watch();
+        await Assert.That(watch.Next([Failed("gh/a/main", "1", before)], Polled("gh"))).IsEmpty();
 
-        var news = watch.Next([Failed("a", "1"), Failed("b", "7")], Polled("GitHub"));
-        await Assert.That(news.Select(_ => _.Key)).IsEquivalentTo(["b"]);
-        await Assert.That(watch.Next([Failed("a", "1"), Failed("b", "7")], Polled("GitHub"))).IsEmpty();
+        var news = watch.Next([Failed("gh/a/main", "1", before), Failed("gh/b/main", "7", after)], Polled("gh"));
+        await Assert.That(news.Select(_ => _.Key)).IsEquivalentTo(["gh/b/main"]);
+        await Assert.That(watch.Next([Failed("gh/a/main", "1", before), Failed("gh/b/main", "7", after)], Polled("gh"))).IsEmpty();
     }
 
     /// <summary>
@@ -55,9 +60,9 @@ public class FailureWatchTests
     [Test]
     public async Task ARetryThatFailsAgainIsNews()
     {
-        var watch = new FailureWatch();
-        watch.Next([Failed("a", "1")], Polled("GitHub"));
-        var news = watch.Next([Failed("a", "1", finished.AddMinutes(5))], Polled("GitHub"));
+        var watch = Watch();
+        watch.Next([Failed("gh/a/main", "1", before)], Polled("gh"));
+        var news = watch.Next([Failed("gh/a/main", "1", after)], Polled("gh"));
         await Assert.That(news.Count).IsEqualTo(1);
     }
 
@@ -68,11 +73,51 @@ public class FailureWatchTests
     [Test]
     public async Task AConnectionsFirstPollIsNotNews()
     {
-        var watch = new FailureWatch();
-        await Assert.That(watch.Next([], Unpolled("GitHub"))).IsEmpty();
-        await Assert.That(watch.Next([Failed("a", "1"), Failed("b", "2")], Polled("GitHub"))).IsEmpty();
-        await Assert.That(watch.Next([Failed("a", "1"), Failed("b", "2"), Failed("c", "3")], Polled("GitHub")).Select(_ => _.Key))
-            .IsEquivalentTo(["c"]);
+        var watch = Watch();
+        await Assert.That(watch.Next([], Unpolled("gh"))).IsEmpty();
+        await Assert.That(watch.Next([Failed("gh/a/main", "1", before), Failed("gh/b/main", "2", before)], Polled("gh"))).IsEmpty();
+        await Assert.That(watch.Next([Failed("gh/a/main", "1", before), Failed("gh/b/main", "2", before), Failed("gh/c/main", "3", after)], Polled("gh")).Select(_ => _.Key))
+            .IsEquivalentTo(["gh/c/main"]);
+    }
+
+    /// <summary>
+    /// The request quota puts a large account's later groups off past its first cycle, so the
+    /// connection reads as polled while most of its pipelines are yet to be fetched. Their failures
+    /// arriving a cycle later are as old as the first group's, and no more news.
+    /// </summary>
+    [Test]
+    public async Task AGroupFetchedForTheFirstTimeAfterTheRestIsNotNews()
+    {
+        var watch = Watch();
+        watch.Next([Failed("gh/a/main", "1", before)], Polled("gh"));
+        var news = watch.Next([Failed("gh/a/main", "1", before), Failed("gh/late/main", "40", before)], Polled("gh"));
+        await Assert.That(news).IsEmpty();
+    }
+
+    /// <summary>
+    /// A pipeline quiet long enough that the tray polls it rarely may be seen first with its new run
+    /// already failed. It failed during the session, so it is news.
+    /// </summary>
+    [Test]
+    public async Task AQuietPipelinesFirstRunFailingIsNews()
+    {
+        var watch = Watch();
+        watch.Next([], Polled("gh"));
+        var news = watch.Next([Failed("gh/quiet/main", "1", after)], Polled("gh"));
+        await Assert.That(news.Select(_ => _.Key)).IsEquivalentTo(["gh/quiet/main"]);
+    }
+
+    /// <summary>
+    /// The tray learns of a failure at its next poll, so one that finished a moment before the
+    /// session began, and is first listed after, is still news.
+    /// </summary>
+    [Test]
+    public async Task AFailureJustBeforeTheWatchBeganIsNews()
+    {
+        var watch = Watch();
+        watch.Next([], Polled("gh"));
+        var news = watch.Next([Failed("gh/a/main", "1", began - TimeSpan.FromMinutes(1))], Polled("gh"));
+        await Assert.That(news.Count).IsEqualTo(1);
     }
 
     /// <summary>
@@ -82,22 +127,24 @@ public class FailureWatchTests
     [Test]
     public async Task ATrayRestartingDoesNotRetellItsFailures()
     {
-        var watch = new FailureWatch();
-        watch.Next([Failed("a", "1")], Polled("GitHub"));
-        watch.Next([Failed("a", "1")], Polled("GitHub"));
-        await Assert.That(watch.Next([], Unpolled("GitHub"))).IsEmpty();
-        await Assert.That(watch.Next([Failed("a", "1")], Polled("GitHub"))).IsEmpty();
+        var watch = Watch();
+        watch.Next([Failed("gh/a/main", "1", before)], Polled("gh"));
+        watch.Next([Failed("gh/a/main", "1", before)], Polled("gh"));
+        await Assert.That(watch.Next([], Unpolled("gh"))).IsEmpty();
+        await Assert.That(watch.Next([Failed("gh/a/main", "1", before)], Polled("gh"))).IsEmpty();
     }
 
     /// <summary>
-    /// One connection's first poll is not news while another's failures are.
+    /// A failure with no finish to date it goes by its connection: news once that connection had
+    /// been polled. Two connections may share a name, so it is told by the id the key begins with:
+    /// by name, the second one's first poll read as news because the first had been polled.
     /// </summary>
     [Test]
-    public async Task EachConnectionIsTakenOnItsOwn()
+    public async Task AnUndatedFailureGoesByItsConnectionsId()
     {
-        var watch = new FailureWatch();
-        watch.Next([], [.. Polled("GitHub"), .. Unpolled("Jenkins")]);
-        var news = watch.Next([Failed("a", "1"), Failed("j", "5", connection: "Jenkins")], Polled("GitHub", "Jenkins"));
-        await Assert.That(news.Select(_ => _.Key)).IsEquivalentTo(["a"]);
+        var watch = Watch();
+        watch.Next([], [.. Polled("first"), .. Unpolled("second")]);
+        var news = watch.Next([Failed("first/a/main", "1", null), Failed("second/b/main", "5", null)], Polled("first", "second"));
+        await Assert.That(news.Select(_ => _.Key)).IsEquivalentTo(["first/a/main"]);
     }
 }

@@ -6,4 +6,5 @@
 [JsonSerializable(typeof(GitHubGraphRequest))]
 [JsonSerializable(typeof(GitHubGraphResponse))]
 [JsonSerializable(typeof(GitHubGraphRepositoriesResponse))]
+[JsonSerializable(typeof(GitHubGraphNodesResponse))]
 partial class GitHubGraphContext : JsonSerializerContext;

@@ -18,6 +18,8 @@ The log holds information, warnings and errors. Set the `BuildMonitor_LogLevel` 
 
 `buildmonitor status` prints the connections and builds, or says nothing answered on the port. Run `buildmonitor` to start it. If it exits at once, the log says why; the usual reasons are settings.json not being readable, or the port being taken by something that is not BuildMonitor. Set the `BuildMonitor_Port` environment variable, or change the port in Options, to use another.
 
+When it says something other than this user's tray answered, the port is held by a BuildMonitor started before an update, by another user's, or by another program. Quit any BuildMonitor running as this user and start it again; if it still says so, use another port.
+
 
 ## An update fails
 

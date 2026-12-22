@@ -15,7 +15,10 @@ public class GoCdProviderTests
                   {"name":"web","counter":41,"label":"41","scheduled_date":1767261300000,"build_cause":{"material_revisions":[{"material":{"type":"Git","description":"URL: https://github.com/x/web, Branch: main"},"modifications":[{"revision":"def456","comment":"Break","user_name":"Simon"}]}]},"stages":[{"name":"build","counter":"1","status":"Passed","result":"Passed","scheduled":true,"jobs":[{"name":"compile","state":"Completed","result":"Passed","scheduled_date":1767261300000}]},{"name":"test","counter":"2","status":"Failed","result":"Failed","scheduled":true,"jobs":[{"name":"unit","state":"Completed","result":"Failed","scheduled_date":1767261600000}]}]}
                 ]}
                 """)
-            .Get($"{server}/go/api/pipelines/api/history?page_size=10", """{"pipelines":[]}""");
+            .Get($"{server}/go/api/pipelines/api/history?page_size=10", """{"pipelines":[]}""")
+            .Get(
+                $"{server}/go/api/stages/web/41/test/2",
+                """{"name":"test","counter":2,"scheduled_at":1767261600000,"last_transitioned_time":1767262200000,"result":"Failed","jobs":[{"name":"unit","state":"Completed","result":"Failed","scheduled_date":1767261600000}]}""");
 
     [Test]
     public async Task DiscoverAndFetch()
@@ -223,5 +226,109 @@ public class GoCdProviderTests
         await Assert.That(builds.Single(_ => _.RunNumber == "42").CanCancel).IsEqualTo(cancelRunning);
         await Assert.That(builds.Single(_ => _.RunNumber == "41").CanRetry).IsEqualTo(retryFailed);
         await Assert.That(builds.Single(_ => _.RunNumber == "40").CanRetry).IsEqualTo(retryPassed);
+    }
+
+    static Pipeline Web() =>
+        new("web", "web", "apps", "apps", $"{server}/go/pipeline/activity/web");
+
+    static Task<IReadOnlyList<Build>> Fetch(ProviderContext context) =>
+        ProviderTestHelpers.Provider("gocd").FetchBuilds(context, [Web()], 5, Cancel.None);
+
+    /// <summary>
+    /// A stage GoCD calls Failing has a job that failed while others still run, and its result
+    /// already reads Failed. Taken for a failed build, it offered a retry rather than a cancel and
+    /// was given a finish time while its jobs ran.
+    /// </summary>
+    [Test]
+    public async Task AFailingStageIsStillRunning()
+    {
+        var handler = new FakeHttpHandler()
+            .Get(
+                $"{server}/go/api/pipelines/web/history?page_size=10",
+                """{"pipelines":[{"name":"web","counter":43,"scheduled_date":1767268500000,"stages":[{"name":"test","counter":"1","status":"Failing","result":"Failed","scheduled":true,"jobs":[{"name":"unit","state":"Completed","result":"Failed","scheduled_date":1767268500000},{"name":"lint","state":"Building","result":"Unknown","scheduled_date":1767268500000}]}]}]}""");
+        var build = (await Fetch(ProviderTestHelpers.Context("gocd", handler, server))).Single();
+        await Assert.That(build.Status).IsEqualTo(BuildStatus.Running);
+        await Assert.That(build.StatusText).IsEqualTo("failing");
+        await Assert.That(build.Finished).IsNull();
+        await Assert.That(build.CanCancel).IsTrue();
+        await Assert.That(build.CanRetry).IsFalse();
+        await Assert.That(handler.Requests.Count).IsEqualTo(1);
+    }
+
+    const string finishedHistory = """{"pipelines":[{"name":"web","counter":41,"scheduled_date":1767261300000,"stages":[{"name":"build","counter":"1","status":"Passed","result":"Passed","scheduled":true,"jobs":[{"name":"compile","state":"Completed","result":"Passed","scheduled_date":1767261300000}]}]}]}""";
+
+    /// <summary>
+    /// History gives a job only when it was scheduled, and the latest of those stood in for the
+    /// finish, so a pipeline of one job finished the moment it started and every duration recorded
+    /// for it was nothing. The stage's own record says when it finished, and is asked once.
+    /// </summary>
+    [Test]
+    public async Task AFinishedInstanceFinishedWhenItsLastStageDid()
+    {
+        var handler = new FakeHttpHandler()
+            .Get($"{server}/go/api/pipelines/web/history?page_size=10", finishedHistory)
+            .Get($"{server}/go/api/stages/web/41/build/1", """{"name":"build","counter":1,"last_transitioned_time":1767261900000,"jobs":[]}""");
+        var context = ProviderTestHelpers.Context("gocd", handler, server);
+        var first = (await Fetch(context)).Single();
+        var second = (await Fetch(context)).Single();
+        await Assert.That(first.Finished).IsEqualTo(DateTimeOffset.FromUnixTimeMilliseconds(1767261900000));
+        await Assert.That(second.Finished).IsEqualTo(first.Finished);
+        await Assert.That(handler.Requests.Count(_ => _.Contains("/stages/", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// Before 20.9 the stage has no time of its own, and its jobs' state changes say when the last
+    /// one finished.
+    /// </summary>
+    [Test]
+    public async Task BeforeGoCd20_9AStageFinishedWhenItsLastJobDid()
+    {
+        var handler = new FakeHttpHandler()
+            .Get($"{server}/go/api/pipelines/web/history?page_size=10", finishedHistory)
+            .Get(
+                $"{server}/go/api/stages/web/41/build/1",
+                """{"name":"build","counter":1,"jobs":[{"name":"compile","job_state_transitions":[{"state":"Scheduled","state_change_time":1767261300000},{"state":"Building","state_change_time":1767261310000},{"state":"Completed","state_change_time":1767261800000}]}]}""");
+        var build = (await Fetch(ProviderTestHelpers.Context("gocd", handler, server))).Single();
+        await Assert.That(build.Finished).IsEqualTo(DateTimeOffset.FromUnixTimeMilliseconds(1767261800000));
+    }
+
+    /// <summary>
+    /// A GoCD without the stage API answers it with a 404, and is not asked again every poll.
+    /// </summary>
+    [Test]
+    public async Task WithoutTheStageApiAnInstanceFinishedWhenItsLastJobWasScheduled()
+    {
+        var handler = new FakeHttpHandler()
+            .Get($"{server}/go/api/pipelines/web/history?page_size=10", finishedHistory);
+        var context = ProviderTestHelpers.Context("gocd", handler, server);
+        var first = (await Fetch(context)).Single();
+        await Fetch(context);
+        await Assert.That(first.Finished).IsEqualTo(DateTimeOffset.FromUnixTimeMilliseconds(1767261300000));
+        await Assert.That(handler.Requests.Count(_ => _.Contains("/stages/", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// GoCD writes an artifact's URL from its own site URL, which need not be the address the
+    /// connection names, and the token went wherever that pointed.
+    /// </summary>
+    [Test]
+    public async Task AnArtifactIsDownloadedFromTheConnectionsOwnAddress()
+    {
+        var handler = Handler()
+            .MapBytes("GET", $"{server}/go/files/web/41/test/2/unit/results.xml", "<?"u8.ToArray());
+        var context = ProviderTestHelpers.Context("gocd", handler, server);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("gocd", context);
+        handler.Requests.Clear();
+        handler.RequestHeaders.Clear();
+        using var destination = new MemoryStream();
+        await ProviderTestHelpers.Provider("gocd").DownloadArtifact(
+            context,
+            builds.Single(_ => _.RunNumber == "41"),
+            new("http://gocd-server:8153/go/files/web/41/test/2/unit/results.xml", "test/unit/results.xml", 2),
+            destination,
+            ArtifactPlan.DefaultPerFile,
+            Cancel.None);
+        await Assert.That(handler.Requests.Single()).IsEqualTo($"GET {server}/go/files/web/41/test/2/unit/results.xml");
+        await Assert.That(handler.RequestHeaders.Single().Authorization).IsNotNull();
     }
 }

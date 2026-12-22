@@ -597,7 +597,9 @@ static class MonitorSession
     /// <para>
     /// A run set's id is one push's, so it means nothing once that push has finished. Those of
     /// sets no longer shown go at every toggle, or each push someone opened would stay in the
-    /// settings file for good.
+    /// settings file for good. Shown as the rows stand before the filter box narrows them: a set
+    /// the filter hides, or leaves one run of, which makes no group, is still a push in progress,
+    /// and closing it there had it shut again once the filter was cleared.
     /// </para>
     /// </summary>
     public static SessionState ToggleGroup(SessionState state, GroupKey key)
@@ -609,7 +611,11 @@ static class MonitorSession
             : removed;
         if (toggled.Any(_ => _.StartsWith(GroupKey.RunSetPrefix, StringComparison.Ordinal)))
         {
-            var shown = RowProjection.Rows(state)
+            var unfiltered = state with
+            {
+                Search = ""
+            };
+            var shown = RowProjection.Rows(unfiltered)
                 .Where(_ => _.Group is {IsRunSet: true})
                 .Select(_ => _.Group!.Id)
                 .Append(key.Id)
@@ -785,7 +791,7 @@ static class MonitorSession
                 items.Add(new($"Cancel running build: {blocker.RunNumberLabel()}".TrimEnd(':', ' '), CommandKind.CancelBlocker));
             }
 
-            if (build.CanRunNext(ProviderDescriptors.Get(target.Connection!.Connection.ProviderId)))
+            if (build.CanRunNext(ProviderDescriptors.Get(target.Connection!.ProviderId)))
             {
                 items.Add(new("Run next", CommandKind.RunNext));
             }
@@ -973,7 +979,7 @@ static class MonitorSession
             return state;
         }
 
-        var items = RowChips.From(RowChips.Of(build, ProviderDescriptors.Get(rows[row].Connection!.Connection.ProviderId), state.LocalRepos, IsTriaging(state, build), cloneable: GitHubDesktop.CloneLink(state, build) is not null), from)
+        var items = RowChips.From(RowChips.Of(build, ProviderDescriptors.Get(rows[row].Connection!.ProviderId), state.LocalRepos, IsTriaging(state, build), cloneable: GitHubDesktop.CloneLink(state, build) is not null), from)
             .Select(_ => new MenuItem(_.Label, RowChips.Command(_.Kind)))
             .ToImmutableArray();
         if (items.Length == 0)
@@ -2536,7 +2542,9 @@ static class MonitorSession
     /// </summary>
     public static SessionState SignInProgress(SessionState state, Guid flowId, string userCode, string verificationUrl)
     {
-        if (state.SignIn?.FlowId != flowId)
+        // Only while its connection's editor is open, as the result is: see LiveSignIn.
+        if (LiveSignIn.Of(state) is not { } signIn ||
+            signIn.FlowId != flowId)
         {
             return state;
         }
@@ -2544,7 +2552,7 @@ static class MonitorSession
         return state with
         {
             Clipboard = new(userCode),
-            SignIn = state.SignIn with
+            SignIn = signIn with
             {
                 Message = "Open the link and enter the code, which is on the clipboard.",
                 UserCode = userCode,
@@ -2572,7 +2580,10 @@ static class MonitorSession
 
     public static SessionState SignInCompleted(SessionState state, Guid flowId, string? userName)
     {
-        if (state.SignIn?.FlowId != flowId ||
+        // Only on the editor of the connection signed in. By the flow's id alone, another
+        // connection's editor opened from the tray's menu was marked signed in, and saved with no
+        // credential of its own: see LiveSignIn.
+        if (!LiveSignIn.Is(state, flowId) ||
             state.Form is not ConnectionFormState form)
         {
             return state;
@@ -2594,7 +2605,7 @@ static class MonitorSession
 
     public static SessionState SignInFailed(SessionState state, Guid flowId, string error)
     {
-        if (state.SignIn?.FlowId != flowId ||
+        if (!LiveSignIn.Is(state, flowId) ||
             state.Form is not ConnectionFormState form)
         {
             return state;
@@ -2653,10 +2664,18 @@ static class MonitorSession
 
     /// <summary>
     /// The result of one poll: that connection's builds are replaced wholesale. Everything else
-    /// is untouched, so a slow connection never hides a fast one's news.
+    /// is untouched, so a slow connection never hides a fast one's news. Dropped when the connection
+    /// has gone: a poll whose last request returned just before the connection was removed lands
+    /// after the settings that took its builds away, and would put them back with no connection to
+    /// answer for them, as <see cref="ApplyPullRequests"/> guards its own.
     /// </summary>
     public static SessionState ApplyPoll(SessionState state, string connectionId, ImmutableArray<Pipeline> pipelines, ImmutableArray<Build> builds, DateTimeOffset now)
     {
+        if (state.Connection(connectionId) is null)
+        {
+            return state;
+        }
+
         var next = UpdateConnection(
             state,
             connectionId,
@@ -2679,7 +2698,7 @@ static class MonitorSession
             notification = FailureDetector.Describe(failures) ?? notification;
         }
 
-        return Follow(
+        return FollowPolled(
             state,
             LiftDeferrals(
                 next with
@@ -2696,6 +2715,16 @@ static class MonitorSession
     }
 
     /// <summary>
+    /// Both lists' selections re-applied after a poll of the builds. The pull request list moves
+    /// with the builds too: a build of a pull request's head commit counts in its checks, which
+    /// sorts one failing above those that are not, and a poll lifts a pull request's deferral that
+    /// fell due. Its selection and menu are held by index, so following only the builds' left
+    /// Enter, a copy or a menu item acting on whichever pull request had moved into that row.
+    /// </summary>
+    static SessionState FollowPolled(SessionState before, SessionState after, DateTimeOffset now) =>
+        FollowPullRequests(before, Follow(before, after, now));
+
+    /// <summary>
     /// The result of one scheduled cycle, which fetched only the groups that were due. The fetched
     /// pipelines' builds are replaced, builds of pipelines no longer discovered go, and the rest
     /// stay. Replacing wholesale, as <see cref="ApplyPoll"/> does, would blank every row the cycle
@@ -2709,9 +2738,17 @@ static class MonitorSession
     /// kept as well as those fetched, so the answer applies with the cycle that brought it rather
     /// than as each group comes due.
     /// </para>
+    /// <para>
+    /// Dropped when the connection has gone, as <see cref="ApplyPoll"/> is.
+    /// </para>
     /// </summary>
     public static SessionState ApplyFetch(SessionState state, string connectionId, FetchOutcome outcome, DateTimeOffset now)
     {
+        if (state.Connection(connectionId) is null)
+        {
+            return state;
+        }
+
         var discovered = outcome.Pipelines.Select(_ => _.Id).ToHashSet();
         var previous = state.Builds.Where(_ => _.ConnectionId == connectionId).ToImmutableArray();
         // Dropped here rather than left out of most requests: a service that filters on when a build was
@@ -2744,7 +2781,7 @@ static class MonitorSession
             notification = FailureDetector.Describe(Undeferred(state, FailureDetector.NewFailures(previous, news))) ?? notification;
         }
 
-        return Follow(
+        return FollowPolled(
             state,
             LiftDeferrals(
                 next with

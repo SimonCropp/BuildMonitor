@@ -357,4 +357,36 @@ public class JenkinsProviderTests
         var expected = Convert.ToBase64String("simon:secret"u8.ToArray());
         await Assert.That(handler.RequestHeaders.Single().Authorization!.ToString()).IsEqualTo($"Basic {expected}");
     }
+
+    /// <summary>
+    /// Jenkins writes every URL it reports from its configured root URL, which behind a proxy is
+    /// often not the address the connection names. Requested as reported, the token went to that
+    /// host, here plain HTTP on localhost. Each is moved onto the connection's own address, so the
+    /// server keeps working and the token goes only where the user pointed it, while the job keeps
+    /// the id Jenkins gave it.
+    /// </summary>
+    [Test]
+    public async Task UrlsJenkinsReportsAreRequestedOnTheConnectionsOwnAddress()
+    {
+        var handler = new FakeHttpHandler()
+            .Get(
+                $"{server}/api/json",
+                """{"jobs":[{"_class":"com.cloudbees.hudson.plugins.folder.Folder","name":"team","url":"http://localhost:8080/job/team/"}]}""")
+            .Get(
+                $"{server}/job/team/api/json",
+                """{"jobs":[{"_class":"hudson.model.FreeStyleProject","name":"app","url":"http://localhost:8080/job/team/job/app/"}]}""")
+            .Get(
+                $"{server}/job/team/job/app/api/json",
+                """{"builds":[{"number":3,"url":"http://localhost:8080/job/team/job/app/3/","result":"FAILURE","building":false,"timestamp":1767261300000,"duration":60000,"actions":[]}],"lastBuild":{"number":3,"estimatedDuration":65000},"inQueue":false,"queueItem":null}""")
+            .Get($"{server}/job/team/job/app/3/consoleText", "failed\n");
+        var context = ProviderTestHelpers.Context("jenkins", handler, server, "simon");
+        var build = (await ProviderTestHelpers.DiscoverAndFetch("jenkins", context)).Single();
+        var log = await ProviderTestHelpers.Provider("jenkins").FetchLog(context, build, Cancel.None);
+
+        await Assert.That(log).IsEqualTo("failed\n");
+        await Assert.That(build.PipelineId).IsEqualTo("http://localhost:8080/job/team/job/app/");
+        await Assert.That(handler.Requests.Count).IsEqualTo(4);
+        await Assert.That(handler.Requests.All(_ => _.StartsWith($"GET {server}/", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(handler.RequestHeaders.All(_ => _.Authorization is not null)).IsTrue();
+    }
 }

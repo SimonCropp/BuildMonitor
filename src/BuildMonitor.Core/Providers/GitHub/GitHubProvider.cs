@@ -138,7 +138,7 @@ sealed class GitHubProvider : ProviderBase
         }
 
         var ownCount = pipelines.Count;
-        pipelines.AddRange(await PullRequestPipelines(context, repositories, cancel));
+        pipelines.AddRange(await PullRequestPipelines(context, repositories, everything, cancel));
         Log.Information(
             "GitHub discovery: {Repositories} repositories, {Active} pushed in the last {Days} days and not excluded, {Listed} of those listed, {Pipelines} workflows, {Others} of others' repositories with a pull request of the user's open, {Elapsed:0.0}s",
             repositories.Count,
@@ -189,10 +189,15 @@ sealed class GitHubProvider : ProviderBase
     /// <para>
     /// The search has a limit of its own, thirty a minute, so one refused or failed keeps the pull
     /// requests the last one found rather than failing discovery, or dropping their rows until the
-    /// next.
+    /// next. A 403 is one of those: it says the search, or a pull request it found, is out of the
+    /// token's reach, as an organization keeping it out makes one, not that the token is dead, and
+    /// thrown it stopped the whole connection to wait for a sign in that would change nothing.
     /// </para>
     /// </summary>
-    async Task<List<Pipeline>> PullRequestPipelines(ProviderContext context, List<GitHubRepository> listed, Cancel cancel)
+    /// <param name="askAgain">Whether every pull request is asked for its branch again, as it is
+    /// with each hourly listing of every repository's workflows, rather than only those changed
+    /// since.</param>
+    async Task<List<Pipeline>> PullRequestPipelines(ProviderContext context, List<GitHubRepository> listed, bool askAgain, Cancel cancel)
     {
         if (context.Scope("owner").Length > 0)
         {
@@ -204,9 +209,9 @@ sealed class GitHubProvider : ProviderBase
         var byRepository = previous;
         try
         {
-            byRepository = await OpenPullRequests(context, listed, cancel);
+            byRepository = await OpenPullRequests(context, listed, previous, askAgain, cancel);
         }
-        catch (Exception exception) when (exception is HttpRequestException or RateLimitException)
+        catch (Exception exception) when (exception is HttpRequestException or RateLimitException or AuthException {Status: HttpStatusCode.Forbidden})
         {
             Log.Warning(exception, "Searching {Connection} for the user's open pull requests failed", context.Connection.Name);
         }
@@ -234,7 +239,20 @@ sealed class GitHubProvider : ProviderBase
         return [.. perRepository.SelectMany(_ => _)];
     }
 
-    static async Task<ImmutableDictionary<string, ImmutableArray<GitHubOpenPullRequest>>> OpenPullRequests(ProviderContext context, List<GitHubRepository> listed, Cancel cancel)
+    /// <summary>
+    /// The search's pull requests to repositories the listing leaves out, each with its branch. A
+    /// pull request's branch never changes, so one found last time and not updated since is not
+    /// asked again: each discovery, every ten minutes, asked every one of them anew. Each is asked
+    /// again with the hourly listing all the same, as the fork its branch is in can be deleted
+    /// without moving its updated_at. One the token may not read, a 403, is left out like one gone
+    /// since, a 404, rather than failing the rest.
+    /// </summary>
+    static async Task<ImmutableDictionary<string, ImmutableArray<GitHubOpenPullRequest>>> OpenPullRequests(
+        ProviderContext context,
+        List<GitHubRepository> listed,
+        ImmutableDictionary<string, ImmutableArray<GitHubOpenPullRequest>> previous,
+        bool askAgain,
+        Cancel cancel)
     {
         var search = await context.Http.Get(openPullRequests, GitHubContext.Default.GitHubSearch, cancel);
         var known = listed
@@ -251,17 +269,32 @@ sealed class GitHubProvider : ProviderBase
             issues,
             async Task<GitHubOpenPullRequest?> (issue, token) =>
             {
-                var pullRequest = await GetOrNone(
-                    context,
-                    $"repos/{issue.Repository}/pulls/{issue.Issue.Number}",
-                    GitHubContext.Default.GitHubPullRequest,
-                    token);
+                if (!askAgain &&
+                    Remembered(previous, issue.Repository!, issue.Issue) is { } remembered)
+                {
+                    return remembered;
+                }
+
+                GitHubPullRequest? pullRequest;
+                try
+                {
+                    pullRequest = await GetOrNone(
+                        context,
+                        $"repos/{issue.Repository}/pulls/{issue.Issue.Number}",
+                        GitHubContext.Default.GitHubPullRequest,
+                        token);
+                }
+                catch (AuthException exception) when (exception.Status == HttpStatusCode.Forbidden)
+                {
+                    return null;
+                }
+
                 if (pullRequest?.Head is not {Ref: { } branch, Repo.FullName.Length: > 0} head)
                 {
                     return null;
                 }
 
-                return new(issue.Issue.Number, branch, head.Repo.FullName);
+                return new(issue.Issue.Number, branch, head.Repo.FullName, issue.Issue.UpdatedAt);
             },
             cancel);
         var byRepository = ImmutableDictionary.CreateBuilder<string, ImmutableArray<GitHubOpenPullRequest>>(StringComparer.OrdinalIgnoreCase);
@@ -277,6 +310,22 @@ sealed class GitHubProvider : ProviderBase
         }
 
         return byRepository.ToImmutable();
+    }
+
+    /// <summary>
+    /// The pull request as the last discovery found it, while the search says it has not been
+    /// updated since. One found with no time to go by is asked again.
+    /// </summary>
+    static GitHubOpenPullRequest? Remembered(ImmutableDictionary<string, ImmutableArray<GitHubOpenPullRequest>> previous, string repository, GitHubIssue issue)
+    {
+        if (issue.UpdatedAt is null ||
+            !previous.TryGetValue(repository, out var found))
+        {
+            return null;
+        }
+
+        return found.FirstOrDefault(_ => _.Number == issue.Number &&
+                                         _.Updated == issue.UpdatedAt);
     }
 
     /// <summary>
@@ -374,13 +423,19 @@ sealed class GitHubProvider : ProviderBase
             _ => $"{_.PushedAt:O}");
     }
 
+    /// <summary>
+    /// The listing's pages, each repository once. The listing is in pushed order, so a push while
+    /// it is paged moves a repository from a later page to an earlier one already read, and listed
+    /// twice its workflows were too, which failed the fetch of its builds on the duplicate.
+    /// </summary>
     static async Task<List<GitHubRepository>> Pages(ProviderContext context, string path, Cancel cancel)
     {
         var all = new List<GitHubRepository>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var page = 1; page <= maxPages; page++)
         {
             var repositories = await context.Http.Get($"{path}&page={page}", GitHubContext.Default.ListGitHubRepository, cancel);
-            all.AddRange(repositories);
+            all.AddRange(repositories.Where(_ => seen.Add(_.FullName)));
             if (repositories.Count < 100)
             {
                 break;
@@ -936,10 +991,18 @@ sealed class GitHubProvider : ProviderBase
     /// out, since the last one being the user's own unsent draft would hide every review before
     /// it.
     /// </summary>
-    const string pullRequestFields =
+    const string pullRequestFields = listedFields + " " + activityFields;
+
+    /// <summary>
+    /// What a pull request is listed with, less its last comment and review: what others' are
+    /// listed with, which ask those apart; see <see cref="Activity"/>.
+    /// </summary>
+    const string listedFields =
         "number title url isDraft createdAt updatedAt reviewDecision mergeable headRefName baseRefName " +
         "author{login} repository{nameWithOwner url} headRepository{nameWithOwner} " +
-        "commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} " +
+        "commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}";
+
+    const string activityFields =
         "comments(last:1){nodes{createdAt}} " +
         "reviews(last:1,states:[APPROVED,CHANGES_REQUESTED,COMMENTED,DISMISSED]){nodes{submittedAt}}";
 
@@ -1041,10 +1104,11 @@ sealed class GitHubProvider : ProviderBase
 
     /// <summary>
     /// The open pull requests of each watched repository, under an alias each in one GraphQL
-    /// request, with the fields the user's own are asked for, so they are drawn alike. A search
-    /// naming every repository would cost less, but it is cut off at 256 characters, which a
-    /// dozen names fill, and one busy repository would take the whole of its page. This costs
-    /// about a point for every five repositories, every <see cref="OtherPullRequests.Interval"/>.
+    /// request, with the fields the user's own are asked for, so they are drawn alike, their last
+    /// comment and review asked apart by <see cref="Activity"/>. A search naming every repository
+    /// would cost less, but it is cut off at 256 characters, which a dozen names fill, and one busy
+    /// repository would take the whole of its page. This costs about a point for every five
+    /// repositories, every <see cref="OtherPullRequests.Interval"/>.
     /// <para>
     /// A repository the token may not see, or gone since its builds were listed, is a null beside
     /// an error, and the rest still arrive, as in the searches. Each one's own and those asked of
@@ -1066,7 +1130,7 @@ sealed class GitHubProvider : ProviderBase
             }
         }
 
-        var pullRequests = new List<PullRequest>();
+        var listed = new List<(GitHubGraphPullRequest Node, GitHubGraphRepository Repository)>();
         foreach (var chunk in named.Chunk(RepositoriesPerRequest))
         {
             var body = HttpJson.Json(new(OthersQuery(chunk)), GitHubGraphContext.Default.GitHubGraphRequest);
@@ -1095,15 +1159,113 @@ sealed class GitHubProvider : ProviderBase
             {
                 foreach (var node in repository?.PullRequests?.Nodes ?? [])
                 {
-                    if (node is {Url.Length: > 0, Repository: { } listed})
+                    if (node is {Url.Length: > 0, Repository: { } inRepository})
                     {
-                        pullRequests.Add(PullRequestOf(context.Connection.Id, PullRequestRole.Other, node, listed));
+                        listed.Add((node, inRepository));
                     }
                 }
             }
         }
 
-        return pullRequests;
+        await Activity(context, [.. listed.Select(_ => _.Node)], cancel);
+        return [.. listed.Select(_ => PullRequestOf(context.Connection.Id, PullRequestRole.Other, _.Node, _.Repository))];
+    }
+
+    // Each of others' pull requests' last comment and review, by its address, as of the updatedAt
+    // they were asked at.
+    const string othersActivity = "github.others-activity";
+
+    /// <summary>
+    /// The most pull requests one request asks the activity of, which is as many as GitHub's nodes
+    /// lookup takes.
+    /// </summary>
+    const int nodesPerRequest = 100;
+
+    /// <summary>
+    /// The last comment and review of each of others' pull requests, which make
+    /// <see cref="PullRequest.Modified"/>. Asked for in the listing, they were two more lists a
+    /// pull request, and GitHub charges each for every node it could hold, twenty pull requests a
+    /// repository: fifty repositories cost about 31 points a listing rather than 11. A comment or a
+    /// review moves updatedAt, so they are asked, by node id, only of those updated since the last
+    /// listing, and remembered for the rest. One not answered keeps the head commit's date alone
+    /// until the next listing asks it again.
+    /// </summary>
+    async Task Activity(ProviderContext context, List<GitHubGraphPullRequest> nodes, Cancel cancel)
+    {
+        context.Memory.TryGet<ImmutableDictionary<string, GitHubOtherActivity>>(othersActivity, out var known);
+        known ??= ImmutableDictionary<string, GitHubOtherActivity>.Empty;
+        var next = ImmutableDictionary.CreateBuilder<string, GitHubOtherActivity>(StringComparer.OrdinalIgnoreCase);
+        var ask = new List<GitHubGraphPullRequest>();
+        foreach (var node in nodes)
+        {
+            if (known.TryGetValue(node.Url, out var activity) &&
+                activity.Updated == node.UpdatedAt)
+            {
+                node.Comments = activity.Comments;
+                node.Reviews = activity.Reviews;
+                next[node.Url] = activity;
+                continue;
+            }
+
+            // Put in the query as written, so an id GitHub would not have given is left out
+            // rather than trusted inside quotes.
+            if (node.Id.Length > 0 &&
+                node.Id.All(_ => char.IsAsciiLetterOrDigit(_) || _ is '-' or '_' or '=' or '+' or '/'))
+            {
+                ask.Add(node);
+            }
+        }
+
+        foreach (var chunk in ask.Chunk(nodesPerRequest))
+        {
+            var answered = await AskActivity(context, chunk, cancel);
+            foreach (var node in chunk)
+            {
+                if (!answered.TryGetValue(node.Id, out var found))
+                {
+                    continue;
+                }
+
+                node.Comments = found.Comments;
+                node.Reviews = found.Reviews;
+                next[node.Url] = new(node.UpdatedAt, found.Comments, found.Reviews);
+            }
+        }
+
+        context.Memory.Set(othersActivity, next.ToImmutable());
+    }
+
+    async Task<Dictionary<string, GitHubGraphPullRequest>> AskActivity(ProviderContext context, GitHubGraphPullRequest[] nodes, Cancel cancel)
+    {
+        var ids = string.Join(',', nodes.Select(_ => $"\"{_.Id}\""));
+        var query = $"query{{nodes(ids:[{ids}]){{...on PullRequest{{id {activityFields}}}}}}}";
+        var body = HttpJson.Json(new(query), GitHubGraphContext.Default.GitHubGraphRequest);
+        var response = await context.Http.Send(HttpMethod.Post, GraphPath(context.Connection), body, GitHubGraphContext.Default.GitHubGraphNodesResponse, cancel);
+        if (response.Errors is {Count: > 0} errors)
+        {
+            if (errors.Any(_ => _.Type == "RATE_LIMITED"))
+            {
+                throw new RateLimitException(null);
+            }
+
+            if (response.Data is null)
+            {
+                throw new HttpRequestException($"Asking for others' pull requests' last comments and reviews failed: {errors[0].Message}");
+            }
+
+            Log.Warning("Asking for others' pull requests' last comments and reviews on {Connection} left {Count} out: {Error}", context.Connection.Name, errors.Count, errors[0].Message);
+        }
+
+        var answered = new Dictionary<string, GitHubGraphPullRequest>(StringComparer.Ordinal);
+        foreach (var node in response.Data?.Nodes ?? [])
+        {
+            if (node is {Id.Length: > 0})
+            {
+                answered[node.Id] = node;
+            }
+        }
+
+        return answered;
     }
 
     static bool Plain(string part) =>
@@ -1118,8 +1280,8 @@ sealed class GitHubProvider : ProviderBase
             builder.Append(CultureInfo.InvariantCulture, $"r{index}:repository(owner:\"{owner}\",name:\"{name}\"){{pullRequests(states:OPEN,first:{OthersPerRepository},orderBy:{{field:CREATED_AT,direction:DESC}}){{nodes{{...pr}}}}}}");
         }
 
-        builder.Append("}fragment pr on PullRequest{");
-        builder.Append(pullRequestFields);
+        builder.Append("}fragment pr on PullRequest{id ");
+        builder.Append(listedFields);
         builder.Append('}');
         return builder.ToString();
     }

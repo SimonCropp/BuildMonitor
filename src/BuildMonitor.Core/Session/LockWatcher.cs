@@ -28,8 +28,18 @@ sealed class LockWatcher
     Action refresh;
     Func<DateTimeOffset> clock;
     DateTimeOffset? looked;
-    // So a desktop that cannot answer logs it once rather than every few seconds.
-    bool failing;
+    // Asks in a row that failed, so a desktop that cannot answer logs it once rather than every few
+    // seconds.
+    int failures;
+
+    /// <summary>
+    /// When to ask again after a failure, further off with each one in a row. A desktop with nothing
+    /// to answer, such as one with no logind or no login session for the tray, fails every time, and
+    /// was asked every <see cref="Every"/> for as long as the tray ran: on Linux a fresh connection
+    /// to the system bus each time, seventeen thousand a day. The look itself still comes every
+    /// <see cref="Every"/>, as a gap between looks is how a sleep is noticed.
+    /// </summary>
+    DateTimeOffset askAfter = DateTimeOffset.MinValue;
 
     public LockWatcher(SessionHost host, ISessionLock sessionLock, Action refresh, Func<DateTimeOffset>? clock = null)
     {
@@ -59,21 +69,24 @@ sealed class LockWatcher
 
     public async Task Look(Cancel cancel)
     {
-        bool? locked;
-        try
+        bool? locked = null;
+        if (clock() >= askAfter)
         {
-            locked = await sessionLock.IsLocked(cancel);
-            failing = false;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            if (!failing)
+            try
             {
-                Log.Warning(exception, "Asking whether the session is locked failed");
+                locked = await sessionLock.IsLocked(cancel);
+                failures = 0;
             }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                if (failures == 0)
+                {
+                    Log.Warning(exception, "Asking whether the session is locked failed");
+                }
 
-            failing = true;
-            locked = null;
+                failures++;
+                askAfter = clock() + Backoff.Next(Every, failures);
+            }
         }
 
         Apply(locked, clock());

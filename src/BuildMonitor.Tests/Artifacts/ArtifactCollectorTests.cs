@@ -173,7 +173,8 @@ public class ArtifactCollectorTests :
     }
 
     /// <summary>
-    /// A listing that fails is not a failed collect either: the log is still worth handing over.
+    /// A log that cannot be fetched is not a failed collect either: the artifacts are still worth
+    /// handing over.
     /// </summary>
     [Test]
     public async Task ALogThatCannotBeFetchedStillLeavesTheArtifacts()
@@ -185,6 +186,47 @@ public class ArtifactCollectorTests :
         var (poller, build) = Create(handler);
         var files = await ArtifactCollector.Collect(new(), poller, build, Cancel.None);
         await Assert.That(files.Files).IsEquivalentTo(["test-results.zip"]);
+    }
+
+    /// <summary>
+    /// A listing that fails is not a failed collect: the log fetched before it is still handed over,
+    /// and the bundle says why there are no artifacts rather than reading as a run that published
+    /// none.
+    /// </summary>
+    [Test]
+    public async Task AListingThatFailsStillLeavesTheLog()
+    {
+        var handler = Handler().Map("GET", $"{runs}/artifacts?per_page=100&page=1", "nope", HttpStatusCode.InternalServerError);
+        var (poller, build) = Create(handler);
+        var files = await ArtifactCollector.Collect(new(), poller, build, Cancel.None);
+        await Assert.That(files.Files).IsEquivalentTo(["log.txt"]);
+        await Assert.That(files.Unsupported).StartsWith("Listing this run's artifacts on GitHub");
+    }
+
+    /// <summary>
+    /// A download that runs past its request's deadline ends in a cancel nobody asked for. It is
+    /// reported as that artifact failing, as any other failure is, rather than taken for the caller
+    /// cancelling and thrown out of the whole collect.
+    /// </summary>
+    [Test]
+    public async Task ADownloadThatTimesOutIsReportedAndTheRestKept()
+    {
+        var handler = new TimingOutHttpHandler($"{artifacts}/82/zip");
+        WithArtifacts(
+            handler
+                .Get($"{runs}/jobs?filter=latest&per_page=100&page=1", """{"total_count":1,"jobs":[{"id":72,"name":"build","conclusion":"failure"}]}""")
+                .Get("https://api.github.com/repos/VerifyTests/Verify/actions/jobs/72/logs", "error CS1002: ; expected\n"),
+            """
+            {"total_count":2,"artifacts":[
+              {"id":81,"name":"test-results","size_in_bytes":4,"expired":false},
+              {"id":82,"name":"slow","size_in_bytes":4,"expired":false}
+            ]}
+            """);
+        handler.MapBytes("GET", $"{artifacts}/81/zip", [80, 75, 3, 4]);
+        var (poller, build) = Create(handler);
+        var files = await ArtifactCollector.Collect(new(), poller, build, Cancel.None);
+        await Assert.That(files.Files).IsEquivalentTo(["log.txt", "test-results.zip"]);
+        await Assert.That(files.Skipped.Single().Name).IsEqualTo("slow.zip");
     }
 
     public void Dispose()

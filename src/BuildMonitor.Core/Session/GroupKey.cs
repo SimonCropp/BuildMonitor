@@ -245,6 +245,13 @@ record GroupKey(string Project, string? RunSet = null)
     /// <summary>
     /// Lower case and without spaces, so "Order Entry Service" on one service and
     /// OrderEntryService on another, one project named two ways, read as one group rather than two.
+    /// <para>
+    /// Never starting with <see cref="RunSetPrefix"/>, which a run set's id is told by: a group the
+    /// service files its pipelines under as "Run: Nightly" was drawn as a push in progress, named by
+    /// the repository of whichever member sorted first, and closed whenever another group was. The
+    /// colon goes from that one place rather than from every id, so the ids of groups already open
+    /// in the settings, any with a colon later in the name among them, still match.
+    /// </para>
     /// </summary>
     static string IdOf(CharSpan project)
     {
@@ -261,7 +268,14 @@ record GroupKey(string Project, string? RunSet = null)
             length++;
         }
 
-        return new(lower[..length]);
+        var id = lower[..length];
+        var colon = RunSetPrefix.Length - 1;
+        if (id.StartsWith(RunSetPrefix))
+        {
+            return string.Concat(id[..colon], id[(colon + 1)..]);
+        }
+
+        return new(id);
     }
 
     /// <summary>

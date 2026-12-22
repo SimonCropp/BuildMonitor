@@ -43,6 +43,28 @@ public class RunSetTests
         await Assert.That(row.Tooltip(RowPart.Timing)).StartsWith("Last to finish: ");
     }
 
+    /// <summary>
+    /// A commit message written on Windows ends its subject with a carriage return, which the
+    /// hover's first line kept and a head drew as a box.
+    /// </summary>
+    [Test]
+    public async Task ARunSetsHoverGivesItsCommitsSubjectAlone()
+    {
+        var state = Fixtures.WithPullRequestPush();
+        state = state with
+        {
+            Builds = [.. state.Builds.Select(_ => _ with
+            {
+                CommitMessage = "Add the argument polyfills\r\n\r\nAnd their tests."
+            })]
+        };
+        var row = ScreenBuilder.Build(state, Fixtures.Now).Builds!.Rows.First(_ => _.Kind == RowKind.Group);
+        var tooltip = row.Tooltip(RowPart.Row);
+        await Assert.That(tooltip.Contains('\r')).IsFalse();
+        await Assert.That(tooltip).Contains("Add the");
+        await Assert.That(tooltip).DoesNotContain("their tests");
+    }
+
     [Test]
     public async Task ARunSetIsNotAPassingGroup()
     {
@@ -91,6 +113,24 @@ public class RunSetTests
         var opened = Opened(state);
         await Assert.That(opened.Settings.OpenGroups.Contains(stale)).IsFalse();
         await Assert.That(opened.Settings.OpenGroups.Count(_ => _.StartsWith(GroupKey.RunSetPrefix))).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A push still running is not finished because the filter box hides its set, so toggling
+    /// another group then leaves the set open for when the filter is cleared.
+    /// </summary>
+    [Test]
+    public async Task ToggleKeepsTheIdsOfRunSetsTheFilterHides()
+    {
+        var opened = Opened(Fixtures.WithPullRequestPush());
+        var set = opened.Settings.OpenGroups.Single(_ => _.StartsWith(GroupKey.RunSetPrefix));
+        var filtered = opened with
+        {
+            Search = "DiffEngine"
+        };
+        await Assert.That(RowProjection.Rows(filtered).Any(_ => _.Group is {IsRunSet: true})).IsFalse();
+        var toggled = MonitorSession.ToggleGroup(filtered, new("DiffEngine"));
+        await Assert.That(toggled.Settings.OpenGroups.Contains(set)).IsTrue();
     }
 
     static SessionState Opened(SessionState state) =>

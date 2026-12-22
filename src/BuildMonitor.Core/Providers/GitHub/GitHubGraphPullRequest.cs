@@ -1,5 +1,7 @@
 class GitHubGraphPullRequest
 {
+    // Asked of others' only, to ask their last comment and review apart; empty on the user's own.
+    public string Id { get; init; } = "";
     public long Number { get; init; }
     public string Title { get; init; } = "";
     // Empty on a search result that is not a pull request, which the fragment leaves as {}.
@@ -19,6 +21,7 @@ class GitHubGraphPullRequest
     // Null once the fork the head branch was in is deleted.
     public GitHubGraphRepository? HeadRepository { get; init; }
     public GitHubGraphCommits? Commits { get; init; }
-    public GitHubGraphComments? Comments { get; init; }
-    public GitHubGraphReviews? Reviews { get; init; }
+    // Settable, as others' are filled in after their listing, or from what an earlier one found.
+    public GitHubGraphComments? Comments { get; set; }
+    public GitHubGraphReviews? Reviews { get; set; }
 }

@@ -19,7 +19,6 @@ sealed class ConnectionPoller
             FullMode = BoundedChannelFullMode.DropWrite
         });
     CancelSource stop = new();
-    HashSet<string> recorded = [];
     // The pipelines already asked for their recent passes, by pipeline key.
     HashSet<string> seeded = [];
     ETagCache etags = new();
@@ -33,9 +32,11 @@ sealed class ConnectionPoller
     Task? loop;
     ImmutableArray<Pipeline> discoveredPipelines = [];
     DateTimeOffset discovered = DateTimeOffset.MinValue;
-    // The option the pipelines above were discovered under. Changing it rediscovers at once, or
-    // hidden repositories would linger, or shown ones stay missing, until the next rediscovery.
-    bool? discoveredWithForks;
+    // What the pipelines above were discovered under: the connection's server, scope and user, the
+    // repository and org exclusions, and whether forks are shown. Changing any of them rediscovers
+    // at once, or another server's or organization's pipelines would be polled, hidden repositories
+    // linger, or shown ones stay missing, until the next rediscovery. See DiscoveryKey.
+    string? discoveredUnder;
     // The credential the pipelines were discovered with. Another one, as after the user pastes a new
     // token, may see other pipelines and have other rights, so it is discovered with at once.
     string? discoveredWithSecret;
@@ -50,6 +51,10 @@ sealed class ConnectionPoller
     // Nudges and refreshes arrive from other threads, and a cycle in flight must not lose them.
     ConcurrentDictionary<string, byte> nudges = new();
     int refreshRequested;
+    // How many refreshes and nudges have been asked for, and the count the last cycle run at once
+    // was run for. See WaitFor.
+    int requests;
+    int answered = -1;
     DateTimeOffset? pausedUntil;
     // When the rows were first held still, so a menu or a pointer left on one cannot stop the
     // polling for good. Null whenever nothing is holding them.
@@ -107,6 +112,12 @@ sealed class ConnectionPoller
     public static readonly TimeSpan HoldPoll = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
+    /// The sleep between two cycles that are each due at once with nothing asked for in between,
+    /// which is a cycle failing to take back whatever made it due rather than more work arriving.
+    /// </summary>
+    public static readonly TimeSpan SpinPause = TimeSpan.FromSeconds(1);
+
+    /// <summary>
     /// The longest <see cref="SessionState.HoldsRows"/> holds polling off. A menu is closed by the
     /// click that chooses from it or by the next one anywhere else, and a pointer moves off a chip,
     /// but a window left with either sitting there would otherwise stop the rows, the tray icon and
@@ -161,6 +172,7 @@ sealed class ConnectionPoller
     public void Refresh()
     {
         Interlocked.Exchange(ref refreshRequested, 1);
+        Interlocked.Increment(ref requests);
         Wake();
     }
 
@@ -171,6 +183,7 @@ sealed class ConnectionPoller
     public void Nudge(string pipelineId)
     {
         nudges[pipelineId] = 0;
+        Interlocked.Increment(ref requests);
         Wake();
     }
 
@@ -185,6 +198,17 @@ sealed class ConnectionPoller
 
     public Task WaitForExit() =>
         loop ?? Task.CompletedTask;
+
+    /// <summary>
+    /// Whether the loop was started and has ended, which short of a stop or the app closing means
+    /// something escaped it.
+    /// </summary>
+    public bool Ended => loop is {IsCompleted: true};
+
+    /// <summary>
+    /// What ended the loop, when something did.
+    /// </summary>
+    public Exception? Fault => loop?.Exception?.GetBaseException();
 
     /// <summary>
     /// A refresh and one cycle, whatever the schedule or a rate limit pause says. A held row still
@@ -206,7 +230,23 @@ sealed class ConnectionPoller
     {
         while (!cancel.IsCancellationRequested)
         {
-            await PollDue(cancel);
+            try
+            {
+                await PollDue(cancel);
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                // Cycle turns what it knows of into a health, but anything else that escaped it ended
+                // this loop, held unobserved in its task: the connection kept its last rows and health,
+                // looking polled, with nothing polling it until the app was started again.
+                var name = host.State.Connection(connectionId)?.Connection.Name ?? connectionId;
+                Failed(name, exception);
+            }
+
             if (cancel.IsCancellationRequested)
             {
                 return;
@@ -286,7 +326,20 @@ sealed class ConnectionPoller
 
         if (delay.Value <= TimeSpan.Zero)
         {
-            return;
+            var asked = Volatile.Read(ref requests);
+            if (asked != answered)
+            {
+                answered = asked;
+                return;
+            }
+
+            // Nothing has been asked since the last cycle that ran at once, so that one left whatever
+            // made this delay nothing as it found it, and the next would too. Every such way found
+            // was a loop that never awaited, holding a pool thread and a core until the app ended: a
+            // refresh of a connection with no credential left the flag up, and a rediscovery put off
+            // by debt left the wake in the past. A pause here does not hold up a real request, which
+            // counts itself in requests first and then wakes the sleep.
+            delay = SpinPause;
         }
 
         using var timeout = CancelSource.CreateLinkedTokenSource(cancel);
@@ -320,44 +373,61 @@ sealed class ConnectionPoller
             return Health();
         }
 
-        var provider = Providers.Get(connection.ProviderId);
-        var secret = secrets.Read(SecretKeys.Token(connection.Id));
-        if (secret is null)
-        {
-            Set(ConnectionHealth.NeedsAuth, "No credential stored");
-            return ConnectionHealth.NeedsAuth;
-        }
-
+        // Taken before anything can return, or a refresh asked of a connection with no credential
+        // stayed asked for, and every sleep after it was none.
         var everything = Interlocked.Exchange(ref refreshRequested, 0) == 1;
-        // Only a first poll or a refresh shows progress; a scheduled cycle every few seconds would
-        // make the header flicker.
-        var visible = everything || Health() == ConnectionHealth.Unpolled;
-        if (visible)
-        {
-            host.Mutate(_ => MonitorSession.SetHealth(_, connectionId, ConnectionHealth.Polling));
-        }
-
         try
         {
-            return await Fetch(provider, connection, secret, everything, visible, ignorePause, cancel);
-        }
-        catch (AuthException exception)
-        {
+            // In here, so an unknown provider or a secret store that cannot be read, as a keychain
+            // that is locked or a key the user profile no longer opens, fails the cycle rather than
+            // the loop.
+            var provider = Providers.Get(connection.ProviderId);
+            var secret = secrets.Read(SecretKeys.Token(connection.Id));
+            if (secret is null)
+            {
+                // Nothing can be fetched for them, and a sign in, which stores a credential,
+                // refreshes every group.
+                nudges.Clear();
+                Set(ConnectionHealth.NeedsAuth, "No credential stored");
+                return ConnectionHealth.NeedsAuth;
+            }
+
+            // Only a first poll or a refresh shows progress; a scheduled cycle every few seconds
+            // would make the header flicker.
+            var visible = everything || Health() == ConnectionHealth.Unpolled;
+            if (visible)
+            {
+                host.Mutate(_ => MonitorSession.SetHealth(_, connectionId, ConnectionHealth.Polling));
+            }
+
+            AuthException refused;
+            try
+            {
+                return await Fetch(provider, connection, secret, everything, visible, ignorePause, cancel);
+            }
+            catch (AuthException exception)
+            {
+                refused = exception;
+            }
+
+            // Out of the catch above, whose siblings never see what its own block throws: a refresh
+            // that timed out, or a rate limit on the second fetch, escaped the cycle and ended the loop.
             if (refresher is not null &&
-                await refresher.TryRefresh(connection, cancel))
+                await refresher.TryRefresh(connection, cancel) &&
+                secrets.Read(SecretKeys.Token(connection.Id)) is { } refreshed)
             {
                 try
                 {
-                    return await Fetch(provider, connection, secrets.Read(SecretKeys.Token(connection.Id))!, everything, visible, ignorePause, cancel);
+                    return await Fetch(provider, connection, refreshed, everything, visible, ignorePause, cancel);
                 }
                 catch (AuthException again)
                 {
-                    exception = again;
+                    refused = again;
                 }
             }
 
             wakeAt = null;
-            Set(ConnectionHealth.NeedsAuth, exception.Message);
+            Set(ConnectionHealth.NeedsAuth, refused.Message);
             return ConnectionHealth.NeedsAuth;
         }
         catch (RateLimitException exception)
@@ -371,12 +441,20 @@ sealed class ConnectionPoller
         }
         catch (Exception exception)
         {
-            failures++;
-            Log.Warning(exception, "Polling {Connection} failed", connection.Name);
-            wakeAt = clock() + Backoff.Next(Interval(host.State.Settings), failures);
-            Set(ConnectionHealth.Error, exception.Message);
-            return ConnectionHealth.Error;
+            return Failed(connection.Name, exception);
         }
+    }
+
+    /// <summary>
+    /// A cycle that failed as a whole: an error on the connection, tried again after a backoff.
+    /// </summary>
+    ConnectionHealth Failed(string name, Exception exception)
+    {
+        failures++;
+        Log.Warning(exception, "Polling {Connection} failed", name);
+        wakeAt = clock() + Backoff.Next(Interval(host.State.Settings), failures);
+        Set(ConnectionHealth.Error, exception.Message);
+        return ConnectionHealth.Error;
     }
 
     async Task<ConnectionHealth> Fetch(IProvider provider, Connection connection, string secret, bool everything, bool visible, bool ignorePause, Cancel cancel)
@@ -557,7 +635,13 @@ sealed class ConnectionPoller
             // formatted the whole table to throw it away.
             if (Log.IsEnabled(LogEventLevel.Debug))
             {
-                Log.Debug("{Connection} schedule\n{Plan}", connection.Name, PollSchedule.Describe(plan, now));
+                // With the wake this cycle chose, not the plan's own: the plan was made before the
+                // fetch, so every group it fetched was still due and its wake was a moment away.
+                var chosen = plan with
+                {
+                    WakeAt = wakeAt
+                };
+                Log.Debug("{Connection} schedule\n{Plan}", connection.Name, PollSchedule.Describe(chosen, now));
             }
         }
 
@@ -962,14 +1046,27 @@ sealed class ConnectionPoller
     /// </summary>
     async Task<(bool Rediscovered, bool AccessChanged)> Discover(IProvider provider, ProviderContext context, Connection connection, string secret, DateTimeOffset now, Cancel cancel)
     {
-        var due = discoveredPipelines.Length == 0 ||
+        // Never discovered, rather than none found: a connection whose account has no pipelines yet
+        // found none every time, and so listed its repositories again on every cycle.
+        var known = discovered != DateTimeOffset.MinValue;
+        var under = DiscoveryKey(connection, context);
+        var due = !known ||
                   now >= RediscoverAt() ||
-                  discoveredWithForks != context.ShowForksAndCollaborations ||
+                  discoveredUnder != under ||
                   discoveredWithSecret != secret;
-        var inDebt = bucket is { Tokens: < 0 };
-        if (!due ||
-            (inDebt && discoveredPipelines.Length > 0))
+        if (!due)
         {
+            return (false, false);
+        }
+
+        if (known &&
+            bucket is { } spent &&
+            PollSchedule.Effective(provider.Descriptor.Quota, budget.State) is { } quota &&
+            spent.Refill(quota, now) is {Tokens: < 0} owing)
+        {
+            // Put off to the next token rather than left due, or the wake time would sit in the
+            // past and the loop would cycle without pause until the debt was paid.
+            discovered += owing.NextToken(quota) - RediscoverAt();
             return (false, false);
         }
 
@@ -987,6 +1084,7 @@ sealed class ConnectionPoller
         // Set whether discovery succeeds or not, or a failing one would be retried every cycle
         // rather than after its backoff.
         discoveredWithSecret = secret;
+        discoveredUnder = under;
         try
         {
             discoveredPipelines = [
@@ -997,11 +1095,10 @@ sealed class ConnectionPoller
                     },
                     cancel)];
             discovered = now;
-            discoveredWithForks = context.ShowForksAndCollaborations;
             discoveryFailures = 0;
             return (true, changed);
         }
-        catch (Exception exception) when (discoveredPipelines.Length > 0 &&
+        catch (Exception exception) when (known &&
                                           exception is not (AuthException or RateLimitException or OperationCanceledException))
         {
             discoveryFailures++;
@@ -1009,6 +1106,28 @@ sealed class ConnectionPoller
             Log.Warning(exception, "Discovering {Connection} failed; keeping the pipelines already known", connection.Name);
             return (false, changed);
         }
+    }
+
+    /// <summary>
+    /// What discovery depends on beyond the credential: the connection's service, server, scope and
+    /// user, the repository and org exclusions, which a provider applies while it lists, and whether
+    /// forks are shown. Editing a connection to another organization or server only woke the loop,
+    /// which went on polling the pipelines it had until the next rediscovery, up to
+    /// <see cref="RediscoverAfter"/> later, and a repository whose exclusion was removed stayed
+    /// missing as long.
+    /// </summary>
+    static string DiscoveryKey(Connection connection, ProviderContext context)
+    {
+        string[] parts =
+        [
+            connection.ProviderId,
+            connection.Server ?? "",
+            connection.User ?? "",
+            context.ShowForksAndCollaborations.ToString(),
+            .. connection.Scope.OrderBy(_ => _.Key, StringComparer.Ordinal).Select(_ => $"{_.Key}={_.Value}"),
+            .. context.Filters.Where(_ => _.Target is FilterTarget.Repo or FilterTarget.Org).Select(_ => $"{_.Kind} {_.Target} {_.Text}")
+        ];
+        return string.Join('\n', parts);
     }
 
     /// <summary>
@@ -1270,12 +1389,12 @@ sealed class ConnectionPoller
     }
 
     /// <summary>
-    /// Every finished successful run is recorded once. Its own timestamps say how long it took;
-    /// no state about what was running last time is needed.
+    /// Every finished successful run is recorded once, which the history keeps track of across
+    /// restarts. Its own timestamps say how long it took; no state about what was running last time
+    /// is needed.
     /// </summary>
     void RecordDurations(IReadOnlyList<Build> builds)
     {
-        var lookup = recorded.GetAlternateLookup<CharSpan>();
         foreach (var build in builds)
         {
             if (build.Status != BuildStatus.Succeeded ||
@@ -1285,10 +1404,7 @@ sealed class ConnectionPoller
                 continue;
             }
 
-            if (AddRecorded(lookup, build))
-            {
-                history.Record(build.PipelineKey, build.Finished.Value - build.Started.Value);
-            }
+            Record(build, build.Finished.Value - build.Started.Value);
         }
     }
 
@@ -1296,7 +1412,9 @@ sealed class ConnectionPoller
     /// Asks the service for the recent passes of each running pipeline with no recorded duration,
     /// once a session per pipeline. The history only learns from passes the poller sees finish, so
     /// a new pipeline that had not yet passed while watched ran with no bar. Asked once whatever the
-    /// answer: a pipeline that has never passed would otherwise cost a request every poll.
+    /// answer: a pipeline that has never passed would otherwise cost a request every poll. Asked
+    /// together, as the groups are fetched: one at a time, a first poll of an account with a few
+    /// dozen pipelines running and none recorded waited out a request each before it showed any.
     /// </summary>
     async Task SeedDurations(IProvider provider, ProviderContext context, List<Build> builds, Cancel cancel)
     {
@@ -1305,39 +1423,56 @@ sealed class ConnectionPoller
             .Select(_ => _.PipelineKey)
             .Distinct()
             .Where(_ => history.Median(_) is null && seeded.Add(_))
-            .ToList();
-        foreach (var key in keys)
+            .ToHashSet();
+        if (keys.Count == 0)
         {
-            var pipeline = discoveredPipelines.FirstOrDefault(_ => $"{connectionId}/{_.Id}" == key);
-            if (pipeline is null)
+            return;
+        }
+
+        var pipelines = discoveredPipelines
+            .Where(_ => keys.Contains($"{connectionId}/{_.Id}"))
+            .ToList();
+        var results = await Concurrently.Settle(pipelines, provider.Descriptor.FetchConcurrency, Successes, cancel);
+        for (var index = 0; index < pipelines.Count; index++)
+        {
+            var (successes, exception) = results[index];
+            if (exception is not null)
             {
+                Log.Warning(exception, "Seeding the durations of {Pipeline} failed", $"{connectionId}/{pipelines[index].Id}");
                 continue;
             }
 
+            // Oldest first, as the history keeps the last it was given.
+            RecordDurations(successes!.Reverse().ToList());
+        }
+
+        async Task<IReadOnlyList<Build>> Successes(Pipeline pipeline, Cancel token)
+        {
             try
             {
-                var successes = await provider.RecentSuccesses(context, pipeline, cancel);
-                // Oldest first, as the history keeps the last it was given.
-                RecordDurations(successes.Reverse().ToList());
+                return await provider.RecentSuccesses(context, pipeline, token);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                Log.Warning(exception, "Seeding the durations of {Pipeline} failed", key);
+                Log.Warning(exception, "Seeding the durations of {Pipeline} failed", $"{connectionId}/{pipeline.Id}");
+                return [];
             }
         }
     }
 
     /// <summary>
-    /// Whether the run is new to <see cref="recorded"/>, adding it if so. The key is written on the
-    /// stack and becomes a string only when it is added: most runs were recorded by an earlier poll,
-    /// and building the key to find that out cost every finished run two strings a poll.
+    /// Hands the run to the history with its keys written on the stack, which become strings only
+    /// for a run the history has not recorded: most were recorded by an earlier poll.
     /// </summary>
-    static bool AddRecorded(HashSet<string>.AlternateLookup<CharSpan> lookup, Build build)
+    void Record(Build build, TimeSpan duration)
     {
-        var length = build.ConnectionId.Length + build.PipelineId.Length + build.RunNumber.Length + build.ProviderRef.Length + 3;
-        var key = length <= 256 ? stackalloc char[length] : new char[length];
-        key.TryWrite($"{build.ConnectionId}/{build.PipelineId}/{build.RunNumber}/{build.ProviderRef}", out _);
-        return lookup.Add(key);
+        var keyLength = build.ConnectionId.Length + build.PipelineId.Length + 1;
+        var pipelineKey = keyLength <= 256 ? stackalloc char[keyLength] : new char[keyLength];
+        pipelineKey.TryWrite($"{build.ConnectionId}/{build.PipelineId}", out _);
+        var runLength = build.RunNumber.Length + build.ProviderRef.Length + 1;
+        var run = runLength <= 256 ? stackalloc char[runLength] : new char[runLength];
+        run.TryWrite($"{build.RunNumber}/{build.ProviderRef}", out _);
+        history.Record(pipelineKey, run, duration);
     }
 
     void Set(ConnectionHealth health, string? error, DateTimeOffset? retryAfter = null) =>

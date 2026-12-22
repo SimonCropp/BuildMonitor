@@ -68,6 +68,57 @@ public class DurationHistoryTests
     }
 
     [Test]
+    public async Task ARunIsRecordedOnce()
+    {
+        var history = new DurationHistory();
+        await Assert.That(history.Record("p", "7/run", TimeSpan.FromMinutes(1))).IsTrue();
+        await Assert.That(history.Record("p", "7/run", TimeSpan.FromMinutes(1))).IsFalse();
+        history.Record("p", TimeSpan.FromMinutes(9));
+        // Once, the median of 1 and 9; twice, it would be the 1 again.
+        await Assert.That(history.Median("p")).IsEqualTo(TimeSpan.FromMinutes(5));
+    }
+
+    [Test]
+    public async Task RecordedRunsAreRememberedAcrossARestart()
+    {
+        using var path = new TempFile();
+        var history = new DurationHistory();
+        history.Record("p", "7/run", TimeSpan.FromMinutes(1));
+        history.Save(path);
+
+        var loaded = DurationHistory.Load(path);
+        await Assert.That(loaded.Record("p", "7/run", TimeSpan.FromMinutes(1))).IsFalse();
+        await Assert.That(loaded.Record("p", "8/run", TimeSpan.FromMinutes(3))).IsTrue();
+        await Assert.That(loaded.Median("p")).IsEqualTo(TimeSpan.FromMinutes(2));
+    }
+
+    [Test]
+    public async Task AFileOfDurationsAloneIsRead()
+    {
+        using var path = new TempFile();
+        await File.WriteAllTextAsync(path, """{"gh/VerifyTests/Verify/1":[60,180]}""");
+
+        var loaded = DurationHistory.Load(path);
+
+        await Assert.That(loaded.Median("gh/VerifyTests/Verify/1")).IsEqualTo(TimeSpan.FromMinutes(2));
+        await Assert.That(loaded.Record("gh/VerifyTests/Verify/1", "7/run", TimeSpan.FromMinutes(5))).IsTrue();
+    }
+
+    [Test]
+    public async Task OnlyTheLatestRunsAreRemembered()
+    {
+        var history = new DurationHistory();
+        for (var run = 1; run <= 21; run++)
+        {
+            history.Record("p", $"{run}", TimeSpan.FromMinutes(1));
+        }
+
+        // Twenty are kept, twice the durations, so the first has gone.
+        await Assert.That(history.Record("p", "2", TimeSpan.FromMinutes(1))).IsFalse();
+        await Assert.That(history.Record("p", "1", TimeSpan.FromMinutes(1))).IsTrue();
+    }
+
+    [Test]
     public async Task CorruptFileIsEmpty()
     {
         using var path = new TempFile();
