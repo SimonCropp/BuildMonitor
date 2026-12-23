@@ -169,6 +169,46 @@ public class PullRequestPollerTests
     }
 
     /// <summary>
+    /// A repository known only through a pull request of the user's shows that pull request's runs,
+    /// and is not asked for others'. One of the user's own is, though they have one open there too.
+    /// </summary>
+    [Test]
+    public async Task OthersAreNotAskedOfARepositoryOnlyContributedTo()
+    {
+        var (host, secrets) = Setup();
+        var handler = Handler()
+            .Get(
+                "https://api.github.com/search/issues?q=is:pr+is:open+author:@me+archived:false&per_page=100",
+                """
+                {"total_count":2,"items":[
+                  {"number":42,"repository_url":"https://api.github.com/repos/VerifyTests/DiffEngine"},
+                  {"number":12,"repository_url":"https://api.github.com/repos/dotnet/sdk"}
+                ]}
+                """)
+            .Get(
+                "https://api.github.com/repos/dotnet/sdk/pulls/12",
+                """{"number":12,"state":"open","head":{"ref":"fix","sha":"sha702","repo":{"full_name":"SimonCropp/sdk","html_url":"https://github.com/SimonCropp/sdk"}}}""")
+            .Get(
+                "https://api.github.com/repos/dotnet/sdk/actions/workflows?per_page=100",
+                """{"workflows":[{"id":30,"name":"Tests","path":".github/workflows/tests.yml","state":"active"}]}""")
+            .Get(
+                "https://api.github.com/repos/dotnet/sdk/actions/runs?branch=fix&event=pull_request&per_page=5",
+                """
+                {"workflow_runs":[
+                  {"id":702,"workflow_id":30,"run_number":87,"status":"completed","conclusion":"failure","head_branch":"fix","head_sha":"sha702","html_url":"https://github.com/dotnet/sdk/actions/runs/702","created_at":"2026-01-01T11:00:00Z","updated_at":"2026-01-01T11:05:00Z","head_repository":{"full_name":"SimonCropp/sdk","html_url":"https://github.com/SimonCropp/sdk"},"pull_requests":[]}
+                ]}
+                """);
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, new(), handler, null, () => Fixtures.Now);
+
+        await poller.PollOnce(Cancel.None);
+
+        await Assert.That(host.State.Builds.Select(_ => _.RepoName)).IsEquivalentTo(["VerifyTests/DiffEngine", "dotnet/sdk"]);
+        var asked = handler.Requests.Single(_ => _.Contains("repository(", StringComparison.Ordinal));
+        await Assert.That(asked).Contains("""repository(owner:\u0022VerifyTests\u0022,name:\u0022DiffEngine\u0022)""");
+        await Assert.That(asked).DoesNotContain("dotnet");
+    }
+
+    /// <summary>
     /// With the option off, no repository is asked of.
     /// </summary>
     [Test]

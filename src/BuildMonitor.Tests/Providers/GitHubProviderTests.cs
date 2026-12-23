@@ -212,6 +212,24 @@ public class GitHubProviderTests
         await Assert.That(handler.Requests.Any(_ => _.Contains("DiffEngine/pulls/42"))).IsFalse();
     }
 
+    /// <summary>
+    /// Only what a pull request of the user's brought in is marked so, not a repository the listing
+    /// has already, whose builds are its own however many pull requests the user has open there.
+    /// </summary>
+    [Test]
+    public async Task OnlyARepositoryTheListingLeavesOutIsMarkedOwnPullRequestsOnly()
+    {
+        var context = ProviderTestHelpers.Context("github", PullRequestToSomeoneElse());
+        var provider = ProviderTestHelpers.Provider("github");
+        var pipelines = await provider.DiscoverPipelines(context, Cancel.None);
+        await Assert.That(pipelines.Where(_ => _.OwnPullRequestsOnly).Select(_ => _.RepoName)).IsEquivalentTo(["EvotecIT/OfficeIMO"]);
+        await Assert.That(pipelines.Where(_ => !_.OwnPullRequestsOnly).Select(_ => _.RepoName)).IsEquivalentTo(["VerifyTests/DiffEngine"]);
+
+        var builds = await provider.FetchBuilds(context, pipelines, 5, Cancel.None);
+        await Assert.That(builds.Where(_ => _.OwnPullRequestsOnly).Select(_ => _.RepoName).Distinct()).IsEquivalentTo(["EvotecIT/OfficeIMO"]);
+        await Assert.That(builds.Where(_ => !_.OwnPullRequestsOnly).Select(_ => _.RepoName).Distinct()).IsEquivalentTo(["VerifyTests/DiffEngine"]);
+    }
+
     [Test]
     public async Task AFailedSearchKeepsThePullRequestsLastFound()
     {

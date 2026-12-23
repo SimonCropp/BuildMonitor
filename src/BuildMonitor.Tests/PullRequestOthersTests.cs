@@ -269,4 +269,36 @@ public class PullRequestOthersTests
         await Assert.That(PullRequestList.Watched(state, "gh").Select(_ => _.Name)).IsEquivalentTo(["VerifyTests/Verify"]);
         await Assert.That(PullRequestList.Watched(state, "other")).IsEmpty();
     }
+
+    /// <summary>
+    /// A repository whose only builds are those of the user's own pull requests is one they
+    /// contribute to, not one they watch. One build that is not is enough to watch it, whether or
+    /// not its service names a default branch, which many do not.
+    /// </summary>
+    [Test]
+    public async Task ARepositoryOnlyContributedToIsNotWatched()
+    {
+        static Build Run(string pipeline, string repo, string? defaultBranch, bool ownPullRequestsOnly) =>
+            Fixtures.Build("gh", pipeline, pipeline, repo, "fix", "1", BuildStatus.Failed, started: Fixtures.Now - TimeSpan.FromHours(1), finished: Fixtures.Now) with
+            {
+                DefaultBranch = defaultBranch,
+                OwnPullRequestsOnly = ownPullRequestsOnly
+            };
+
+        var state = MonitorSession.ApplyPoll(
+            PullRequestFixtures.Watching(),
+            "gh",
+            [],
+            [
+                Run("a", "dotnet/sdk", null, true),
+                Run("b", "dotnet/sdk", null, true),
+                Run("c", "VerifyTests/Verify", null, false),
+                Run("d", "SimonCropp/Polyfill", null, true),
+                Run("e", "SimonCropp/Polyfill", "main", false)
+            ],
+            Fixtures.Now);
+        await Assert.That(PullRequestList.Watched(state, "gh").Select(_ => _.Name))
+            .IsEquivalentTo(["SimonCropp/Polyfill", "VerifyTests/Verify"]);
+        await Assert.That(state.Builds.Count(_ => _.RepoName == "dotnet/sdk")).IsEqualTo(2);
+    }
 }

@@ -186,6 +186,9 @@ sealed class GitHubProvider : ProviderBase
     /// project failed with nothing on the screen to say so. None of the repository's own runs are
     /// rows: the pipelines carry no default branch, and the fetch asks only for the pull requests'
     /// branches. Not for a connection named for one owner, which is about that owner's repositories.
+    /// Each is marked <see cref="Pipeline.OwnPullRequestsOnly"/>, as contributing to a repository is
+    /// not watching it: unmarked, a pull request to a busy project listed its newest twenty by
+    /// other people too.
     /// <para>
     /// The search has a limit of its own, thirty a minute, so one refused or failed keeps the pull
     /// requests the last one found rather than failing discovery, or dropping their rows until the
@@ -236,7 +239,15 @@ sealed class GitHubProvider : ProviderBase
             },
             cancel,
             context.Progress);
-        return [.. perRepository.SelectMany(_ => _)];
+        return
+        [
+            .. perRepository
+                .SelectMany(_ => _)
+                .Select(_ => _ with
+                {
+                    OwnPullRequestsOnly = true
+                })
+        ];
     }
 
     /// <summary>
@@ -788,7 +799,8 @@ sealed class GitHubProvider : ProviderBase
             Join(repository, run.Id.ToString(), run.Conclusion),
             pipeline.Url,
             web,
-            DefaultBranch: pipeline.DefaultBranch);
+            DefaultBranch: pipeline.DefaultBranch,
+            OwnPullRequestsOnly: pipeline.OwnPullRequestsOnly);
     }
 
     public override Task Retry(ProviderContext context, Build build, Cancel cancel)

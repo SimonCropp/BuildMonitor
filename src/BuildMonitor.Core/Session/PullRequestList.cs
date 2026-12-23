@@ -99,6 +99,11 @@ static class PullRequestList
     /// The repositories of a connection's builds that the filters leave, for
     /// <see cref="ProviderContext.WatchedRepos"/>: each once, in one order, so a listing of the same
     /// ones holds. None while the option, or the pull requests as a whole, are off.
+    /// <para>
+    /// Not one whose every build is <see cref="Build.OwnPullRequestsOnly"/>: the user contributes
+    /// to it rather than watches it, and a pull request of theirs to a busy project would bring
+    /// that project's own in with it.
+    /// </para>
     /// </summary>
     public static ImmutableArray<WatchedRepo> Watched(SessionState state, string connectionId)
     {
@@ -111,7 +116,7 @@ static class PullRequestList
         return
         [
             .. Filters.Apply(state.Settings.Filters, state.Builds.Where(_ => _.ConnectionId == connectionId))
-                .Where(_ => _.RepoUrl is {Length: > 0})
+                .Where(_ => _ is {RepoUrl.Length: > 0, OwnPullRequestsOnly: false})
                 .Select(_ => new WatchedRepo(_.RepoName, _.RepoUrl!, _.Project))
                 .DistinctBy(_ => _.Url, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(_ => _.Url, StringComparer.OrdinalIgnoreCase)

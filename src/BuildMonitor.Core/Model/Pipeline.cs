@@ -22,4 +22,8 @@
 /// "Team\Nightly": an Azure DevOps definition's folder. Said on hover rather than in the name,
 /// which only carries it where two pipelines would otherwise read the same. Null at the root and
 /// for every other provider.</param>
-record Pipeline(string Id, string Name, string RepoName, string? Group, string Url, string? RepoUrl = null, string? ProjectGroup = null, string? DefaultBranch = null, string? Folder = null);
+/// <param name="OwnPullRequestsOnly">Whether the pipeline is known only through a pull request the
+/// user has open, in a repository the connection does not otherwise list, so its only builds are
+/// those pull requests'. Said outright rather than read from a null <paramref name="DefaultBranch"/>,
+/// which every service that names none at discovery leaves too. Only GitHub sets it.</param>
+record Pipeline(string Id, string Name, string RepoName, string? Group, string Url, string? RepoUrl = null, string? ProjectGroup = null, string? DefaultBranch = null, string? Folder = null, bool OwnPullRequestsOnly = false);

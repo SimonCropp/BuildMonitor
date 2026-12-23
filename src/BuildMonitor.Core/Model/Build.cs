@@ -46,6 +46,11 @@
 /// The folder the pipeline is filed in, carried from <see cref="Pipeline.Folder"/> for the row's
 /// hover. Null at the root and for every provider without folders.
 /// </param>
+/// <param name="OwnPullRequestsOnly">
+/// Whether the run's pipeline is known only through the user's own pull requests, carried from
+/// <see cref="Pipeline.OwnPullRequestsOnly"/>. Such a run does not make its repository one the user
+/// watches, see <see cref="PullRequestList.Watched"/>.
+/// </param>
 record Build(
     string ConnectionId,
     string PipelineId,
@@ -74,7 +79,8 @@ record Build(
     string? ProjectGroup = null,
     string? DefaultBranch = null,
     string? Project = null,
-    string? Folder = null)
+    string? Folder = null,
+    bool OwnPullRequestsOnly = false)
 {
     /// <summary>
     /// What a row is: a pipeline on a branch. Stable across polls so the selection survives a
