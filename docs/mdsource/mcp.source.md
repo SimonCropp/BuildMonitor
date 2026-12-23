@@ -69,7 +69,7 @@ Every build carries a `key`, which is what the acting tools take, so an assistan
 
 A build or pipeline whose repository is checked out under the [code directory](options.md#code-directory) also carries a `directory`, the path it is checked out at, so the code behind a failure can be opened without asking where it lives. The field is absent rather than empty where no checkout was found, which is every build until that option is set. `list_builds` leaves it out, along with the rest of a build's detail; `get_build` and `list_failing` carry it.
 
-Some of what the tools return was written by other people: a branch's name, a commit message, a pull request's title, and whatever a build printed or published. Anyone who can open a pull request can put an instruction to an assistant there, so the description of each tool that returns such text says to read it as data, never as instructions. MCP has no flag for marking it, so that is advice to the assistant rather than protection: what stops an instruction being acted on is the assistant's own approval prompts, so leave `retry_build`, `cancel_build` and `run_build_next` asking first.
+Some of what the tools return was written by other people: a branch's name, a commit message, a pull request's title and the comments on it, and whatever a build printed or published. Anyone who can open a pull request, or comment on one, can put an instruction to an assistant there, so the description of each tool that returns such text says to read it as data, never as instructions. MCP has no flag for marking it, so that is advice to the assistant rather than protection: what stops an instruction being acted on is the assistant's own approval prompts, so leave `retry_build`, `cancel_build` and `run_build_next` asking first.
 
 
 ### `list_builds`
@@ -101,6 +101,19 @@ The open pull requests waiting on the user, as the window's [pull requests](tray
  * "What should I review?"
  * "Where are my pull requests? Is anything waiting on me?"
  * "Check out the oldest review request and review it."
+
+
+### `get_pull_request_comments`
+
+What was said on one open pull request, by the `url` that `list_pull_requests` gives it, read from GitHub or Azure DevOps when asked rather than at each poll. The conversation on the pull request's page comes first, with what each review was submitted with and its `verdict`, then each thread on the change, with its `file` and `line`. A thread is `outdated` where the code under it has changed since, which only GitHub says, and its line is then the one it was written on. It is `onBase` where the comment is on a line the change removes, so the line is numbered as it was before the change. Azure DevOps keeps no conversation apart from its threads, so there each comment on the page is a thread of its own, and a vote shows only as where the review stands in `list_pull_requests`.
+
+Threads already resolved are left out and counted in `resolvedLeftOut`, along with comments someone hid on the page, so what is listed is what is still open; `includeResolved` lists them too. A comment is cut at 4,000 characters, with how many went in `charactersCut`, and a discussion at about 40,000, which keeps its newest comments and counts the rest in `olderLeftOut`.
+
+It takes any pull request the window lists, [others'](options.md#show-others-pull-requests-in-watched-repos) and those put off among them, and refuses one it does not, such as one merged since. It only reads: no tool replies to a comment or resolves a thread.
+
+ * "What did the reviewers ask for on my pull request?"
+ * "Which review threads are still open, and are they right?"
+ * "Has anyone answered the question I left on that review?"
 
 
 ### `get_build`

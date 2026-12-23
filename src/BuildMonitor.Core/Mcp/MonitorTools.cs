@@ -211,6 +211,28 @@ sealed class MonitorTools(IProtocolClient client)
         };
     }
 
+    /// <summary>
+    /// What was said on the pull request at <paramref name="url"/>, read from its host now, less the
+    /// threads already resolved unless <paramref name="includeResolved"/>.
+    /// </summary>
+    public async Task<PullRequestCommentsDto> GetPullRequestComments(string url, bool includeResolved, Cancel cancel)
+    {
+        string? which = null;
+        if (includeResolved)
+        {
+            which = CommentLimit.WithResolved;
+        }
+
+        var response = await client.Send(new(Verb.PullRequestComments, url, which), cancel);
+        if (!response.Ok)
+        {
+            throw Refused(response, "read a pull request's comments: quit the tray from its menu and start BuildMonitor again");
+        }
+
+        return response.Read(DtoContext.Default.PullRequestCommentsDto) ??
+               throw new InvalidOperationException("Empty response");
+    }
+
     public Task<BuildDto> GetBuild(string key, Cancel cancel) =>
         GetBuild(key, null, cancel);
 

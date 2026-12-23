@@ -1053,6 +1053,68 @@ sealed class AzureDevOpsProvider : ProviderBase
         thread.Property("CodeReviewThreadType") is "RefUpdate" or "VoteUpdate";
 
     /// <summary>
+    /// The pull request's threads, all of them in one answer, less what is not a person's: Azure
+    /// DevOps writes a thread itself for each push, vote and change of reviewers, whose comments say
+    /// they are the system's, and keeps a deleted comment without its text. Told by being the
+    /// system's rather than by being text, since what a bot posts without saying which it is comes
+    /// back as unknown.
+    /// </summary>
+    public override async Task<PullRequestComments> FetchComments(ProviderContext context, PullRequest pullRequest, Cancel cancel)
+    {
+        if (RepositoryPath(context, pullRequest.RepoUrl)?.Split('/') is not [var project, "_git", var name])
+        {
+            throw new InvalidOperationException($"{pullRequest.RepoUrl} is not a repository of {context.Connection.Name}");
+        }
+
+        var path = $"{Encode(project)}/_apis/git/repositories/{Encode(name)}/pullRequests/{Encode(pullRequest.Number)}/threads?{apiVersion}";
+        var discussions = await context.Http.Get(path, PullRequestCommentsContext.Default.AzureDevOpsListAzureDevOpsDiscussion, cancel);
+        var threads = new List<PullRequestThread>();
+        foreach (var discussion in discussions.Value)
+        {
+            if (discussion.IsDeleted)
+            {
+                continue;
+            }
+
+            List<PullRequestComment> comments =
+            [
+                .. discussion.Comments
+                    .Where(_ => !_.IsDeleted &&
+                                _.CommentType != "system" &&
+                                !string.IsNullOrWhiteSpace(_.Content))
+                    .Select(_ => new PullRequestComment(_.Author?.DisplayName, _.PublishedDate, _.Content!))
+            ];
+            if (comments.Count == 0)
+            {
+                continue;
+            }
+
+            var place = discussion.ThreadContext;
+            threads.Add(
+                new(
+                    comments,
+                    place?.FilePath?.TrimStart('/'),
+                    (place?.RightFileStart ?? place?.LeftFileStart)?.Line,
+                    OnBase: place is {RightFileStart: null, LeftFileStart: not null},
+                    Resolved: ResolvedOf(discussion.Status)));
+        }
+
+        return new(threads);
+    }
+
+    /// <summary>
+    /// Whether a thread's status leaves nothing to do, however it was settled. Null for unknown,
+    /// which is no answer, so the thread is shown rather than taken for done.
+    /// </summary>
+    static bool? ResolvedOf(string? status) =>
+        status switch
+        {
+            "active" or "pending" => false,
+            "fixed" or "wontFix" or "closed" or "byDesign" => true,
+            _ => null
+        };
+
+    /// <summary>
     /// The fork the branch is in, as project/name, or null for a branch of the repository itself.
     /// </summary>
     static string? ForkOf(AzureDevOpsPullRequest raw, AzureDevOpsRepository repository)

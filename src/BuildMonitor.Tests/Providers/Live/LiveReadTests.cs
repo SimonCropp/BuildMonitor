@@ -389,6 +389,38 @@ public class LiveReadTests
     }
 
     /// <summary>
+    /// What was said on the first few of those pull requests: that the service takes the request as
+    /// it is composed, which on GitHub is a query the canned tests cannot say is valid. Only counts
+    /// are logged, since the text is other people's.
+    /// </summary>
+    [Test]
+    [MethodDataSource(typeof(LiveSettings), nameof(LiveSettings.ProviderIds))]
+    [Timeout(LiveSettings.ReadTimeout)]
+    public async Task PullRequestComments(string providerId, Cancel cancel)
+    {
+        var live = LiveConnection.Require(providerId);
+        if (!live.Descriptor.ListsPullRequests)
+        {
+            Skip.Test($"{providerId}: the service cannot list pull requests yet.");
+        }
+
+        var context = live.Context(new());
+        var pullRequests = await live.Provider.FetchPullRequests(context, cancel);
+        if (pullRequests.Count == 0)
+        {
+            Skip.Test($"{providerId}: no open pull request to read the comments of.");
+        }
+
+        foreach (var pullRequest in pullRequests.Take(5))
+        {
+            var comments = await live.Provider.FetchComments(context, pullRequest, cancel);
+            var said = comments.Threads.SelectMany(_ => _.Comments).ToList();
+            LiveLog.Line($"{providerId}: {pullRequest.RepoName}#{pullRequest.Number} has {said.Count} comments in {comments.Threads.Count} threads, {comments.NotRead} not read");
+            await Assert.That(said.All(_ => _.Text.Length > 0 && _.Created >= pullRequest.Created)).IsTrue();
+        }
+    }
+
+    /// <summary>
     /// The files the sandbox's failed build published, listed and then downloaded. Nothing else
     /// here asks a service for an artifact, so this is the only check that the ids a listing gives
     /// are ones the download route accepts.

@@ -44,6 +44,28 @@ static class PullRequestList
         return shown;
     }
 
+    /// <summary>
+    /// The pull request at an address, or null where none is held there or the filters leave it
+    /// out. One the user deferred is found, as get_build finds a deferred build: put off is not
+    /// hidden, and its address may be asked about by name. The address is a page's, which a person
+    /// may give in another case or with a slash after it.
+    /// </summary>
+    public static PullRequest? Find(SessionState state, string? url)
+    {
+        var settings = state.Settings;
+        if (!settings.ShowPullRequests ||
+            string.IsNullOrWhiteSpace(url))
+        {
+            return null;
+        }
+
+        var address = url.Trim().TrimEnd('/');
+        return state.PullRequests.FirstOrDefault(_ =>
+            string.Equals(_.Url, address, StringComparison.OrdinalIgnoreCase) &&
+            (settings.ShowOtherPullRequests || _.Role != PullRequestRole.Other) &&
+            !Filters.ExcludesRepo(settings.Filters, _.RepoName));
+    }
+
     static ImmutableArray<PullRequest> Order(ImmutableArray<PullRequest> pullRequests, Settings settings)
     {
         // Boxed once rather than for each pull request, and not asked at all with no filter set.

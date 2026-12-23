@@ -73,9 +73,9 @@ public class BuildToolsTests
     /// A tool that returns text other people wrote says to read it as data. Anyone who can open a
     /// pull request chooses its title, its branch and its commit messages, and what its build
     /// prints, and MCP has no flag for that: without the note, an instruction written there reads
-    /// as BuildMonitor's own. The tools are found by a branch in what they return, so a new one
-    /// returning a build or a pull request is held to it too; the log is plain text and the
-    /// artifacts are files, so those two are named.
+    /// as BuildMonitor's own. The tools are found by a branch or an author in what they return, so a
+    /// new one returning a build, a pull request or a comment is held to it too; the log is plain
+    /// text and the artifacts are files, so those two are named.
     /// </summary>
     [Test]
     public async Task ToolsReturningWhatOthersWroteSayItIsData()
@@ -93,7 +93,7 @@ public class BuildToolsTests
                     })
                 .ProtocolTool;
             if (tool.OutputSchema is { } schema &&
-                schema.GetRawText().Contains("\"branch\""))
+                Regex.IsMatch(schema.GetRawText(), "\"(branch|author)\""))
             {
                 returning.Add(tool.Name);
             }
@@ -104,7 +104,7 @@ public class BuildToolsTests
             }
         }
 
-        await Assert.That(returning.Count).IsEqualTo(9);
+        await Assert.That(returning.Count).IsEqualTo(10);
         await Assert.That(saying).IsEquivalentTo(returning);
     }
 
@@ -124,6 +124,6 @@ public class BuildToolsTests
     public async Task EveryToolIsDescribed()
     {
         await Assert.That(methods.All(_ => _.GetCustomAttribute<DescriptionAttribute>() is not null)).IsTrue();
-        await Assert.That(methods.Length).IsEqualTo(17);
+        await Assert.That(methods.Length).IsEqualTo(18);
     }
 }

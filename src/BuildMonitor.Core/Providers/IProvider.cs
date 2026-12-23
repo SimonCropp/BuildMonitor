@@ -111,6 +111,14 @@ interface IProvider
     Task<IReadOnlyList<PullRequest>> FetchPullRequests(ProviderContext context, Cancel cancel);
 
     /// <summary>
+    /// What was said on a pull request <see cref="FetchPullRequests"/> listed, resolved or not: the
+    /// text people wrote, without the entries a service writes itself for a push or a vote. Asked
+    /// only when someone wants to read them, since a poll reading every comment of every pull
+    /// request would cost far more than the list does.
+    /// </summary>
+    Task<PullRequestComments> FetchComments(ProviderContext context, PullRequest pullRequest, Cancel cancel);
+
+    /// <summary>
     /// A cheap signal of recent activity: group key to a token that changes when the group has
     /// news, from one call or a few. A quiet group waits minutes between fetches; without a signal a
     /// push to it would too. Null when the provider has no such call. <paramref name="previous"/>

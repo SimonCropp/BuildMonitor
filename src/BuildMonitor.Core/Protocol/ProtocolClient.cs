@@ -25,14 +25,16 @@ sealed class ProtocolClient : IProtocolClient
     int Port { get; }
 
     /// <summary>
-    /// How long the verb may take. A read is answered from the state at once, but a retry or a
-    /// cancel is a call to the CI service, and a log is a call for the jobs and then one a job.
+    /// How long the verb may take. A read is answered from the state at once, but a retry, a cancel
+    /// or a pull request's comments is a call to the service, and a log is a call for the jobs and
+    /// then one a job. A verb that calls out and is left at the default works until its service is
+    /// slow, and then says the tray did not answer.
     /// The tray sends nothing until it has the answer, so this is also how long the read waits.
     /// </summary>
-    static TimeSpan Limit(Verb verb) =>
+    public static TimeSpan Limit(Verb verb) =>
         verb switch
         {
-            Verb.Retry or Verb.Cancel or Verb.RunNext => TimeSpan.FromSeconds(30),
+            Verb.Retry or Verb.Cancel or Verb.RunNext or Verb.PullRequestComments => TimeSpan.FromSeconds(30),
             Verb.Log => TimeSpan.FromSeconds(60),
             // The same log fetch Log is given a minute for, and then a download each on top of it.
             // Nothing is sent until they have all landed, so this is also how long the caller waits.

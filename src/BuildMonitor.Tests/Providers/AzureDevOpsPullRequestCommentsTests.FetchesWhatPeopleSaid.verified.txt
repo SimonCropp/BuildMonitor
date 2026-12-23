@@ -1,0 +1,94 @@
+﻿{
+  Threads: [
+    {
+      Comments: [
+        {
+          Author: Jane Doe,
+          Created: DateTimeOffset_1,
+          Text: This new feature looks good!,
+          Hidden: false
+        }
+      ],
+      OnBase: false,
+      Outdated: false,
+      Resolved: false
+    },
+    {
+      Comments: [
+        {
+          Author: Jane Doe,
+          Created: DateTimeOffset_2,
+          Text: Should we add a comment about what this value means?,
+          Hidden: false
+        },
+        {
+          Author: Simon,
+          Created: DateTimeOffset_3,
+          Text: Yes, will do,
+          Hidden: false
+        }
+      ],
+      File: src/new_feature.cpp,
+      Line: 5,
+      OnBase: false,
+      Outdated: false,
+      Resolved: false
+    },
+    {
+      Comments: [
+        {
+          Author: Jane Doe,
+          Created: DateTimeOffset_4,
+          Text: Typo,
+          Hidden: false
+        }
+      ],
+      File: src/a.cpp,
+      Line: 9,
+      OnBase: false,
+      Outdated: false,
+      Resolved: true
+    },
+    {
+      Comments: [
+        {
+          Author: Jane Doe,
+          Created: DateTimeOffset_5,
+          Text: Split this file?,
+          Hidden: false
+        }
+      ],
+      File: src/b.cpp,
+      OnBase: false,
+      Outdated: false,
+      Resolved: true
+    },
+    {
+      Comments: [
+        {
+          Author: Jane Doe,
+          Created: DateTimeOffset_6,
+          Text: Why remove this?,
+          Hidden: false
+        }
+      ],
+      File: src/old.cpp,
+      Line: 30,
+      OnBase: true,
+      Outdated: false,
+      Resolved: false
+    },
+    {
+      Comments: [
+        {
+          Author: Coverage,
+          Created: DateTimeOffset_7,
+          Text: 81%,
+          Hidden: false
+        }
+      ],
+      OnBase: false,
+      Outdated: false
+    }
+  ]
+}

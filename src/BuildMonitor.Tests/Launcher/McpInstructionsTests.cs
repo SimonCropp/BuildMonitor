@@ -20,7 +20,7 @@ public class McpInstructionsTests
 
                 Use retry_build, cancel_build and run_build_next only when asked, not to test a theory: they change the user's CI. run_build_next only suits a build still waiting on a service that can reorder its queue, which the build's canRunNext says. To work through several failures at once, the user can run the triage prompt.
 
-                list_pull_requests lists the open pull requests waiting on the user: those they were asked to review, and their own. Use it for "what should I review?" or "where are my pull requests?". Each carries a directory where its repository is checked out on this machine, to review from.
+                list_pull_requests lists the open pull requests waiting on the user: those they were asked to review, and their own. Use it for "what should I review?" or "where are my pull requests?". Each carries a directory where its repository is checked out on this machine, to review from. get_pull_request_comments takes one's url and reads what its reviewers said, and which of their threads are still open.
                 """);
 
     [Test]

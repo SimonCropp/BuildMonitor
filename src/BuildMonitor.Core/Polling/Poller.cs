@@ -102,24 +102,27 @@ sealed class Poller(
 
     public async Task Retry(Build build, Cancel token)
     {
-        await SignedIn(build, token, (provider, context) => provider.Retry(context, build, token));
+        await SignedIn(build.ConnectionId, token, (provider, context) => provider.Retry(context, build, token));
         Nudge(build);
     }
 
     public async Task Cancel(Build build, Cancel token)
     {
-        await SignedIn(build, token, (provider, context) => provider.Cancel(context, build, token));
+        await SignedIn(build.ConnectionId, token, (provider, context) => provider.Cancel(context, build, token));
         Nudge(build);
     }
 
     public async Task RunNext(Build build, Cancel token)
     {
-        await SignedIn(build, token, (provider, context) => provider.RunNext(context, build, token));
+        await SignedIn(build.ConnectionId, token, (provider, context) => provider.RunNext(context, build, token));
         Nudge(build);
     }
 
     public Task<string> FetchLog(Build build, Cancel token) =>
-        SignedIn(build, token, (provider, context) => provider.FetchLog(context, build, token));
+        SignedIn(build.ConnectionId, token, (provider, context) => provider.FetchLog(context, build, token));
+
+    public Task<PullRequestComments> FetchComments(PullRequest pullRequest, Cancel token) =>
+        SignedIn(pullRequest.ConnectionId, token, (provider, context) => provider.FetchComments(context, pullRequest, token));
 
     /// <summary>
     /// Runs <paramref name="work"/> against the provider and a context for the build's connection.
@@ -127,24 +130,24 @@ sealed class Poller(
     /// costs one client rather than one per file.
     /// </summary>
     public Task<T> WithProvider<T>(Build build, Func<IProvider, ProviderContext, Task<T>> work) =>
-        SignedIn(build, CancellationToken.None, work);
+        SignedIn(build.ConnectionId, CancellationToken.None, work);
 
     /// <summary>
     /// <see cref="WithProvider{T}"/> for work that answers nothing, so a caller that only writes
     /// files does not have to invent a return value for it.
     /// </summary>
     public Task WithProvider(Build build, Func<IProvider, ProviderContext, Task> work) =>
-        SignedIn(build, CancellationToken.None, work);
+        SignedIn(build.ConnectionId, CancellationToken.None, work);
 
     /// <summary>
-    /// Runs <paramref name="work"/> for the build's connection, and once more after refreshing its
+    /// Runs <paramref name="work"/> for a connection, and once more after refreshing its
     /// sign in when the service refuses the credential, as a poll cycle does. A retry, a cancel or a
     /// log read never refreshed: an OAuth token that had expired since the last cycle failed each
     /// of them, worded as a missing permission, until the next poll happened to refresh it.
     /// </summary>
-    async Task<T> SignedIn<T>(Build build, Cancel cancel, Func<IProvider, ProviderContext, Task<T>> work)
+    async Task<T> SignedIn<T>(string connectionId, Cancel cancel, Func<IProvider, ProviderContext, Task<T>> work)
     {
-        var connection = Connection(build.ConnectionId);
+        var connection = Connection(connectionId);
         var provider = Providers.Get(connection.ProviderId);
         try
         {
@@ -162,9 +165,9 @@ sealed class Poller(
         return await work(provider, Context(connection));
     }
 
-    Task SignedIn(Build build, Cancel cancel, Func<IProvider, ProviderContext, Task> work) =>
+    Task SignedIn(string connectionId, Cancel cancel, Func<IProvider, ProviderContext, Task> work) =>
         SignedIn(
-            build,
+            connectionId,
             cancel,
             async (provider, context) =>
             {

@@ -1014,9 +1014,12 @@ sealed class GitHubProvider : ProviderBase
         "author{login} repository{nameWithOwner url} headRepository{nameWithOwner} " +
         "commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}";
 
+    // Every state but PENDING, which is a review only its author sees.
+    const string submittedReviews = "states:[APPROVED,CHANGES_REQUESTED,COMMENTED,DISMISSED]";
+
     const string activityFields =
         "comments(last:1){nodes{createdAt}} " +
-        "reviews(last:1,states:[APPROVED,CHANGES_REQUESTED,COMMENTED,DISMISSED]){nodes{submittedAt}}";
+        "reviews(last:1," + submittedReviews + "){nodes{submittedAt}}";
 
     /// <summary>
     /// The most of each kind one request lists. A review queue or a list of one's own open pull
@@ -1282,6 +1285,120 @@ sealed class GitHubProvider : ProviderBase
 
     static bool Plain(string part) =>
         part.All(_ => char.IsAsciiLetterOrDigit(_) || _ is '-' or '_' or '.');
+
+    /// <summary>
+    /// The most of each list one request reads, which is as many as GitHub gives: the newest
+    /// hundred comments of the conversation, reviews and threads.
+    /// </summary>
+    const int commentsPerRequest = 100;
+
+    /// <summary>
+    /// The most of one thread's comments a request reads. Kept under what GitHub gives, since it is
+    /// asked of every thread, and past any thread people have.
+    /// </summary>
+    const int commentsPerThread = 50;
+
+    static string CommentsQuery(string owner, string name, long number) =>
+        $"query{{repository(owner:\"{owner}\",name:\"{name}\"){{pullRequest(number:{number.ToString(CultureInfo.InvariantCulture)}){{" +
+        $"comments(last:{commentsPerRequest}){{totalCount nodes{{author{{login}} createdAt body isMinimized}}}} " +
+        $"reviews(last:{commentsPerRequest},{submittedReviews}){{totalCount nodes{{author{{login}} submittedAt state body isMinimized}}}} " +
+        $"reviewThreads(last:{commentsPerRequest}){{totalCount nodes{{isResolved isOutdated path line originalLine diffSide " +
+        $"comments(last:{commentsPerThread}){{totalCount nodes{{author{{login}} createdAt state body isMinimized}}}}}}}}}}}}}}";
+
+    /// <summary>
+    /// The conversation on the page as one thread, the summaries its reviews were submitted with
+    /// among its comments as the page has them, and then the threads on the lines of the change.
+    /// One GraphQL request for a point: REST has the comments and the reviews in three listings, and
+    /// does not say in any of them whether a thread is resolved.
+    /// </summary>
+    public override async Task<PullRequestComments> FetchComments(ProviderContext context, PullRequest pullRequest, Cancel cancel)
+    {
+        // Put in the query as written, as the watched repositories are.
+        if (pullRequest.RepoName.Split('/') is not [{Length: > 0} owner, {Length: > 0} name] ||
+            !Plain(owner) ||
+            !Plain(name) ||
+            !long.TryParse(pullRequest.Number, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+        {
+            throw new InvalidOperationException($"{pullRequest.RepoName}#{pullRequest.Number} is not a pull request GitHub can be asked for");
+        }
+
+        var body = HttpJson.Json(new(CommentsQuery(owner, name, number)), GitHubGraphContext.Default.GitHubGraphRequest);
+        var response = await context.Http.Send(HttpMethod.Post, GraphPath(context.Connection), body, PullRequestCommentsContext.Default.GitHubGraphDiscussionResponse, cancel);
+        var discussion = response.Data?.Repository?.PullRequest;
+        if (response.Errors is {Count: > 0} errors)
+        {
+            if (errors.Any(_ => _.Type == "RATE_LIMITED"))
+            {
+                throw new RateLimitException(null);
+            }
+
+            if (discussion is not null)
+            {
+                Log.Warning("Reading the comments of {PullRequest} left {Count} out: {Error}", pullRequest.Url, errors.Count, errors[0].Message);
+            }
+        }
+
+        if (discussion is null)
+        {
+            throw new HttpRequestException($"Reading the comments of {pullRequest.Url} failed: {response.Errors?.FirstOrDefault()?.Message ?? "GitHub has no such pull request"}");
+        }
+
+        var threads = new List<PullRequestThread>();
+        List<PullRequestComment> conversation =
+        [
+            .. Remarks(discussion.Comments)
+                .Concat(Remarks(discussion.Reviews))
+                .OrderBy(_ => _.Created)
+        ];
+        if (conversation.Count > 0)
+        {
+            threads.Add(new(conversation));
+        }
+
+        var notRead = discussion.Comments.Missing + discussion.Reviews.Missing + discussion.ReviewThreads.Missing;
+        foreach (var thread in discussion.ReviewThreads.Found)
+        {
+            notRead += thread.Comments.Missing;
+            List<PullRequestComment> comments = [.. Remarks(thread.Comments)];
+            if (comments.Count > 0)
+            {
+                threads.Add(
+                    new(
+                        comments,
+                        thread.Path,
+                        thread.Line ?? thread.OriginalLine,
+                        thread.DiffSide == "LEFT",
+                        thread.IsOutdated,
+                        thread.IsResolved));
+            }
+        }
+
+        return new(threads, notRead);
+    }
+
+    /// <summary>
+    /// Those with something in them. A review submitted with only its line comments has no text of
+    /// its own, and a line comment still pending is in a review the user has not sent, so read as
+    /// one, a note only they can see would be taken for something said to the author.
+    /// </summary>
+    static IEnumerable<PullRequestComment> Remarks(GitHubGraphPage<GitHubGraphRemark> page) =>
+        page.Found
+            .Where(_ => _.State != "PENDING" &&
+                        !string.IsNullOrWhiteSpace(_.Body))
+            .Select(_ => new PullRequestComment(
+                _.Author?.Login,
+                _.CreatedAt ?? _.SubmittedAt ?? default,
+                _.Body,
+                VerdictOf(_.State),
+                _.IsMinimized));
+
+    static PullRequestReview VerdictOf(string? state) =>
+        state switch
+        {
+            "APPROVED" => PullRequestReview.Approved,
+            "CHANGES_REQUESTED" => PullRequestReview.ChangesRequested,
+            _ => PullRequestReview.None
+        };
 
     static string OthersQuery(IReadOnlyList<(string Owner, string Name)> repos)
     {

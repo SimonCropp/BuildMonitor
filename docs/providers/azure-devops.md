@@ -203,6 +203,7 @@ Not checked live.
  * `_apis/git/pullrequests` with `searchCriteria.status=active` and `searchCriteria.reviewerId` or `searchCriteria.creatorId` searches the organization, or a project with the project in the path. Each pull request carries its `reviewers` with their `vote` (10 approved, 5 approved with suggestions, 0 none, -5 waiting for author, -10 rejected), `isRequired` and `hasDeclined`, its `mergeStatus` (`conflicts` for a conflict), `isDraft`, `forkSource`, and `lastMergeSourceCommit.commitId`, the head of the source branch when the pull request was last merged, which Azure DevOps does again after every push [docs].
  * `_apis/policy/evaluations?artifactId=vstfs:///CodeReview/CodeReviewId/{projectId}/{pullRequestId}` (api-version 7.1-preview.1) answers each policy's `status`, `queued`, `running`, `approved`, `rejected`, `notApplicable` or `broken`, under its `configuration.type.id` [docs].
  * The list has no time but `creationDate`. A pull request's threads carry `lastUpdatedDate`, and Azure DevOps writes a thread of its own for a push and for a vote, named by a `CodeReviewThreadType` property of `RefUpdate` and `VoteUpdate`; those and the threads with a person's comment are what modified counts. Nothing in the list moves for a comment alone [docs].
+ * What was said on one, which [an assistant asks for](../mcp.md#get_pull_request_comments), is `{project}/_apis/git/repositories/{repository}/pullRequests/{id}/threads`, every thread in one answer. A thread's `status` is `active`, `pending`, `fixed`, `wontFix`, `closed`, `byDesign` or `unknown`, and its `threadContext` holds the file with the line on the changed side in `rightFileStart` or on the base in `leftFileStart`. What Azure DevOps writes itself has a `commentType` of `system`, and a deleted comment stays with `isDeleted` and no content [docs]. A thread's line is the one it was written on, since asking for lines as of the latest push needs an iteration, and nothing says a thread is outdated.
 
 
 ### Queue order
@@ -232,6 +233,7 @@ Checked 2026-09-16.
  * [Pushes - List](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pushes/list?view=azure-devops-rest-7.1)
  * [Runs - List](https://learn.microsoft.com/en-us/rest/api/azure/devops/pipelines/runs/list?view=azure-devops-rest-7.1)
  * [Pull Requests - Get Pull Request](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/get-pull-request?view=azure-devops-rest-7.1) and [Refs - List](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/refs/list?view=azure-devops-rest-7.1)
+ * [Pull Request Threads - List](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-request-threads/list?view=azure-devops-rest-7.1)
  * [Repositories - List](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/repositories/list?view=azure-devops-rest-7.1)
  * [BuildHttpClientBase.GetBuildsAsync](https://learn.microsoft.com/en-us/dotnet/api/microsoft.teamfoundation.build.webapi.buildhttpclientbase.getbuildsasync?view=azure-devops-dotnet)
  * [HTTP 203 from the REST API](https://learn.microsoft.com/en-us/answers/questions/559772/azure-devops-rest-api-keep-getting-http-203)

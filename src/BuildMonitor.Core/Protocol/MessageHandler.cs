@@ -34,6 +34,22 @@ sealed class MessageHandler(SessionHost host, Poller poller, Action<string> open
                 return Response.Success(Snapshot.Deferred(state, now), context.ListBuildDto);
             case Verb.PullRequests:
                 return Response.Success(Snapshot.PullRequests(state), context.PullRequestListDto);
+            case Verb.PullRequestComments:
+            {
+                // Said apart from one it does not hold, since only the user can turn them on.
+                if (!state.Settings.ShowPullRequests)
+                {
+                    return Response.Error("The user has turned pull requests off, so none is held: Show pull requests in the tray's options turns them on");
+                }
+
+                if (PullRequestList.Find(state, message.Key) is not { } pullRequest)
+                {
+                    return Response.Error($"No open pull request at {message.Key} is held: list_pull_requests lists the url of each");
+                }
+
+                var comments = await poller.FetchComments(pullRequest, Cancel.None);
+                return Response.Success(CommentLimit.Take(comments, message.Body == CommentLimit.WithResolved), context.PullRequestCommentsDto);
+            }
             case Verb.Get:
             {
                 if (message.Run is not null)
