@@ -455,8 +455,11 @@ public class LocalServerTests
     /// <summary>
     /// Windows sends the SYN again on a refused connection, which made asking a port nothing
     /// listens on take two seconds: every launcher start, and every MCP call with the tray down.
+    /// Windows only, as the fix is: macOS does not refuse a connection to a port bound but not
+    /// listening, and lets it run out the verb's limit instead, so there it measured nothing.
     /// </summary>
     [Test]
+    [RunOn(TUnit.Core.Enums.OS.Windows)]
     public async Task ARefusedConnectionFailsFast()
     {
         using var held = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
