@@ -62,7 +62,9 @@ Octopus reports the progress and the estimated time remaining of an executing ta
 
 ## Polling
 
-One dashboard request returns the current and previous deployment of every project to every environment, instead of separate requests for environments, deployments and tasks, so the whole space is fetched on one schedule (see [Poll intervals](../options.md#poll-intervals)). An executing deployment costs one more request, for its progress. When a large server limits how many projects its dashboard returns, the separate requests are used instead until the projects are next listed, reading the environments once in that time and fetching any task missing from the tasks page in one request.
+One dashboard request returns the current and previous deployment of every project to every environment, instead of separate requests for environments, deployments and tasks, so the whole space is fetched on one schedule (see [Poll intervals](../options.md#poll-intervals)). An executing deployment costs one more request, for its progress. When a large server limits how many projects its dashboard returns, the separate requests are used instead until the projects are next listed, reading the environments once in that time and fetching the tasks missing from the tasks page fifty at a time. The space's deployments are read a page at a time, newest first, until every project has its last five, the listing runs out, a page reaches back past the [history cutoff](../options.md#show-builds-from-the-last-days), or ten pages more have been read, so a project that deploys often cannot fill the page and leave a quieter one with nothing.
+
+The spaces, projects and project groups are read a hundred at a time, to the last page or to two thousand, past which the rest are left out and the log says so.
 
 ```mermaid
 ---
@@ -88,7 +90,7 @@ flowchart TD
     known -- "no" --> fetch["GET {space}/dashboard/dynamic,<br/>the current and previous<br/>deployment of every project<br/>to every environment"]
     known -- "yes" --> separately
     fetch -- "200" --> limited{"Cut short by<br/>ProjectLimit?"}
-    limited -- "yes" --> separately["GET environments, once until<br/>the projects are listed again,<br/>then deployments and tasks,<br/>and the tasks missing from<br/>that page by id"]
+    limited -- "yes" --> separately["GET environments, once until<br/>the projects are listed again,<br/>then deployments, page by<br/>page until each project has<br/>its share, and tasks, and the<br/>tasks missing from that<br/>page by id"]
     limited -- "no" --> executing{"A deployment<br/>executing?"}
     separately --> executing
     executing -- "yes" --> details["GET its task details<br/>for progress and time left"]

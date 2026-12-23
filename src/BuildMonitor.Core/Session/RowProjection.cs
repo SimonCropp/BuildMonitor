@@ -62,7 +62,7 @@ static class RowProjection
             return last;
         }
 
-        var projected = new ProjectedRows(pipelines, state.Connections, state.Settings.OpenGroups, state.Search, state.Settings.GroupPrefixes, state.Settings.GroupByOrg, state.Settings.RecentPasses, Project(state, pipelines));
+        var projected = new ProjectedRows(pipelines, state.Settings.Connections, state.Settings.OpenGroups, state.Search, state.Settings.GroupPrefixes, state.Settings.GroupByOrg, state.Settings.RecentPasses, Project(state, pipelines));
         lastRows = projected;
         return projected;
     }
@@ -72,7 +72,8 @@ static class RowProjection
         // Narrowed before grouping, so a group holds only the members that match: a closed group
         // left whole would hide the one build the filter was typed to find.
         var search = state.Search.Trim();
-        var builds = Sorted(state).Sorted;
+        var sorted = Sorted(state);
+        var builds = sorted.Sorted;
         if (search.Length > 0)
         {
             builds = [..builds.Where(_ => Matches(_, search))];
@@ -95,7 +96,7 @@ static class RowProjection
             }
         }
 
-        var connections = state.Connections.ToDictionary(_ => _.Connection.Id);
+        var connections = state.Settings.Connections.ToDictionary(_ => _.Id);
         // Each build's group id once, and a key only for a group's row. Making a key for every
         // passing build at every step cost each of them a handful of strings a projection.
         var prefixes = state.Settings.GroupPrefixes;
@@ -105,7 +106,7 @@ static class RowProjection
         // The builds are newest first within their status, so the first passes met are the most
         // recent, and those keep a row of their own, a passed push one for all of its runs.
         var ungrouped = state.Settings.RecentPasses;
-        var passedPushes = PassedPushes(Sorted(state).Sorted, pipelines, ungrouped);
+        var passedPushes = PassedPushes(sorted.Sorted, pipelines, sorted.Withheld, ungrouped);
         var kept = new HashSet<string>();
         for (var index = 0; index < builds.Length; index++)
         {
@@ -187,16 +188,51 @@ static class RowProjection
                 continue;
             }
 
+            var fullNames = SharesItsName(members, key.Project);
             string? above = null;
             foreach (var member in members)
             {
                 var namedAbove = string.Equals(above, member.RepoName, StringComparison.OrdinalIgnoreCase);
-                rows.Add(new(RowKind.Member, connections[member.ConnectionId], member, key, false, [], FoldedOf(folded, member), namedAbove));
+                rows.Add(new(RowKind.Member, connections[member.ConnectionId], member, key, false, [], FoldedOf(folded, member), namedAbove, FullName: fullNames));
                 above = member.RepoName;
             }
         }
 
         return rows.ToImmutable();
+    }
+
+    /// <summary>
+    /// Whether two of a group's members named as the group is are of different repositories, as
+    /// VerifyTests/Verify and a fork's Verify are, so a cell left blank under the group's name could
+    /// not say which. A name with no owner in it is taken as the one the others name, since one
+    /// project watched on a service that names only the repository is what grouping by the short
+    /// name is for.
+    /// </summary>
+    static bool SharesItsName(ImmutableArray<Build> members, string project)
+    {
+        string? owned = null;
+        foreach (var member in members)
+        {
+            var name = member.RepoName;
+            if (!name.Contains('/') ||
+                !BuildExtensions.ShortRepoName(name.AsSpan()).Equals(project, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (owned is null)
+            {
+                owned = name;
+                continue;
+            }
+
+            if (!string.Equals(owned, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -235,9 +271,10 @@ static class RowProjection
     /// row counts too: a push with a run that failed on a branch since gone, or that was cancelled,
     /// did not pass, and one green row would say it had. None where no pass keeps a row of its own,
     /// since a passed push is held together only as one of those. From every row's build rather
-    /// than those the filter box matches, so typing does not change which pushes passed.
+    /// than those the filter box matches, so typing does not change which pushes passed. A run a
+    /// deferral hides, in <paramref name="withheld"/>, still failed.
     /// </summary>
-    static HashSet<(string ConnectionId, string RepoName, string? Branch, string? Commit)> PassedPushes(ImmutableArray<Build> builds, ImmutableArray<PipelineBuilds> pipelines, int recentPasses)
+    static HashSet<(string ConnectionId, string RepoName, string? Branch, string? Commit)> PassedPushes(ImmutableArray<Build> builds, ImmutableArray<PipelineBuilds> pipelines, ImmutableArray<Build> withheld, int recentPasses)
     {
         if (recentPasses == 0)
         {
@@ -287,6 +324,14 @@ static class RowProjection
                 {
                     pushes.Remove(PartsOf(folded.Build));
                 }
+            }
+        }
+
+        foreach (var build in withheld)
+        {
+            if (build.Status != BuildStatus.Succeeded)
+            {
+                pushes.Remove(PartsOf(build));
             }
         }
 
@@ -428,7 +473,8 @@ static class RowProjection
             return last;
         }
 
-        var pipelines = Sort(state);
+        var withheld = new List<Build>();
+        var pipelines = Sort(state, withheld);
         ImmutableArray<Build> builds =
         [
             ..pipelines
@@ -438,21 +484,27 @@ static class RowProjection
                 .ThenBy(_ => _.PipelineName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(_ => _, Build.ByKey)
         ];
-        var sorted = new SortedBuilds(state.Settings, state.Connections, state.Builds, state.Verdicts, pipelines, builds);
+        var sorted = SortedBuilds.Of(state, pipelines, builds, [.. withheld]);
         lastBuilds = sorted;
         return sorted;
     }
 
     /// <summary>
-    /// By each pipeline's own run, for the readers that walk pipelines rather than rows.
+    /// By each pipeline's own run, for the readers that walk pipelines rather than rows. What a
+    /// deferral took out goes to <paramref name="withheld"/>.
     /// </summary>
-    static ImmutableArray<PipelineBuilds> Sort(SessionState state)
+    static ImmutableArray<PipelineBuilds> Sort(SessionState state, List<Build> withheld)
     {
         var askable = BranchHosts.Askable(state.Connections.Select(_ => _.Connection));
+        var selected = new List<PipelineBuilds>();
+        foreach (var connection in state.Connections)
+        {
+            Select(state, connection.Connection.Id, askable, selected, withheld);
+        }
+
         return
         [
-            ..state.Connections
-                .SelectMany(_ => Selected(state, _.Connection.Id, askable))
+            ..selected
                 .Select(_ => (Pipeline: _, Lead: Lead(_)))
                 .OrderBy(_ => _.Lead.Rank())
                 .ThenByDescending(_ => _.Lead.Ordering ?? DateTimeOffset.MinValue)
@@ -473,24 +525,68 @@ static class RowProjection
     /// A deferral drops a row after the selection rather than before it: dropped first, the run
     /// before the failure would take the row, and a green row would say the pipeline passed. A
     /// deferred lane goes on its own, and a pipeline goes only once nothing of it is left.
+    /// <para>
+    /// What it drops is kept in <paramref name="withheld"/>, the other branches a dropped pipeline
+    /// folded with it, for <see cref="PassedPushes"/>: a push whose failure was deferred has not
+    /// passed, and with that run gone from every pipeline, its passes made one green row that said
+    /// it had.
+    /// </para>
     /// </summary>
-    static IEnumerable<PipelineBuilds> Selected(SessionState state, string connectionId, Func<Build, bool> askable)
+    static void Select(SessionState state, string connectionId, Func<Build, bool> askable, List<PipelineBuilds> selected, List<Build> withheld)
     {
-        var selected = Selection(state, connectionId, askable);
         var deferrals = state.Settings.Deferrals;
-        if (deferrals.Length == 0)
+        foreach (var pipeline in Selection(state, connectionId, askable))
         {
-            return selected;
-        }
-
-        return selected
-            .Select(_ => _ with
+            if (deferrals.Length == 0)
             {
-                Head = _.Head is { } head && Deferrals.Hides(deferrals, head) ? null : _.Head,
-                Lanes = _.Lanes.RemoveAll(_ => Deferrals.Hides(deferrals, _))
-            })
-            .Where(_ => _.Head is not null ||
-                        _.Lanes.Length > 0);
+                selected.Add(pipeline);
+                continue;
+            }
+
+            var head = pipeline.Head;
+            if (head is not null &&
+                Deferrals.Hides(deferrals, head))
+            {
+                withheld.Add(head);
+                head = null;
+            }
+
+            var lanes = pipeline.Lanes;
+            var hidLane = false;
+            foreach (var lane in pipeline.Lanes)
+            {
+                if (Deferrals.Hides(deferrals, lane))
+                {
+                    withheld.Add(lane);
+                    hidLane = true;
+                }
+            }
+
+            if (hidLane)
+            {
+                lanes = lanes.RemoveAll(_ => Deferrals.Hides(deferrals, _));
+            }
+
+            if (head is null &&
+                lanes.Length == 0)
+            {
+                withheld.AddRange(pipeline.Folded.Select(_ => _.Build));
+                continue;
+            }
+
+            if (ReferenceEquals(head, pipeline.Head) &&
+                lanes == pipeline.Lanes)
+            {
+                selected.Add(pipeline);
+                continue;
+            }
+
+            selected.Add(pipeline with
+            {
+                Head = head,
+                Lanes = lanes
+            });
+        }
     }
 
     /// <summary>

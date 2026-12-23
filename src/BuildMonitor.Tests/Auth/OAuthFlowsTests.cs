@@ -82,7 +82,7 @@ public class OAuthFlowsTests
                 _ = Task.Run(async () =>
                 {
                     using var browser = new HttpClient();
-                    await browser.GetAsync($"{query["redirect_uri"]}?error=access_denied&error_description=The+user+said+no");
+                    await browser.GetAsync($"{query["redirect_uri"]}?error=access_denied&error_description=The+user+said+no&state={Uri.EscapeDataString(query["state"])}");
                 });
             },
             new FakeHttpHandler(),
@@ -91,6 +91,32 @@ public class OAuthFlowsTests
 
         await Assert.That(result.Ok).IsFalse();
         await Assert.That(result.Error).IsEqualTo("The user said no");
+    }
+
+    /// <summary>
+    /// An error was believed before the state was checked, so a refusal that answered some other
+    /// request, or none, was shown as the reason this sign in failed.
+    /// </summary>
+    [Test]
+    public async Task BrowserFlowChecksTheStateOfADenialFirst()
+    {
+        var result = await OAuthFlows.Browser(
+            client,
+            url =>
+            {
+                var query = LoopbackListener.Parse($"GET {url[url.IndexOf('?')..]} HTTP/1.1");
+                _ = Task.Run(async () =>
+                {
+                    using var browser = new HttpClient();
+                    await browser.GetAsync($"{query["redirect_uri"]}?error=access_denied&error_description=Something+else&state=forged");
+                });
+            },
+            new FakeHttpHandler(),
+            0,
+            Cancel.None);
+
+        await Assert.That(result.Ok).IsFalse();
+        await Assert.That(result.Error).IsEqualTo("The response did not match the request.");
     }
 
     [Test]
@@ -183,6 +209,32 @@ public class OAuthFlowsTests
         await Assert.That(refreshed).IsTrue();
         await Assert.That(secrets.Read(SecretKeys.Token("gl"))).IsEqualTo("new");
         await Assert.That(secrets.Read(SecretKeys.Refresh("gl"))).IsEqualTo("newer");
+    }
+
+    /// <summary>
+    /// A refresh token left by a sign in from before the switch to a pasted token is not traded:
+    /// it would put the sign in's token back over the one pasted.
+    /// </summary>
+    [Test]
+    public async Task TokenRefresherLeavesAPastedTokenAlone()
+    {
+        var secrets = new MemorySecretStore();
+        var connection = new Connection
+        {
+            Id = "gl",
+            ProviderId = "gitlab",
+            Name = "GitLab",
+            ClientId = "app",
+            Auth = AuthMethod.Token
+        };
+        secrets.Write(SecretKeys.Token("gl"), "pasted");
+        secrets.Write(SecretKeys.Refresh("gl"), "old");
+        var handler = new FakeHttpHandler()
+            .Map("POST", "https://gitlab.com/oauth/token", """{"access_token":"signed-in","refresh_token":"newer"}""");
+        var refreshed = await new TokenRefresher(secrets, handler).TryRefresh(connection, Cancel.None);
+        await Assert.That(refreshed).IsFalse();
+        await Assert.That(secrets.Read(SecretKeys.Token("gl"))).IsEqualTo("pasted");
+        await Assert.That(handler.Requests).IsEmpty();
     }
 
     [Test]

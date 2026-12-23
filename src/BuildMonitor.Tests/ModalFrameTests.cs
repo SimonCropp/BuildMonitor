@@ -18,7 +18,7 @@ public class ModalFrameTests
         };
         var screens = Screens.Cache();
 
-        var screen = MonitorProgram.ModalFrame(host, window, new RecordingActions().Actions, screens);
+        var screen = MonitorProgram.ModalFrame(host, window, new RecordingActions().Actions, screens, null);
 
         await Assert.That(host.State.Hidden).IsTrue();
         await Assert.That(window.Calls).IsEquivalentTo(["SetHidden True"]);

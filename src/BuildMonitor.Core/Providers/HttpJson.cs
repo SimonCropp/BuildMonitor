@@ -3,6 +3,12 @@
 /// <see cref="AuthScheme"/>, JSON in and out through source generated contexts, and the two
 /// failures the poller cares about surfaced as their own exceptions.
 /// <para>
+/// The credential goes on each request on its own, and only on one to the connection's own
+/// origin, as <see cref="CredentialHosts"/> rules. As a default header of the client it went with
+/// every request, and Jenkins and GoCD hand out absolute URLs written from whatever root URL they
+/// were configured with, so the token went to whatever host and scheme the server named.
+/// </para>
+/// <para>
 /// GET responses carrying an ETag are cached, as the value parsed from them, and revalidated with
 /// If-None-Match. GitHub answers an unchanged resource with a 304 that does not count against the
 /// rate limit, which is what makes polling a hundred repositories every thirty seconds affordable.
@@ -23,11 +29,15 @@ sealed class HttpJson : IDisposable
     /// this mean "nothing arrived for 75 seconds" there rather than "it took 75 seconds".
     /// </para>
     /// </summary>
-    static TimeSpan requestTimeout = TimeSpan.FromSeconds(75);
+    static TimeSpan defaultTimeout = TimeSpan.FromSeconds(75);
 
     HttpClient client;
     ETagCache cache;
     RateBudget? budget;
+    TimeSpan timeout;
+    AuthScheme scheme;
+    string? secret;
+    string? user;
 
     public HttpJson(
         HttpMessageHandler handler,
@@ -37,15 +47,20 @@ sealed class HttpJson : IDisposable
         string? user,
         IEnumerable<KeyValuePair<string, string>>? headers = null,
         ETagCache? cache = null,
-        RateBudget? budget = null)
+        RateBudget? budget = null,
+        TimeSpan? timeout = null)
     {
         this.cache = cache ?? new();
         this.budget = budget;
+        this.timeout = timeout ?? defaultTimeout;
+        this.scheme = scheme;
+        this.secret = secret;
+        this.user = user;
         client = new(handler, disposeHandler: false)
         {
             BaseAddress = baseAddress,
-            // The deadline is each call's, through Deadline, so that a download can hold one open
-            // for as long as bytes keep arriving. See requestTimeout.
+            // The deadline is each call's, through UnderDeadline, so that a download can hold one
+            // open for as long as bytes keep arriving. See defaultTimeout.
             Timeout = Timeout.InfiniteTimeSpan
         };
         var defaultHeaders = client.DefaultRequestHeaders;
@@ -58,11 +73,6 @@ sealed class HttpJson : IDisposable
                 defaultHeaders.Remove(name);
                 defaultHeaders.TryAddWithoutValidation(name, value);
             }
-        }
-
-        if (secret is not null)
-        {
-            Credential.Apply(defaultHeaders, scheme, secret, user);
         }
     }
 
@@ -96,19 +106,22 @@ sealed class HttpJson : IDisposable
     /// If-None-Match even where an ETag is cached: which headers a 304 repeats is up to the service,
     /// and one left off would read as a header the service never sends.
     /// </summary>
-    public async Task<string?> GetHeader(string path, string name, Cancel cancel)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, path);
-        using var deadline = Deadline(cancel);
-        using var response = await Exchange(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-        await Throw(response, Resolve(path), deadline.Token);
-        if (!response.Headers.TryGetValues(name, out var values))
-        {
-            return null;
-        }
+    public Task<string?> GetHeader(string path, string name, Cancel cancel) =>
+        UnderDeadline<string?>(
+            path,
+            cancel,
+            async _ =>
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, path);
+                using var response = await Exchange(request, HttpCompletionOption.ResponseHeadersRead, _.Token);
+                await Throw(response, Resolve(path), _.Token);
+                if (!response.Headers.TryGetValues(name, out var values))
+                {
+                    return null;
+                }
 
-        return string.Join(',', values);
-    }
+                return string.Join(',', values);
+            });
 
     /// <summary>
     /// A build log, as text. Never cached: a log can run to megabytes, and the cache would hold it
@@ -117,20 +130,23 @@ sealed class HttpJson : IDisposable
     /// refuses with a 406. A web page is refused as it is where JSON was expected, because a sign
     /// in page or a web app on the clipboard is no log.
     /// </summary>
-    public async Task<string> GetLog(string path, Cancel cancel, string? accept = null)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, path);
-        if (accept is not null)
-        {
-            request.Headers.Accept.ParseAdd(accept);
-        }
+    public Task<string> GetLog(string path, Cancel cancel, string? accept = null) =>
+        UnderDeadline(
+            path,
+            cancel,
+            async _ =>
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, path);
+                if (accept is not null)
+                {
+                    request.Headers.Accept.ParseAdd(accept);
+                }
 
-        using var deadline = Deadline(cancel);
-        using var response = await Exchange(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-        await Throw(response, Resolve(path), deadline.Token);
-        await ThrowIfHtml(response, "a log", deadline.Token);
-        return await response.Content.ReadAsStringAsync(deadline.Token);
-    }
+                using var response = await Exchange(request, HttpCompletionOption.ResponseHeadersRead, _.Token);
+                await Throw(response, Resolve(path), _.Token);
+                await ThrowIfHtml(response, "a log", _.Token);
+                return await response.Content.ReadAsStringAsync(_.Token);
+            });
 
     /// <summary>
     /// A file, copied to <paramref name="destination"/> as it arrives rather than read into memory:
@@ -138,53 +154,83 @@ sealed class HttpJson : IDisposable
     /// it finished. Never cached, as a log is not. <paramref name="accept"/> replaces the JSON the
     /// client asks for otherwise, which a file endpoint answers with a 406, or with a description of
     /// the file in place of the file. A web page is refused where a file was expected, because a
-    /// sign in page saved as a zip is worse than an error.
+    /// sign in page saved as a zip is worse than an error, unless the file is itself a page and
+    /// arrived from where it was asked for: see <see cref="IsThePage"/>.
     /// <para>
     /// Stops at <paramref name="maxBytes"/> rather than filling a disk with a build output nobody
     /// asked for. A declared length over the limit is refused before a byte is read; a service that
     /// declares none, as Jenkins does, is caught while copying instead. Returns the bytes written.
     /// </para>
     /// </summary>
-    public async Task<long> Download(string path, Stream destination, long maxBytes, Cancel cancel, string? accept = null)
+    public Task<long> Download(string path, Stream destination, long maxBytes, Cancel cancel, string? accept = null) =>
+        UnderDeadline(
+            path,
+            cancel,
+            async _ =>
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, path);
+                // Always replaced, unlike a log's, which may keep the default: the client asks for
+                // JSON, and a file endpoint that honours that answers with a description of the file,
+                // not the file.
+                request.Headers.Accept.ParseAdd(accept ?? "*/*");
+                using var response = await Exchange(request, HttpCompletionOption.ResponseHeadersRead, _.Token);
+                await Throw(response, Resolve(path), _.Token);
+                if (!IsThePage(request.RequestUri!, response))
+                {
+                    await ThrowIfHtml(response, "a file", _.Token);
+                }
+
+                if (response.Content.Headers.ContentLength is { } declared &&
+                    declared > maxBytes)
+                {
+                    throw new ArtifactTooLargeException(declared, maxBytes);
+                }
+
+                await using var stream = await response.Content.ReadAsStreamAsync(_.Token);
+                // What Stream.CopyTo uses, and under the 85,000 bytes that would put it on the large
+                // object heap for the life of the download.
+                var buffer = new byte[81920];
+                var total = 0L;
+                while (true)
+                {
+                    var read = await stream.ReadAsync(buffer, _.Token);
+                    if (read == 0)
+                    {
+                        return total;
+                    }
+
+                    total += read;
+                    if (total > maxBytes)
+                    {
+                        throw new ArtifactTooLargeException(null, maxBytes);
+                    }
+
+                    await destination.WriteAsync(buffer.AsMemory(0, read), _.Token);
+                    // Pushed out as each chunk lands, so the deadline means "nothing arrived for 75
+                    // seconds" rather than "the file took 75 seconds", which no large artifact would
+                    // survive.
+                    _.CancelAfter(timeout);
+                }
+            });
+
+    /// <summary>
+    /// Whether a web page is the file that was asked for rather than one standing in for it: the
+    /// path names a page, as the HTML test and coverage reports builds archive do, and it arrived
+    /// from that same address rather than at the end of a redirect, which is how a sign in page
+    /// arrives. Every such report was refused as a sign in page saved under its name. A page from
+    /// another host is caught before this, as the sign in page it is; see <see cref="SignInPage"/>.
+    /// </summary>
+    static bool IsThePage(Uri requested, HttpResponseMessage response)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, path);
-        // Always replaced, unlike a log's, which may keep the default: the client asks for JSON, and
-        // a file endpoint that honours that answers with a description of the file, not the file.
-        request.Headers.Accept.ParseAdd(accept ?? "*/*");
-        using var deadline = Deadline(cancel);
-        using var response = await Exchange(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-        await Throw(response, Resolve(path), deadline.Token);
-        await ThrowIfHtml(response, "a file", deadline.Token);
-        if (response.Content.Headers.ContentLength is { } declared &&
-            declared > maxBytes)
+        var path = requested.AbsolutePath;
+        if (!path.EndsWith(".html", StringComparison.OrdinalIgnoreCase) &&
+            !path.EndsWith(".htm", StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArtifactTooLargeException(declared, maxBytes);
+            return false;
         }
 
-        await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
-        // What Stream.CopyTo uses, and under the 85,000 bytes that would put it on the large object
-        // heap for the life of the download.
-        var buffer = new byte[81920];
-        var total = 0L;
-        while (true)
-        {
-            var read = await stream.ReadAsync(buffer, deadline.Token);
-            if (read == 0)
-            {
-                return total;
-            }
-
-            total += read;
-            if (total > maxBytes)
-            {
-                throw new ArtifactTooLargeException(null, maxBytes);
-            }
-
-            await destination.WriteAsync(buffer.AsMemory(0, read), deadline.Token);
-            // Pushed out as each chunk lands, so the deadline means "nothing arrived for 75 seconds"
-            // rather than "the file took 75 seconds", which no large artifact would survive.
-            deadline.CancelAfter(requestTimeout);
-        }
+        return response.RequestMessage?.RequestUri is { } landed &&
+               landed == requested;
     }
 
     /// <summary>
@@ -192,111 +238,126 @@ sealed class HttpJson : IDisposable
     /// parsing again. A value of another type counts as nothing cached, and a body is kept only once
     /// it has parsed, so a 304 never answers for one that did not.
     /// </summary>
-    async Task<T> GetParsed<T>(string path, bool json, Func<HttpContent, Cancel, Task<T>> parse, Cancel cancel, string? accept = null)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, path);
-        if (accept is not null)
-        {
-            request.Headers.Accept.ParseAdd(accept);
-        }
-
-        var requested = Resolve(path);
-        var key = requested.ToString();
-        var cached = cache.TryGet(key, out var entry) &&
-                     entry.Value is T;
-        if (cached)
-        {
-            request.Headers.TryAddWithoutValidation("If-None-Match", entry.ETag);
-        }
-
-        using var deadline = Deadline(cancel);
-        using var response = await Exchange(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-        if (response.StatusCode == HttpStatusCode.NotModified &&
-            cached)
-        {
-            return (T) entry.Value;
-        }
-
-        await Throw(response, requested, deadline.Token);
-        if (json)
-        {
-            await ThrowIfHtml(response, "JSON", deadline.Token);
-        }
-
-        var value = await parse(response.Content, deadline.Token);
-        var etag = response.Headers.ETag?.ToString();
-        if (etag is not null)
-        {
-            cache.Set(key, etag, value!);
-        }
-
-        return value;
-    }
-
-    public async Task<T> Send<T>(HttpMethod method, string path, HttpContent? content, JsonTypeInfo<T> info, Cancel cancel)
-    {
-        using var request = new HttpRequestMessage(method, path)
-        {
-            Content = content
-        };
-        using var deadline = Deadline(cancel);
-        using var response = await Exchange(request, HttpCompletionOption.ResponseContentRead, deadline.Token);
-        await Throw(response, Resolve(path), deadline.Token);
-        await ThrowIfHtml(response, "JSON", deadline.Token);
-        return await Deserialize(response.Content, info, path, deadline.Token);
-    }
-
-    public async Task Send(HttpMethod method, string path, HttpContent? content, Cancel cancel, IEnumerable<KeyValuePair<string, string>>? headers = null)
-    {
-        using var request = new HttpRequestMessage(method, path)
-        {
-            Content = content
-        };
-        if (headers is not null)
-        {
-            foreach (var (name, value) in headers)
+    Task<T> GetParsed<T>(string path, bool json, Func<HttpContent, Cancel, Task<T>> parse, Cancel cancel, string? accept = null) =>
+        UnderDeadline(
+            path,
+            cancel,
+            async _ =>
             {
-                request.Headers.TryAddWithoutValidation(name, value);
-            }
-        }
+                using var request = new HttpRequestMessage(HttpMethod.Get, path);
+                if (accept is not null)
+                {
+                    request.Headers.Accept.ParseAdd(accept);
+                }
 
-        using var deadline = Deadline(cancel);
-        using var response = await Exchange(request, HttpCompletionOption.ResponseContentRead, deadline.Token);
-        await Throw(response, Resolve(path), deadline.Token);
-    }
+                var requested = Resolve(path);
+                var key = requested.ToString();
+                var cached = cache.TryGet(key, out var entry) &&
+                             entry.Value is T;
+                if (cached)
+                {
+                    request.Headers.TryAddWithoutValidation("If-None-Match", entry.ETag);
+                }
+
+                using var response = await Exchange(request, HttpCompletionOption.ResponseHeadersRead, _.Token);
+                if (response.StatusCode == HttpStatusCode.NotModified &&
+                    cached)
+                {
+                    return (T) entry.Value;
+                }
+
+                await Throw(response, requested, _.Token);
+                if (json)
+                {
+                    await ThrowIfHtml(response, "JSON", _.Token);
+                }
+
+                var value = await parse(response.Content, _.Token);
+                var etag = response.Headers.ETag?.ToString();
+                if (etag is not null)
+                {
+                    cache.Set(key, etag, value!);
+                }
+
+                return value;
+            });
+
+    public Task<T> Send<T>(HttpMethod method, string path, HttpContent? content, JsonTypeInfo<T> info, Cancel cancel) =>
+        UnderDeadline(
+            path,
+            cancel,
+            async _ =>
+            {
+                using var request = new HttpRequestMessage(method, path)
+                {
+                    Content = content
+                };
+                using var response = await Exchange(request, HttpCompletionOption.ResponseContentRead, _.Token);
+                await Throw(response, Resolve(path), _.Token);
+                await ThrowIfHtml(response, "JSON", _.Token);
+                return await Deserialize(response.Content, info, path, _.Token);
+            });
+
+    public Task Send(HttpMethod method, string path, HttpContent? content, Cancel cancel, IEnumerable<KeyValuePair<string, string>>? headers = null) =>
+        UnderDeadline(
+            path,
+            cancel,
+            async _ =>
+            {
+                using var request = new HttpRequestMessage(method, path)
+                {
+                    Content = content
+                };
+                if (headers is not null)
+                {
+                    foreach (var (name, value) in headers)
+                    {
+                        request.Headers.TryAddWithoutValidation(name, value);
+                    }
+                }
+
+                using var response = await Exchange(request, HttpCompletionOption.ResponseContentRead, _.Token);
+                await Throw(response, Resolve(path), _.Token);
+                // Nothing to hand back, but UnderDeadline takes a call that returns a value, which
+                // keeps the deadline in one place.
+                return true;
+            });
 
     /// <summary>
     /// Sends and reports the status rather than throwing, for the calls whose failure is an
     /// answer: a crumb issuer that does not exist, a build endpoint that wants parameters.
     /// </summary>
-    public async Task<HttpStatusCode> TrySend(HttpMethod method, string path, HttpContent? content, Cancel cancel, IEnumerable<KeyValuePair<string, string>>? headers = null)
-    {
-        using var request = new HttpRequestMessage(method, path)
-        {
-            Content = content
-        };
-        if (headers is not null)
-        {
-            foreach (var (name, value) in headers)
+    public Task<HttpStatusCode> TrySend(HttpMethod method, string path, HttpContent? content, Cancel cancel, IEnumerable<KeyValuePair<string, string>>? headers = null) =>
+        UnderDeadline(
+            path,
+            cancel,
+            async _ =>
             {
-                request.Headers.TryAddWithoutValidation(name, value);
-            }
-        }
+                using var request = new HttpRequestMessage(method, path)
+                {
+                    Content = content
+                };
+                if (headers is not null)
+                {
+                    foreach (var (name, value) in headers)
+                    {
+                        request.Headers.TryAddWithoutValidation(name, value);
+                    }
+                }
 
-        using var deadline = Deadline(cancel);
-        using var response = await Exchange(request, HttpCompletionOption.ResponseContentRead, deadline.Token);
-        var requested = Resolve(path);
-        if (response.StatusCode is
-                HttpStatusCode.Unauthorized or
-                HttpStatusCode.Forbidden or
-                HttpStatusCode.TooManyRequests ||
-            SignInPage(response, requested))
-        {
-            await Throw(response, requested, deadline.Token);
-        }
+                using var response = await Exchange(request, HttpCompletionOption.ResponseContentRead, _.Token);
+                var requested = Resolve(path);
+                if (response.StatusCode is
+                        HttpStatusCode.Unauthorized or
+                        HttpStatusCode.Forbidden or
+                        HttpStatusCode.TooManyRequests ||
+                    SignInPage(response, requested))
+                {
+                    await Throw(response, requested, _.Token);
+                }
 
-        return response.StatusCode;
-    }
+                return response.StatusCode;
+            });
 
     public static StringContent Json<T>(T body, JsonTypeInfo<T> info) =>
         new(JsonSerializer.Serialize(body, info), Encoding.UTF8, "application/json");
@@ -305,19 +366,53 @@ sealed class HttpJson : IDisposable
         new(body, Encoding.UTF8, "application/json");
 
     /// <summary>
-    /// The token a call runs under: the caller's, with <see cref="requestTimeout"/> on top. Held by
-    /// the caller for as long as the response is, so the deadline still covers reading the body the
-    /// way <see cref="HttpClient.Timeout"/> did, and so a download can push it out per chunk.
+    /// Runs a call under its deadline: the caller's token, with <see cref="timeout"/> on top. The
+    /// call holds it for as long as it holds the response, so the deadline still covers reading the
+    /// body the way <see cref="HttpClient.Timeout"/> did, and so a download can push it out per
+    /// chunk.
+    /// <para>
+    /// A deadline that passes is thrown as a <see cref="TimeoutException"/> rather than as the
+    /// cancellation the token raises. Every caller reads a cancellation as the app stopping the
+    /// call, and lets it through: a probe or a discovery that timed out failed the whole poll where
+    /// any other failure of theirs is logged and passed over, and a sign in whose check of the new
+    /// token timed out stopped without saying so.
+    /// </para>
     /// </summary>
-    static CancelSource Deadline(Cancel cancel)
+    async Task<T> UnderDeadline<T>(string path, Cancel cancel, Func<CancelSource, Task<T>> call)
     {
-        var deadline = CancelSource.CreateLinkedTokenSource(cancel);
-        deadline.CancelAfter(requestTimeout);
-        return deadline;
+        using var deadline = CancelSource.CreateLinkedTokenSource(cancel);
+        deadline.CancelAfter(timeout);
+        try
+        {
+            return await call(deadline);
+        }
+        catch (OperationCanceledException exception) when (deadline.IsCancellationRequested &&
+                                                           !cancel.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Nothing arrived from {Resolve(path)} for {timeout.TotalSeconds:0} seconds", exception);
+        }
     }
 
+    /// <summary>
+    /// Sends with the credential on the request itself, and only on a request to the connection's
+    /// own origin. The address is resolved against the base address here, as the client would
+    /// resolve it, so the address the credential is weighed against is the one it goes to.
+    /// </summary>
     async Task<HttpResponseMessage> Exchange(HttpRequestMessage request, HttpCompletionOption completion, Cancel cancel)
     {
+        var target = request.RequestUri!;
+        if (!target.IsAbsoluteUri)
+        {
+            target = new(client.BaseAddress!, target);
+            request.RequestUri = target;
+        }
+
+        if (secret is not null &&
+            CredentialHosts.Follows(client.BaseAddress!, target))
+        {
+            Credential.Apply(request.Headers, scheme, secret, user);
+        }
+
         budget?.Sent();
         var response = await client.SendAsync(request, completion, cancel);
         budget?.Record(response);

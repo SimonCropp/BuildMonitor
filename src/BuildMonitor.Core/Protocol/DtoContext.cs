@@ -1,0 +1,10 @@
+[JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(TriageFilesDto))]
+[JsonSerializable(typeof(BuildDto))]
+[JsonSerializable(typeof(List<BuildDto>))]
+[JsonSerializable(typeof(List<ConnectionDto>))]
+[JsonSerializable(typeof(List<PipelineDto>))]
+[JsonSerializable(typeof(SummaryDto))]
+[JsonSerializable(typeof(PullRequestListDto))]
+[JsonSerializable(typeof(BuildListDto))]
+partial class DtoContext : JsonSerializerContext;

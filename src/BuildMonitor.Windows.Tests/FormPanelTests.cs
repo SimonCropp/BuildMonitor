@@ -197,6 +197,104 @@ public class FormPanelTests
         await Assert.That(panel.ClientRectangle.Contains(shown)).IsTrue();
     }
 
+    /// <summary>
+    /// The keystroke that clears a field's error takes the error's line away, which rebuilds the
+    /// page. The box with the focus was disposed with the rest, user32 handed the focus on to the
+    /// first footer button, and the rest of the typing was lost with Enter pressing Save.
+    /// </summary>
+    [Test]
+    public async Task ClearingAnErrorLeavesTheFocusInItsField()
+    {
+        using var form = new Form();
+        form.ClientSize = new(900, 600);
+        form.StartPosition = FormStartPosition.Manual;
+        form.Location = new(-20000, -20000);
+        var panel = new FormPanel
+        {
+            Dock = DockStyle.Fill
+        };
+        // Where the focus went: the next control in the tab order after the page.
+        var save = new ThemedButton
+        {
+            Text = "Save",
+            Dock = DockStyle.Bottom
+        };
+        form.Controls.Add(panel);
+        form.Controls.Add(save);
+        form.Show();
+        var state = MonitorSession.SetFormError(Fixtures.Options(), new("At least 5 seconds", FormFields.PollInterval));
+        var page = ScreenBuilder.Build(state, Fixtures.Now).Form!;
+        panel.Apply(page);
+        var box = Box(panel, page, FormFields.PollInterval);
+        box.Focus();
+        box.Text = "6";
+        box.Select(1, 0);
+        var changes = panel.DrainChanges()!;
+        await Assert.That(changes.Single().Id).IsEqualTo(FormFields.PollInterval);
+
+        var cleared = ScreenBuilder.Build(MonitorSession.FieldChanged(state, FormFields.PollInterval, "6"), Fixtures.Now).Form!;
+        await Assert.That(cleared.Fields.Any(_ => _.Id == "error")).IsFalse();
+        panel.Apply(cleared);
+        var rebuilt = Box(panel, cleared, FormFields.PollInterval);
+        await Assert.That(rebuilt).IsNotSameReferenceAs(box);
+        await Assert.That(rebuilt.Focused).IsTrue();
+        await Assert.That(save.Focused).IsFalse();
+        await Assert.That(rebuilt.Text).IsEqualTo("6");
+        await Assert.That(rebuilt.SelectionStart).IsEqualTo(1);
+        // Putting the focus back is not an edit.
+        await Assert.That(panel.DrainChanges()).IsNull();
+    }
+
+    /// <summary>
+    /// A rebuild for another page leaves the focus alone, though a field there has the same id.
+    /// </summary>
+    [Test]
+    public async Task AnotherPageDoesNotTakeTheFocus()
+    {
+        using var form = new Form();
+        form.StartPosition = FormStartPosition.Manual;
+        form.Location = new(-20000, -20000);
+        var panel = new FormPanel
+        {
+            Dock = DockStyle.Fill
+        };
+        form.Controls.Add(panel);
+        form.Show();
+        List<Field> fields = [new("name", FieldKind.Text, "Name", "a")];
+        panel.Apply(new("One", fields));
+        var box = Descendants(panel).OfType<TextBox>().Single();
+        box.Focus();
+        panel.Apply(new("Two", [new("heading", FieldKind.Label, "Heading", ""), .. fields]));
+        var other = Descendants(panel).OfType<TextBox>().Single();
+        await Assert.That(other.Focused).IsFalse();
+    }
+
+    /// <summary>
+    /// The apps a triage prompt can go to are found after the options page opens, and the drop
+    /// down kept the choices it was made with, as its page is not rebuilt for a change of choices.
+    /// </summary>
+    [Test]
+    public async Task ASelectTakesChoicesThatArriveLater()
+    {
+        using var panel = new FormPanel();
+        panel.Apply(new("Options", [new("assistant", FieldKind.Select, "Triage prompt", "First found", Options: ["First found"])]));
+        var select = Descendants(panel).OfType<SelectControl>().Single();
+        panel.Apply(new("Options", [new("assistant", FieldKind.Select, "Triage prompt", "First found", Options: ["First found", "Claude"])]));
+        await Assert.That(Descendants(panel).OfType<SelectControl>().Single()).IsSameReferenceAs(select);
+        await Assert.That(select.Options).IsEquivalentTo(["First found", "Claude"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// The box of a field, through the fields drawn as one, so a page's order is not repeated here.
+    /// </summary>
+    static TextBox Box(FormPanel panel, FormPage page, string id)
+    {
+        var boxes = page.Fields
+            .Where(_ => _.Kind is FieldKind.Text or FieldKind.Password or FieldKind.Number or FieldKind.Directory)
+            .ToList();
+        return Descendants(panel).OfType<TextBox>().ElementAt(boxes.FindIndex(_ => _.Id == id));
+    }
+
     static IEnumerable<Control> Descendants(Control control)
     {
         foreach (Control child in control.Controls)

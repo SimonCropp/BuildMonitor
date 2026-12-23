@@ -38,6 +38,26 @@ public class PassedPushTests
                 ]
                 """);
 
+    /// <summary>
+    /// A deferral hides the failure's row, but the push still did not pass, so its passes are not
+    /// put together as one green row either.
+    /// </summary>
+    [Test]
+    public async Task APushWithADeferredFailureIsNotKeptTogether()
+    {
+        var state = Fixtures.WithPassedPullRequestPush(lint: BuildStatus.Failed);
+        var deferred = state with
+        {
+            Settings = state.Settings with
+            {
+                Deferrals = [new("gh/Verify/lint.yml/simon/argument-polyfills", "lint.yml", Fixtures.Now + TimeSpan.FromHours(1))]
+            }
+        };
+        var rows = RowProjection.Rows(deferred);
+        await Assert.That(rows.Any(_ => _.Build?.Key == "gh/Verify/lint.yml/simon/argument-polyfills")).IsFalse();
+        await Assert.That(rows.Any(_ => _.Group is {IsRunSet: true})).IsFalse();
+    }
+
     [Test]
     public Task AClosedPassedPush() =>
         Verify(Fixtures.Render(Fixtures.WithPassedPullRequestPush()));

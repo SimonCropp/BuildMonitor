@@ -1,7 +1,9 @@
 /// <summary>
 /// Runs a browser or device sign in off the render loop and reports back into the state.
 /// One flow at a time: starting another cancels the first, and a result that arrives for a flow
-/// the user left is dropped by the transition's flow id check.
+/// the user left is dropped by the transition's flow id check. A flow the user left is cancelled by
+/// the applier, and checked once more before its token is stored, since the token is written
+/// outside the state, where no flow id check reaches.
 /// </summary>
 sealed class SignInCoordinator(SessionHost host, ISecretStore secrets, HttpMessageHandler handler)
 {
@@ -68,6 +70,14 @@ sealed class SignInCoordinator(SessionHost host, ISecretStore secrets, HttpMessa
                 return;
             }
 
+            // The browser or the device code can take minutes, in which the user can back out, or
+            // open another page over this one from the tray's menu. Written regardless, the token
+            // replaced the credential of a connection the user had stopped signing in again.
+            if (!LiveSignIn.Is(host.State, flowId))
+            {
+                return;
+            }
+
             secrets.Write(SecretKeys.Token(connection.Id), result.AccessToken!);
             if (result.RefreshToken is not null)
             {
@@ -85,7 +95,9 @@ sealed class SignInCoordinator(SessionHost host, ISecretStore secrets, HttpMessa
             }, result.AccessToken!, cancel);
             host.Mutate(_ => MonitorSession.SignInCompleted(_, flowId, who));
         }
-        catch (OperationCanceledException)
+        // Only the cancel this flow was given is the user leaving: a request's own deadline is a
+        // failure, and swallowed with the rest it left the page waiting on a flow that had ended.
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
         }
         catch (Exception exception)
@@ -109,7 +121,10 @@ sealed class SignInCoordinator(SessionHost host, ISecretStore secrets, HttpMessa
 
             return null;
         }
-        catch (Exception exception) when (exception is HttpRequestException or AuthException or RateLimitException)
+        // The token is stored by now, so a server slow to say who it is for leaves the sign in done
+        // with no name, rather than failed with a credential already in place.
+        catch (Exception exception) when (exception is HttpRequestException or AuthException or RateLimitException or TimeoutException ||
+                                          (exception is OperationCanceledException && !cancel.IsCancellationRequested))
         {
             return null;
         }

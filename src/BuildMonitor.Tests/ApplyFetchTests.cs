@@ -287,4 +287,67 @@
         await Assert.That(next.Builds.Single(_ => _.RunNumber == "78").CanCancel).IsTrue();
         await Assert.That(next.Connection(Fixtures.GitHub.Id)!.Access).IsEqualTo(BuildAccess.Change);
     }
+
+    const string head = "0da0b8a08a4963af2b0e278bd690881976b2bcb4";
+
+    /// <summary>
+    /// A builds poll that fails a pull request's head commit sorts it up among the user's own, so
+    /// the pull request list's selection follows its pull request, and a menu open on it closes
+    /// rather than act on the one that moved into its row.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ThePullRequestSelectionStaysOnItsPullRequest(bool wholePoll)
+    {
+        var quiet = PullRequestFixtures.Make(1, PullRequestRole.Authored) with
+        {
+            Review = PullRequestReview.Approved,
+            Updated = Fixtures.Now - TimeSpan.FromHours(1)
+        };
+        var failing = PullRequestFixtures.Make(2, PullRequestRole.Authored) with
+        {
+            Review = PullRequestReview.Approved,
+            Updated = Fixtures.Now - TimeSpan.FromHours(2),
+            HeadCommit = head
+        };
+        var state = MonitorSession.ApplyPullRequests(PullRequestFixtures.Watching(), Fixtures.GitHub.Id, [quiet, failing]);
+        var row = Row(state, quiet);
+        var selected = MonitorSession.OpenPullRequestMenu(MonitorSession.SelectPullRequestRow(state, row), row);
+        await Assert.That(selected.Menu).IsNotNull();
+        var run = Fixtures.Build(Fixtures.GitHub.Id, "Verify/test.yml", "test.yml", "VerifyTests/Verify", "branch-2", "90", BuildStatus.Failed, started: Fixtures.Now - TimeSpan.FromMinutes(5), finished: Fixtures.Now, sha: head);
+        SessionState next;
+        if (wholePoll)
+        {
+            next = MonitorSession.ApplyPoll(selected, Fixtures.GitHub.Id, pipelines, [.. Fixtures.GitHubBuilds(), run], Fixtures.Now);
+        }
+        else
+        {
+            next = MonitorSession.ApplyFetch(selected, Fixtures.GitHub.Id, Outcome(pipelines, ["Verify/test.yml"], [run]), Fixtures.Now);
+        }
+
+        await Assert.That(Row(next, quiet)).IsNotEqualTo(row);
+        await Assert.That(PullRequestProjection.At(next, next.PullRequestPosition.SelectedRow)?.Url).IsEqualTo(quiet.Url);
+        await Assert.That(next.Menu).IsNull();
+    }
+
+    static int Row(SessionState state, PullRequest pullRequest) =>
+        PullRequestProjection.Rows(state).IndexOf(PullRequestProjection.Rows(state).First(_ => _.PullRequest?.Url == pullRequest.Url));
+
+    /// <summary>
+    /// A cycle whose last request returned just before its connection was removed lands after the
+    /// settings that took the connection's builds away, and puts none of them back.
+    /// </summary>
+    [Test]
+    public async Task AFetchForARemovedConnectionChangesNothing()
+    {
+        var state = Fixtures.WithBuilds();
+        var removed = MonitorSession.ApplySettings(state, state.Settings with
+        {
+            Connections = [.. state.Settings.Connections.Where(_ => _.Id != Fixtures.GitHub.Id)]
+        });
+        var running = Fixtures.Build(Fixtures.GitHub.Id, "Verify/test.yml", "test.yml", "VerifyTests/Verify", "main", "78", BuildStatus.Running, started: Fixtures.Now);
+        await Assert.That(MonitorSession.ApplyFetch(removed, Fixtures.GitHub.Id, Outcome(pipelines, ["Verify/test.yml"], [running]), Fixtures.Now)).IsSameReferenceAs(removed);
+        await Assert.That(MonitorSession.ApplyPoll(removed, Fixtures.GitHub.Id, pipelines, [running], Fixtures.Now)).IsSameReferenceAs(removed);
+    }
 }

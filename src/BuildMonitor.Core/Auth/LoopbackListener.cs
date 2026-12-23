@@ -19,8 +19,15 @@ sealed class LoopbackListener : IDisposable
     /// <summary>
     /// The query of the first request that carries a code or an error. A favicon probe or a
     /// stray request gets a 404 and does not count.
+    /// <para>
+    /// The browser is told how it went: signed in only for a code that answers this sign in's
+    /// <paramref name="state"/>. Every callback was told it had signed in, so a refusal, or an
+    /// answer to some other request, left the browser saying one thing while BuildMonitor said
+    /// another. The page names no reason, since what the provider sent is not echoed into a page
+    /// of this address; BuildMonitor shows it.
+    /// </para>
     /// </summary>
-    public async Task<IReadOnlyDictionary<string, string>> WaitForCallback(Cancel cancel)
+    public async Task<IReadOnlyDictionary<string, string>> WaitForCallback(string state, Cancel cancel)
     {
         while (true)
         {
@@ -28,16 +35,35 @@ sealed class LoopbackListener : IDisposable
             await using var stream = client.GetStream();
             var requestLine = await ReadRequestLine(stream, cancel);
             var query = Parse(requestLine);
-            if (query.ContainsKey("code") ||
-                query.ContainsKey("error"))
+            if (!query.ContainsKey("code") &&
+                !query.ContainsKey("error"))
             {
-                await Respond(stream, "200 OK", "<html><body style=\"font-family:sans-serif\"><h2>BuildMonitor</h2><p>Signed in. You can close this window.</p></body></html>", cancel);
+                await Respond(stream, "404 Not Found", "", cancel);
+                continue;
+            }
+
+            if (Answers(query, state) &&
+                !query.ContainsKey("error"))
+            {
+                await Respond(stream, "200 OK", Page("Signed in. You can close this window."), cancel);
                 return query;
             }
 
-            await Respond(stream, "404 Not Found", "", cancel);
+            await Respond(stream, "400 Bad Request", Page("The sign in did not complete. BuildMonitor says why."), cancel);
+            return query;
         }
     }
+
+    /// <summary>
+    /// Whether a callback carries the state its sign in sent, so it is the answer to that request
+    /// rather than to some other, and only then is anything else in it believed, an error included.
+    /// </summary>
+    public static bool Answers(IReadOnlyDictionary<string, string> query, string state) =>
+        query.TryGetValue("state", out var returned) &&
+        returned == state;
+
+    static string Page(string message) =>
+        $"<html><body style=\"font-family:sans-serif\"><h2>BuildMonitor</h2><p>{message}</p></body></html>";
 
     static async Task<string> ReadRequestLine(NetworkStream stream, Cancel cancel)
     {

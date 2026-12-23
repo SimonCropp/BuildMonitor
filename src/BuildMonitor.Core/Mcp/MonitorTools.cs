@@ -53,15 +53,64 @@ sealed class MonitorTools(IProtocolClient client)
     /// </summary>
     public async Task<BuildListDto> BuildList(string? filter, bool includeDeferred, bool includePassing, Cancel cancel)
     {
-        var builds = await ListBuilds(filter, includeDeferred, cancel);
         var listPassing = includePassing ||
                           !string.IsNullOrWhiteSpace(filter);
-        var rows = builds
-            .Where(_ => listPassing ||
-                        _.Status != nameof(BuildStatus.Succeeded))
-            .Select(Row)
-            .ToList();
-        return new(builds.Count - rows.Count, rows);
+        if (!listPassing &&
+            await Rows(cancel) is { } picked)
+        {
+            if (!includeDeferred)
+            {
+                return picked;
+            }
+
+            return Gather(picked.PassingLeftOut, picked.Builds, await ListDeferred(null, cancel), false);
+        }
+
+        var builds = await ListBuilds(filter, includeDeferred, cancel);
+        return Gather(0, [], builds, listPassing);
+    }
+
+    /// <summary>
+    /// <paramref name="builds"/> added to the rows, the passing ones counted rather than listed
+    /// unless <paramref name="listPassing"/>.
+    /// </summary>
+    static BuildListDto Gather(int passingLeftOut, List<BuildRowDto> rows, List<BuildDto> builds, bool listPassing)
+    {
+        foreach (var build in builds)
+        {
+            if (!listPassing &&
+                build.Status == nameof(BuildStatus.Succeeded))
+            {
+                passingLeftOut++;
+                continue;
+            }
+
+            rows.Add(Row(build));
+        }
+
+        return new(passingLeftOut, rows);
+    }
+
+    /// <summary>
+    /// The rows list_builds shows unasked, picked out by the tray, or null from a tray older than
+    /// the verb, which answers it as unreadable and is then asked for every build, as it was before
+    /// the tray could pick.
+    /// </summary>
+    async Task<BuildListDto?> Rows(Cancel cancel)
+    {
+        var response = await client.Send(new(Verb.Rows), cancel);
+        if (response.Ok)
+        {
+            return response.Read(DtoContext.Default.BuildListDto) ??
+                   throw new InvalidOperationException("Empty response");
+        }
+
+        if (response.Body != LocalServer.Unreadable)
+        {
+            throw new InvalidOperationException(response.Body);
+        }
+
+        return null;
     }
 
     static BuildRowDto Row(BuildDto build) =>
@@ -263,6 +312,7 @@ sealed class MonitorTools(IProtocolClient client)
     /// <param name="waiting">Told how long the wait has run and what it is waiting on, before each pause.</param>
     public async Task<BuildWaitDto> WaitForBuild(string key, bool nextRun, string? commit, WaitScope scope, TimeSpan timeout, Action<TimeSpan, string>? waiting, Cancel cancel)
     {
+        commit = Commit(commit);
         CheckStart(nextRun, commit);
         var watch = Stopwatch.StartNew();
         var build = await Latest(key, cancel);
@@ -311,6 +361,22 @@ sealed class MonitorTools(IProtocolClient client)
         }
 
         return new(false, build);
+    }
+
+    /// <summary>
+    /// A commit left empty is no commit, as a run left empty is no run: a client may send an empty
+    /// string for an optional parameter. Taken as given, "" matched no run, since a commit has to be
+    /// seven characters to stand for one, and the wait sat out its whole timeout, a watch its twelve
+    /// hours, for a run that was there all along.
+    /// </summary>
+    public static string? Commit(string? commit)
+    {
+        if (string.IsNullOrWhiteSpace(commit))
+        {
+            return null;
+        }
+
+        return commit.Trim();
     }
 
     /// <summary>

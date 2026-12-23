@@ -594,6 +594,94 @@
         await Assert.That(log).IsEqualTo("==> Build <==\nThe agent was lost");
     }
 
+    /// <summary>
+    /// A build that partially succeeded failed no task: the tasks that failed were allowed to, and
+    /// are marked as succeeded with issues. Read for failed ones alone, its log was empty.
+    /// </summary>
+    [Test]
+    public async Task APartiallySucceededBuildGivesTheLogsOfItsTasksWithIssues()
+    {
+        var handler = Handler()
+            .Get(
+                $"{organization}/Web/_apis/build/builds/300/timeline?api-version=7.1",
+                """
+                {"records":[
+                  {"id":"t2","parentId":"j1","type":"Task","name":"Lint","result":"succeededWithIssues","log":{"id":5}},
+                  {"id":"j1","parentId":"p1","type":"Job","name":"Build","result":"succeededWithIssues","log":{"id":3}},
+                  {"id":"t1","parentId":"j1","type":"Task","name":"Checkout","result":"succeeded","log":{"id":4}},
+                  {"id":"p1","type":"Phase","name":"Build","result":"succeededWithIssues"}
+                ]}
+                """)
+            .Get($"{organization}/Web/_apis/build/builds/300/logs/5?api-version=7.1", "##[error]3 lint errors\n");
+        var context = ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso"));
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("azure-devops", context);
+        var log = await ProviderTestHelpers.Provider("azure-devops").FetchLog(context, builds.Single(_ => _.RunNumber == "20260101.2"), Cancel.None);
+        await Assert.That(log).IsEqualTo("==> Build / Lint <==\n##[error]3 lint errors");
+    }
+
+    /// <summary>
+    /// Where a task failed, one that only has issues is not what failed the build, and is left out.
+    /// </summary>
+    [Test]
+    public async Task AFailedTaskLeavesOutTheTasksWithIssues()
+    {
+        var handler = Handler()
+            .Get(
+                $"{organization}/Web/_apis/build/builds/300/timeline?api-version=7.1",
+                """
+                {"records":[
+                  {"id":"t2","parentId":"j1","type":"Task","name":"Lint","result":"succeededWithIssues","log":{"id":5}},
+                  {"id":"t3","parentId":"j1","type":"Task","name":"Test","result":"failed","log":{"id":6}},
+                  {"id":"j1","type":"Job","name":"Build","result":"failed","log":{"id":3}}
+                ]}
+                """)
+            .Get($"{organization}/Web/_apis/build/builds/300/logs/6?api-version=7.1", "##[error]1 test failed\n");
+        var context = ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso"));
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("azure-devops", context);
+        var log = await ProviderTestHelpers.Provider("azure-devops").FetchLog(context, builds.Single(_ => _.RunNumber == "20260101.2"), Cancel.None);
+        await Assert.That(log).IsEqualTo("==> Build / Test <==\n##[error]1 test failed");
+    }
+
+    const string projects = $"{organization}/_apis/projects?api-version=7.1&$top=100";
+
+    static string Projects(int first, int count)
+    {
+        var listed = string.Join(',', Enumerable.Range(first, count).Select(_ => $$"""{"id":"p{{_}}","name":"P{{_}}"}"""));
+        return $$"""{"count":{{count}},"value":[{{listed}}]}""";
+    }
+
+    /// <summary>
+    /// An organization past a hundred projects. Read to its first page, discovery watched the first
+    /// hundred and nothing of the rest.
+    /// </summary>
+    [Test]
+    public async Task DiscoveryReadsEveryPageOfProjects()
+    {
+        var handler = new FakeHttpHandler()
+            .Get(projects, Projects(1, 100))
+            .Get($"{projects}&$skip=100", Projects(101, 40));
+        for (var project = 1; project <= 140; project++)
+        {
+            handler.Get($"{organization}/P{project}/_apis/pipelines?api-version=7.1", $$"""{"count":1,"value":[{"id":{{project}},"name":"CI"}]}""");
+        }
+
+        var context = ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso"));
+        var pipelines = await ProviderTestHelpers.Provider("azure-devops").DiscoverPipelines(context, Cancel.None);
+        await Assert.That(pipelines.Count).IsEqualTo(140);
+        await Assert.That(handler.Requests).DoesNotContain($"GET {projects}&$skip=200");
+    }
+
+    [Test]
+    public async Task TheTestCountsEveryPageOfProjects()
+    {
+        var handler = new FakeHttpHandler()
+            .Get(projects, Projects(1, 100))
+            .Get($"{projects}&$skip=100", Projects(101, 40));
+        var context = ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso"));
+        var result = await ProviderTestHelpers.Provider("azure-devops").Test(context, Cancel.None);
+        await Assert.That(result.Message).IsEqualTo("140 projects");
+    }
+
     [Test]
     public async Task ProjectScopeSkipsProjectDiscovery()
     {

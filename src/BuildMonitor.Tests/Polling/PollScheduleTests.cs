@@ -368,6 +368,39 @@ public class PollScheduleTests
     }
 
     [Test]
+    public async Task AGroupFallingDueDuringACycleWakesTheNext()
+    {
+        var running = Group("VerifyTests/Verify", "ci");
+        var quiet = Group("VerifyTests/Quiet", "quiet-ci");
+        // The running build's window opens in four seconds, at the fastest of its recent runs: too
+        // far off to ride along with the quiet group, which is due now.
+        var builds = new[]
+        {
+            Running("ci", TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(4)),
+            Finished("quiet-ci", BuildStatus.Succeeded, TimeSpan.FromDays(1))
+        };
+        var memory = ImmutableDictionary<string, GroupMemory>.Empty
+            .Add(running.Key, Fetched(TimeSpan.FromSeconds(10), "ci"))
+            .Add(quiet.Key, Fetched(TimeSpan.FromMinutes(5) * (1 + PollSchedule.Spread("gh", quiet.Key)), "quiet-ci"));
+        var input = Input([running, quiet], builds, memory, durations: fiveToSeven);
+        var before = PollSchedule.Plan(input);
+        await Assert.That(string.Join(',', before.Fetch.Select(_ => _.Key))).IsEqualTo(quiet.Key);
+
+        // The cycle takes three seconds, by when the window is a second off and the group due. The
+        // plan the poller wakes by fetches nothing itself, and woke for the quiet group's next turn,
+        // five minutes on, while the build finished unseen.
+        var after = PollSchedule.Plan(input with
+        {
+            Memory = memory.SetItem(quiet.Key, memory[quiet.Key] with
+            {
+                LastAttempt = now
+            }),
+            Now = now.AddSeconds(3)
+        });
+        await Assert.That(after.WakeAt).IsEqualTo(now.AddSeconds(5));
+    }
+
+    [Test]
     public async Task QuietGroupsShareCycles()
     {
         var groups = Enumerable.Range(0, 158).Select(_ => Group($"repo{_}", $"pipeline{_}")).ToList();
@@ -474,7 +507,7 @@ public class PollScheduleTests
                 VerifyTests/Verify               Finishing         10s      now fetch
                 VerifyTests/DiffEngine           RecentFailure      1m     +42s wait
                 VerifyTests/New                  Unfetched          0s      now fetch
-                wake +42s
+                wake +2s
                 """);
     }
 }

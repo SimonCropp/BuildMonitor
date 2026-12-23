@@ -97,6 +97,54 @@ public class LocalRepoWatcherTests
         await Until(host, _ => _.Count == 0);
     }
 
+    /// <summary>
+    /// A rescan that finds what was there already leaves the state as it was, rather than handing
+    /// the window a new one to build every row from, and keeps the watchers it had.
+    /// </summary>
+    [Test]
+    public async Task ARescanThatFindsNothingNewChangesNothing()
+    {
+        using var root = new TempDirectory();
+        Repo(root, "DiffEngine");
+        var host = new SessionHost(SessionState.Start(new()));
+        using var watcher = new LocalRepoWatcher(host, settle, TimeSpan.FromMilliseconds(50));
+        watcher.Sync(root);
+        await Until(host, _ => _.Count == 1);
+        var found = host.State;
+        var watched = watcher.Watched;
+
+        await Task.Delay(400);
+
+        await Assert.That(host.State).IsSameReferenceAs(found);
+        await Assert.That(watcher.Watched).IsEquivalentTo(watched);
+    }
+
+    /// <summary>
+    /// Pointed at another directory, what it shows is that one's, and stays so: no scan of the
+    /// first lands after it.
+    /// </summary>
+    [Test]
+    public async Task PointedElsewhereItKeepsToTheNewDirectory()
+    {
+        using var first = new TempDirectory();
+        Repo(first, "DiffEngine");
+        using var second = new TempDirectory();
+        Repo(second, "Verify");
+        Repo(second, "Scry");
+        var host = new SessionHost(SessionState.Start(new()));
+        using var watcher = new LocalRepoWatcher(host, settle, TimeSpan.FromMilliseconds(30));
+        watcher.Sync(first);
+        await Until(host, _ => _.Count == 1);
+
+        watcher.Sync(second);
+        await Until(host, _ => _.Count == 2);
+        await Task.Delay(300);
+
+        await Assert.That(host.State.ScannedCodeDirectory).IsEqualTo(second.Path);
+        await Assert.That(host.State.LocalRepos.Count).IsEqualTo(2);
+        await Assert.That(watcher.Watched).IsEquivalentTo([second.Path]);
+    }
+
     [Test]
     public async Task PointingItAtNothingClearsWhatItFound()
     {

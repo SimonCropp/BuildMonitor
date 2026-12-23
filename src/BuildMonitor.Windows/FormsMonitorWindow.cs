@@ -3,8 +3,9 @@
 /// owns the loop, so a frame is one <see cref="Application.DoEvents"/> rather than
 /// <see cref="Application.Run()"/>. That is what keeps the loop shared with the native heads.
 /// DoEvents is safe here because the state is behind <see cref="SessionHost"/>. The one thing that
-/// nests a loop is <see cref="PickDirectory"/>, and it is called from the applier rather than from a
-/// paint: the frame loop is simply stopped while the chooser is up, which is what a modal means.
+/// nests a loop is <see cref="PickDirectory"/>, and it is called by the loop between frames rather
+/// than from a paint, and outside the host's mutation: the frame loop is simply stopped while the
+/// chooser is up, which is what a modal means, while polls and the socket go on changing the state.
 /// The waiting, the hiding and the raising are <see cref="HeadForm"/>'s.
 /// </summary>
 sealed class FormsMonitorWindow :

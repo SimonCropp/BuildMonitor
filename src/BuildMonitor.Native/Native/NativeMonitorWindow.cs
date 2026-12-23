@@ -350,7 +350,8 @@ sealed unsafe class NativeMonitorWindow :
     /// run as a program of its own puts its window up from another process, so nothing pumps this
     /// head's events while it is up and the window beachballs in front of it within a second.
     /// bm_pick_directory is modal and pumps as it waits, which is what the WinForms head gets from
-    /// ShowDialog.
+    /// ShowDialog. The loop calls this between frames and outside the host's mutation, so polls and
+    /// the socket go on changing the state while it is up.
     /// <para>
     /// -1 is a head with no panel, which is Linux. The desktop's chooser is another process there
     /// too, so it is waited for off the loop with frames still going out and input drained and

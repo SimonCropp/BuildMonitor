@@ -47,9 +47,15 @@ class FakeWindow : IMonitorWindow
     /// </summary>
     public string? Picked { get; init; }
 
+    /// <summary>
+    /// Run while the chooser is up, for a test to see what can happen meanwhile.
+    /// </summary>
+    public Action? Picking { get; init; }
+
     public string? PickDirectory(string? start)
     {
         Calls.Add($"PickDirectory {start}");
+        Picking?.Invoke();
         return Picked;
     }
 

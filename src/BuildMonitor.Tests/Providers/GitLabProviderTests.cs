@@ -6,8 +6,8 @@ public class GitLabProviderTests
 
     const string developerListing = "https://gitlab.com/api/v4/projects?membership=true&min_access_level=30&simple=true&archived=false&order_by=last_activity_at&per_page=100";
 
-    static FakeHttpHandler Handler() =>
-        new FakeHttpHandler()
+    static FakeHttpHandler Handler(FakeHttpHandler? handler = null) =>
+        (handler ?? new FakeHttpHandler())
             .Get(
                 readerListing,
                 """[{"id":77,"path_with_namespace":"verify/diffengine","web_url":"https://gitlab.com/verify/diffengine","default_branch":"main"}]""")
@@ -121,6 +121,140 @@ public class GitLabProviderTests
         var builds = await ProviderTestHelpers.DiscoverAndFetch("gitlab", ProviderTestHelpers.Context("gitlab", handler));
         await Assert.That(builds.Select(_ => _.RunNumber)).IsEquivalentTo(["120", "119"]);
         await Assert.That(handler.Requests.Count(_ => _.Contains("/pipelines?per_page=5"))).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A server that refuses the query outright, as a GitLab without one of its fields does every
+    /// time, is not asked again for an hour.
+    /// </summary>
+    [Test]
+    public async Task GraphQLThatRefusedTheQueryIsNotAskedAgainForAnHour()
+    {
+        var handler = Rest(Handler().Get(graph, """{"errors":[{"message":"Field 'startedAt' doesn't exist on type 'Pipeline'"}]}"""));
+        var context = ProviderTestHelpers.Context("gitlab", handler);
+        await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        await Assert.That(handler.Requests.Count(_ => _.StartsWith($"GET {graph}", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A query that ran and failed on the way, as one that timed out does, says nothing about the
+    /// server. Taken for one without GraphQL, it sent the connection to REST for an hour.
+    /// </summary>
+    [Test]
+    [Arguments("""{"data":null,"errors":[{"message":"Timeout on Query.projects","path":["projects"]}]}""")]
+    [Arguments("""{"data":{"projects":{"nodes":[{"id":"gid://gitlab/Project/77","pipelines":null}]}},"errors":[{"message":"Timeout on Project.pipelines","path":["projects","nodes",0,"pipelines"]}]}""")]
+    public async Task AGraphQLQueryThatRanIntoAnErrorFallsBackForThatPollOnly(string answer)
+    {
+        var handler = Rest(Handler().Get(graph, answer));
+        var context = ProviderTestHelpers.Context("gitlab", handler);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        await Assert.That(builds.Select(_ => _.RunNumber)).IsEquivalentTo(["120", "119"]);
+        await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        await Assert.That(handler.Requests.Count(_ => _.StartsWith($"GET {graph}", StringComparison.Ordinal))).IsEqualTo(2);
+    }
+
+    /// <summary>
+    /// A GraphQL request that gets no answer fails the poll, as a REST one would, and the next
+    /// asks GraphQL again. Taken for a server without GraphQL, one dropped connection sent the
+    /// whole connection to REST for an hour.
+    /// </summary>
+    [Test]
+    public async Task AGraphQLRequestThatGetsNoAnswerFailsThePollAndIsAskedAgain()
+    {
+        var handler = new GraphUnanswered();
+        Rest(Handler(handler));
+        var context = ProviderTestHelpers.Context("gitlab", handler);
+        await Assert.That(async () => await ProviderTestHelpers.DiscoverAndFetch("gitlab", context)).Throws<HttpRequestException>();
+        handler.Down = false;
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        // The fork's branch, which only GraphQL names.
+        await Assert.That(builds.Select(_ => _.Branch)).Contains("someone:main");
+        await Assert.That(handler.Requests.Count(_ => _.Contains("/pipelines?per_page=5"))).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// GraphQL requests that get no answer while <see cref="Down"/>, as a dropped connection gives
+    /// none; the rest are canned.
+    /// </summary>
+    sealed class GraphUnanswered : FakeHttpHandler
+    {
+        public bool Down { get; set; } = true;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, Cancel cancel)
+        {
+            if (Down &&
+                request.RequestUri!.ToString().StartsWith(graph, StringComparison.Ordinal))
+            {
+                throw new HttpRequestException(HttpRequestError.ConnectionError, "No connection could be made because the target machine actively refused it");
+            }
+
+            return base.SendAsync(request, cancel);
+        }
+    }
+
+    const string refused = """{"errors":[{"message":"Field 'startedAt' doesn't exist on type 'Pipeline'"}]}""";
+
+    const string mergeRequest = "https://gitlab.com/api/v4/projects/77/merge_requests/9";
+
+    /// <summary>
+    /// Over REST a merge request pipeline is shown on its source branch, as GraphQL shows it, by
+    /// asking the merge request once. Shown as merge-requests/n, a connection that went from one
+    /// to the other moved the row to another branch, and back again an hour later.
+    /// </summary>
+    [Test]
+    public async Task AMergeRequestPipelineOverRestIsShownOnItsSourceBranch()
+    {
+        var handler = Rest(Handler().Get(graph, refused))
+            .Get(mergeRequest, """{"iid":9,"state":"opened","source_branch":"feature","source_project_id":77}""");
+        var context = ProviderTestHelpers.Context("gitlab", handler);
+        await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        var build = (await ProviderTestHelpers.DiscoverAndFetch("gitlab", context)).Single(_ => _.RunNumber == "119");
+        await Assert.That(build.Branch).IsEqualTo("feature");
+        await Assert.That(build.BranchUrl).IsEqualTo("https://gitlab.com/verify/diffengine/-/tree/feature");
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {mergeRequest}")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AMergeRequestFromAForkOverRestIsShownUnderTheForksNamespace()
+    {
+        var handler = Rest(Handler().Get(graph, refused))
+            .Get(mergeRequest, """{"iid":9,"state":"opened","source_branch":"feature","source_project_id":88}""")
+            .Get("https://gitlab.com/api/v4/projects/88", """{"id":88,"path_with_namespace":"someone/diffengine","web_url":"https://gitlab.com/someone/diffengine"}""");
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("gitlab", ProviderTestHelpers.Context("gitlab", handler));
+        var build = builds.Single(_ => _.RunNumber == "119");
+        await Assert.That(build.Branch).IsEqualTo("someone:feature");
+        await Assert.That(build.BranchUrl).IsEqualTo("https://gitlab.com/someone/diffengine/-/tree/feature");
+    }
+
+    /// <summary>
+    /// A merge request that cannot be read is shown as its own ref, as GraphQL shows one from a
+    /// fork the token cannot see, and is not asked about again.
+    /// </summary>
+    [Test]
+    public async Task AMergeRequestThatCannotBeReadOverRestIsShownAsItsRef()
+    {
+        var handler = Rest(Handler().Get(graph, refused));
+        var context = ProviderTestHelpers.Context("gitlab", handler);
+        await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        await Assert.That(builds.Single(_ => _.RunNumber == "119").Branch).IsEqualTo("merge-requests/9");
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {mergeRequest}")).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// What GraphQL named a merge request's branch is kept for REST, which asks nothing more.
+    /// </summary>
+    [Test]
+    public async Task AMergeRequestGraphQLNamedKeepsItsBranchOverRest()
+    {
+        var handler = Rest(Handler());
+        var context = ProviderTestHelpers.Context("gitlab", handler);
+        await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        context.Memory.Set(GitLabProvider.graphFailed, DateTimeOffset.UtcNow);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        await Assert.That(builds.Single(_ => _.RunNumber == "119").Branch).IsEqualTo("feature");
+        await Assert.That(handler.Requests).DoesNotContain($"GET {mergeRequest}");
     }
 
     static DateTimeOffset retried = new(2026, 1, 1, 11, 30, 0, TimeSpan.Zero);
@@ -513,15 +647,87 @@ public class GitLabProviderTests
         await Assert.That(builds.Any(_ => _.CanRetry || _.CanCancel)).IsFalse();
     }
 
-    [Test]
-    public async Task AFullPageAtDeveloperTakesNothingAway()
+    static string Projects(int first, int count)
     {
-        // Activity between the two listings can push a project the first has off a full page.
-        var others = string.Join(',', Enumerable.Range(1000, 100).Select(_ => $$"""{"id":{{_}},"path_with_namespace":"verify/p{{_}}","web_url":"https://gitlab.com/verify/p{{_}}"}"""));
-        var handler = Handler().Get(developerListing, $"[{others}]");
+        var projects = Enumerable.Range(first, count).Select(_ => $$"""{"id":{{_}},"path_with_namespace":"verify/p{{_}}","web_url":"https://gitlab.com/verify/p{{_}}"}""");
+        return $"[{string.Join(',', projects)}]";
+    }
+
+    /// <summary>
+    /// A project the user may change that the listing at Developer has on its second page, as one
+    /// does past its hundredth. Read to its first page, it took the project for read only.
+    /// </summary>
+    [Test]
+    public async Task AProjectOnALaterPageAtDeveloperIsNotReadOnly()
+    {
+        var handler = Handler()
+            .Get(developerListing, Projects(1000, 100))
+            .Get($"{developerListing}&page=2", """[{"id":77,"path_with_namespace":"verify/diffengine","web_url":"https://gitlab.com/verify/diffengine"}]""");
         var builds = await ProviderTestHelpers.DiscoverAndFetch("gitlab", ProviderTestHelpers.Context("gitlab", handler));
         await Assert.That(builds.Single(_ => _.RunNumber == "119").CanRetry).IsTrue();
         await Assert.That(builds.Single(_ => _.RunNumber == "120").CanCancel).IsTrue();
+        await Assert.That(handler.Requests).DoesNotContain($"GET {developerListing}&page=3");
+    }
+
+    /// <summary>
+    /// A listing at Developer cut at its last page read can leave out a project the first listing
+    /// has, so then none are read only.
+    /// </summary>
+    [Test]
+    public async Task ADeveloperListingCutShortTakesNothingAway()
+    {
+        var handler = Handler().Get(developerListing, Projects(1000, 100));
+        for (var page = 2; page <= 20; page++)
+        {
+            handler.Get($"{developerListing}&page={page}", Projects(1000 + (page - 1) * 100, 100));
+        }
+
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("gitlab", ProviderTestHelpers.Context("gitlab", handler));
+        await Assert.That(builds.Single(_ => _.RunNumber == "119").CanRetry).IsTrue();
+        await Assert.That(handler.Requests).DoesNotContain($"GET {developerListing}&page=21");
+    }
+
+    /// <summary>
+    /// A membership past a hundred projects. Read to its first page, discovery watched the hundred
+    /// most recently active and nothing of the rest.
+    /// </summary>
+    [Test]
+    public async Task DiscoveryReadsEveryPageOfProjects()
+    {
+        var handler = new FakeHttpHandler()
+            .Get(readerListing, Projects(1000, 100))
+            .Get($"{readerListing}&page=2", Projects(1100, 40))
+            .Get(developerListing, "[]");
+        var pipelines = await ProviderTestHelpers.Provider("gitlab").DiscoverPipelines(ProviderTestHelpers.Context("gitlab", handler), Cancel.None);
+        await Assert.That(pipelines.Count).IsEqualTo(140);
+        await Assert.That(handler.Requests).DoesNotContain($"GET {readerListing}&page=3");
+    }
+
+    [Test]
+    public async Task AProjectListedOnTwoPagesIsDiscoveredOnce()
+    {
+        // Activity between two requests moves a project down a page.
+        var handler = new FakeHttpHandler()
+            .Get(readerListing, Projects(1000, 100))
+            .Get($"{readerListing}&page=2", Projects(1099, 2))
+            .Get(developerListing, "[]");
+        var pipelines = await ProviderTestHelpers.Provider("gitlab").DiscoverPipelines(ProviderTestHelpers.Context("gitlab", handler), Cancel.None);
+        await Assert.That(pipelines.Count).IsEqualTo(101);
+    }
+
+    [Test]
+    public async Task DiscoveryStopsAtTwentyPages()
+    {
+        var handler = new FakeHttpHandler().Get(developerListing, "[]");
+        handler.Get(readerListing, Projects(1000, 100));
+        for (var page = 2; page <= 21; page++)
+        {
+            handler.Get($"{readerListing}&page={page}", Projects(1000 + (page - 1) * 100, 100));
+        }
+
+        var pipelines = await ProviderTestHelpers.Provider("gitlab").DiscoverPipelines(ProviderTestHelpers.Context("gitlab", handler), Cancel.None);
+        await Assert.That(pipelines.Count).IsEqualTo(2000);
+        await Assert.That(handler.Requests).DoesNotContain($"GET {readerListing}&page=21");
     }
 
     [Test]

@@ -20,15 +20,13 @@ static class ArtifactCollector
     {
         var log = await Log(poller, build, cancel);
         var descriptor = poller.Descriptor(build);
-        var listed = descriptor.HasArtifacts
-            ? await poller.WithProvider(build, (provider, context) => provider.ListArtifacts(context, build, cancel))
-            : [];
+        var (listed, unsupported) = await List(poller, build, descriptor, cancel);
         var plan = ArtifactPlan.For(listed);
         // Nothing to write, so no empty directory is left for the sweep to find later.
         if (log.Length == 0 &&
             plan.Take.Length == 0)
         {
-            return new("", [], Skipped(plan.Skip), Unsupported(descriptor));
+            return new("", [], Skipped(plan.Skip), unsupported);
         }
 
         var files = new List<string>();
@@ -46,7 +44,32 @@ static class ArtifactCollector
                 await Download(poller, build, plan, staging, files, skipped, cancel);
             });
 
-        return new(directory, files, Skipped(skipped), Unsupported(descriptor));
+        return new(directory, files, Skipped(skipped), unsupported);
+    }
+
+    /// <summary>
+    /// The run's artifacts, and why there are none where the service was not asked or would not
+    /// answer. A listing that fails is said, not thrown: the log fetched before it is still worth
+    /// having, and a failed listing ended the whole collect, so a triage of a run whose artifacts
+    /// endpoint answered 500 got nothing on disk, not even the log it already had in hand.
+    /// </summary>
+    static async Task<(IReadOnlyList<BuildArtifact> Listed, string? Unsupported)> List(Poller poller, Build build, ProviderDescriptor descriptor, Cancel cancel)
+    {
+        if (!descriptor.HasArtifacts)
+        {
+            return ([], $"BuildMonitor cannot list artifacts for {descriptor.Name}");
+        }
+
+        try
+        {
+            var listed = await poller.WithProvider(build, (provider, context) => provider.ListArtifacts(context, build, cancel));
+            return (listed, null);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancel.IsCancellationRequested)
+        {
+            Serilog.Log.Warning(exception, "Listing the artifacts of {Build} for triage failed", build.PipelineName);
+            return ([], $"Listing this run's artifacts on {descriptor.Name} failed ({exception.Message.TrimEnd('.')})");
+        }
     }
 
     static Task Download(Poller poller, Build build, ArtifactPlan plan, string staging, List<string> files, List<SkippedArtifact> skipped, Cancel cancel)
@@ -74,11 +97,14 @@ static class ArtifactCollector
                         await using var destination = File.Create(path);
                         written = await provider.DownloadArtifact(context, build, artifact, destination, ArtifactPlan.Limit(left), cancel);
                     }
-                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    catch (Exception exception) when (exception is not OperationCanceledException || !cancel.IsCancellationRequested)
                     {
                         // The part file is removed and the artifact reported, rather than the whole
                         // bundle failing: one artifact that will not come is worth saying, and the ones
-                        // that did come are still worth having.
+                        // that did come are still worth having. A request that ran past its own
+                        // deadline is such a failure too: only the caller cancelling ends the
+                        // bundle, and the tray asks with no cancel of its own, so a timed out
+                        // download had thrown out of the whole collect, files and log with it.
                         Delete(path);
                         taken.Remove(name);
                         skipped.Add(new(artifact.Name, artifact.Bytes, Reason(exception)));
@@ -108,7 +134,8 @@ static class ArtifactCollector
     /// <summary>
     /// The log, or empty where the build has none, as a run that failed before it started a job
     /// does. A log that cannot be fetched is not a failed collect: the artifacts are still worth
-    /// having, and the prompt says the log is missing.
+    /// having, and the prompt says the log is missing. Nor is one that timed out, which reads as a
+    /// cancel: only the caller's own cancel is one.
     /// </summary>
     static async Task<string> Log(Poller poller, Build build, Cancel cancel)
     {
@@ -116,21 +143,11 @@ static class ArtifactCollector
         {
             return await poller.FetchLog(build, cancel);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancel.IsCancellationRequested)
         {
             Serilog.Log.Warning(exception, "Fetching the log of {Build} for triage failed", build.PipelineName);
             return "";
         }
-    }
-
-    static string? Unsupported(ProviderDescriptor descriptor)
-    {
-        if (descriptor.HasArtifacts)
-        {
-            return null;
-        }
-
-        return $"BuildMonitor cannot list artifacts for {descriptor.Name}";
     }
 
     /// <summary>

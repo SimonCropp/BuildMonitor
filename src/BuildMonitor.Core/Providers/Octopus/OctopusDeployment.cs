@@ -6,5 +6,6 @@
     public string TaskId { get; set; } = "";
     public string? ReleaseId { get; set; }
     public string? Name { get; set; }
+    public DateTimeOffset? Created { get; set; }
     public OctopusLinks? Links { get; set; }
 }

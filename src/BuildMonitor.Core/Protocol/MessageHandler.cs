@@ -28,6 +28,8 @@ sealed class MessageHandler(SessionHost host, Poller poller, Action<string> open
                 return Response.Success(Snapshot.Builds(state, now), context.ListBuildDto);
             case Verb.Failing:
                 return Response.Success(Snapshot.Failing(state, now), context.ListBuildDto);
+            case Verb.Rows:
+                return Response.Success(Snapshot.Rows(state, now), context.BuildListDto);
             case Verb.Deferred:
                 return Response.Success(Snapshot.Deferred(state, now), context.ListBuildDto);
             case Verb.PullRequests:
@@ -218,13 +220,37 @@ sealed class MessageHandler(SessionHost host, Poller poller, Action<string> open
     }
 
     /// <summary>
-    /// The build a key names as its row has it, and otherwise the first run the tray holds on that
-    /// key. A lane carries the pull request an older run of its branch named, which its own run may
-    /// not, so opening the pull request of a build list_builds showed with one would find none.
+    /// The build a key names as its row has it, and otherwise the newest run the tray holds on that
+    /// key, as get_build finds a deferred one. A lane carries the pull request an older run of its
+    /// branch named, which its own run may not, so opening the pull request of a build list_builds
+    /// showed with one would find none.
+    /// <para>
+    /// Newest, not first: the tray holds a branch's runs in no order a key can lean on, so a deferred
+    /// pipeline, which has no row, was retried, cancelled or opened at whichever of its runs came
+    /// first, while get_build had described its newest. The filtered builds, as get_build reads them,
+    /// so a key the filters hide is refused here as it is there.
+    /// </para>
     /// </summary>
-    static Build? Resolve(SessionState state, string? key) =>
-        RowProjection.Builds(state).FirstOrDefault(_ => _.HasKey(key)) ??
-        state.Builds.FirstOrDefault(_ => _.HasKey(key));
+    static Build? Resolve(SessionState state, string? key)
+    {
+        if (RowProjection.Builds(state).FirstOrDefault(_ => _.HasKey(key)) is { } row)
+        {
+            return row;
+        }
+
+        Build? newest = null;
+        foreach (var build in Filters.Apply(state.Settings.Filters, state.Builds))
+        {
+            if (build.HasKey(key) &&
+                (newest is null ||
+                 (build.Ordering ?? DateTimeOffset.MinValue) > (newest.Ordering ?? DateTimeOffset.MinValue)))
+            {
+                newest = build;
+            }
+        }
+
+        return newest;
+    }
 
     /// <summary>
     /// The build a message names: the run its run line gives, where it gives one, and otherwise

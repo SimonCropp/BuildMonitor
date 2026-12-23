@@ -53,7 +53,7 @@ static class MonitorProgram
         DeferralLog.Loaded(settings.Deferrals);
         var hidden = args.Contains(HiddenArgument);
         var port = Port.Resolve(settings);
-        if (!LocalServer.TryBind(port, out var server))
+        if (!LocalServer.TryBind(port, out var server, TrayKey.PathFor(port)))
         {
             // A tray started to answer a question races one the user started; whichever loses the
             // port must not then pull the winner's window up, which is the thing --hidden is for.
@@ -71,7 +71,9 @@ static class MonitorProgram
             }
             catch (TrayUnreachableException exception)
             {
-                Log.Warning(exception, "Port {Port} is taken but nothing answered", port);
+                // Either nothing answered, or what answered is not this user's tray; the
+                // exception's message says which.
+                Log.Warning(exception, "Port {Port} is taken, and asking it to show failed", port);
                 return 3;
             }
 
@@ -149,7 +151,8 @@ static class MonitorProgram
         // One store for the chip and the protocol alike: its record of what is being written is
         // per instance, and a second one could sweep away a bundle the first was still filling.
         var artifacts = new ArtifactStore();
-        var actions = RealActions.Create(host, poller, repos, artifacts, secrets, signIn, runAtLogin, handler);
+        var chooser = new ChooserRequest();
+        var actions = RealActions.Create(host, poller, repos, artifacts, secrets, signIn, runAtLogin, handler, chooser);
         poller.Start();
         if (sessionLock is null)
         {
@@ -192,7 +195,7 @@ static class MonitorProgram
             using (tray)
             using (window)
             {
-                Loop(host, window, tray, actions, windowCommands, wake.Handle, args);
+                Loop(host, window, tray, actions, chooser, windowCommands, wake.Handle, args);
             }
         }
         finally
@@ -232,7 +235,7 @@ static class MonitorProgram
     public static TimeSpan Idle(ScreenCache screens, SessionState state, DateTimeOffset now) =>
         Pacing.Idle(screens.UntilTick(now), retrying: state.Clipboard is not null);
 
-    static void Loop(SessionHost host, IMonitorWindow window, ITray? tray, MonitorActions actions, ConcurrentQueue<WindowCommand> windowCommands, WaitHandle wake, string[] args)
+    static void Loop(SessionHost host, IMonitorWindow window, ITray? tray, MonitorActions actions, ChooserRequest chooser, ConcurrentQueue<WindowCommand> windowCommands, WaitHandle wake, string[] args)
     {
         if (args.Contains("--options"))
         {
@@ -241,9 +244,12 @@ static class MonitorProgram
 
         var screens = Screens.Cache();
         var clipboard = new ClipboardPump();
+        // The screen the window last drew, which its next input was given on: the loop's, or one a
+        // modal loop drew from inside the present or the wait.
+        Screen? drawn = null;
         if (window is ILoopHooks hooks)
         {
-            hooks.Frame = () => ModalFrame(host, window, actions, screens);
+            hooks.Frame = () => drawn = ModalFrame(host, window, actions, screens, drawn);
         }
 
         while (true)
@@ -306,6 +312,7 @@ static class MonitorProgram
                 ClipboardCopy.Offer(clipboard, host, window, copy);
             }
 
+            drawn = screen;
             if (!window.Present(screen))
             {
                 return;
@@ -329,11 +336,9 @@ static class MonitorProgram
                 }
             }
 
-            input = input with
-            {
-                At = DateTimeOffset.UtcNow
-            };
+            input = Stamp(input, drawn);
             host.Mutate(_ => InputApplier.Apply(_, input, actions, window));
+            Choose(host, window, chooser);
             if (!idled &&
                 host.State.Unseen)
             {
@@ -360,13 +365,37 @@ static class MonitorProgram
     /// does with the window's input, without the present the head is already inside of. The tray
     /// is left to the loop: it is polled when the modal loop returns, and lost nothing meanwhile.
     /// </summary>
-    internal static Screen ModalFrame(SessionHost host, IMonitorWindow window, MonitorActions actions, ScreenCache screens)
+    /// <param name="drawn">The screen the head last drew, which the input was given on.</param>
+    internal static Screen ModalFrame(SessionHost host, IMonitorWindow window, MonitorActions actions, ScreenCache screens, Screen? drawn)
     {
-        var input = window.Poll() with
-        {
-            At = DateTimeOffset.UtcNow
-        };
+        var input = Stamp(window.Poll(), drawn);
         host.Mutate(_ => InputApplier.Apply(_, input, actions, window));
         return screens.Get(host.State, DateTimeOffset.UtcNow, out _);
+    }
+
+    /// <summary>
+    /// What the loop knows of an input and a head does not: when it was read, and the command of the
+    /// footer button clicked as the screen it was clicked on drew it (see
+    /// <see cref="MonitorInput.ClickedButtonCommand"/>).
+    /// </summary>
+    internal static MonitorInput Stamp(MonitorInput input, Screen? drawn) =>
+        input with
+        {
+            At = DateTimeOffset.UtcNow,
+            ClickedButtonCommand = drawn?.Buttons.ElementAtOrDefault(input.ClickedButton)?.Command
+        };
+
+    /// <summary>
+    /// The folder chooser the last input asked for, shown here, once the mutation that asked has
+    /// returned, and what it picked applied in a mutation of its own: see <see cref="ChooserRequest"/>.
+    /// The frame loop stops while it is up, which is what a modal means, but the host does not.
+    /// </summary>
+    internal static void Choose(SessionHost host, IMonitorWindow window, ChooserRequest chooser)
+    {
+        if (chooser.TryTake(out var start) &&
+            window.PickDirectory(start) is { } picked)
+        {
+            host.Mutate(_ => InputApplier.Picked(_, picked));
+        }
     }
 }

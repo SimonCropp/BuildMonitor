@@ -5,7 +5,35 @@
 /// </summary>
 static class InputApplier
 {
-    public static SessionState Apply(SessionState state, MonitorInput input, MonitorActions actions, IMonitorWindow window)
+    public static SessionState Apply(SessionState state, MonitorInput input, MonitorActions actions, IMonitorWindow window) =>
+        EndLeftSignIn(state, Applied(state, input, actions, window), actions);
+
+    /// <summary>
+    /// Ends the sign in this input left behind, wherever it left it: Escape, Cancel, Back, or a page
+    /// the tray's menu opened over the editor. Left running, the flow went on waiting on the browser
+    /// or the device code for minutes and then stored the token it got, replacing the credential of
+    /// the connection the user had backed out of signing in again. Checked here, once a frame, so no
+    /// transition that drops the sign in has to remember to say so.
+    /// </summary>
+    static SessionState EndLeftSignIn(SessionState before, SessionState after, MonitorActions actions)
+    {
+        if (LiveSignIn.Of(before) is not { } flow ||
+            LiveSignIn.Of(after)?.FlowId == flow.FlowId)
+        {
+            return after;
+        }
+
+        actions.CancelSignIn(flow.FlowId);
+        // Kept by a page opened over the editor, where the result would have nowhere to land.
+        if (after.SignIn?.FlowId == flow.FlowId)
+        {
+            return MonitorSession.CancelSignIn(after);
+        }
+
+        return after;
+    }
+
+    static SessionState Applied(SessionState state, MonitorInput input, MonitorActions actions, IMonitorWindow window)
     {
         if (input is {Columns: > 0, Rows: > 0} &&
             (input.Columns != state.Columns || input.Rows != state.Rows))
@@ -53,6 +81,11 @@ static class InputApplier
         var pane = input.Pane ?? state.ActivePane;
         input = Picking(input);
 
+        // The row indexes count from the top of the rows the head drew, which a wheel turned in
+        // the same frame has since moved: read against the scrolled top, a click landed that many
+        // rows away, and a Retry or Cancel chip there acted on another build at once.
+        var drawn = state;
+        var top = Top(state, pane);
         if (input.ScrollDelta != 0)
         {
             state = MonitorSession.Scroll(state, pane, input.ScrollDelta);
@@ -76,7 +109,7 @@ static class InputApplier
         state = MonitorSession.Hover(
             state,
             pane,
-            input.HoveredChipRow < 0 ? -1 : Top(state, pane) + input.HoveredChipRow,
+            input.HoveredChipRow < 0 ? -1 : top + input.HoveredChipRow,
             input.HoveredChip);
 
         if (input.MenuClosed)
@@ -85,8 +118,8 @@ static class InputApplier
         }
 
         state = pane == Pane.PullRequests
-            ? PullRequestRows(state, input, actions, window)
-            : BuildRows(state, input, actions, window);
+            ? PullRequestRows(state, input, top, actions, window)
+            : BuildRows(state, drawn, input, top, actions, window);
 
         if (input.ClickedMenuItem >= 0)
         {
@@ -94,19 +127,15 @@ static class InputApplier
             state = Execute(chosen, command, target, actions, window);
         }
 
-        if (input.ClickedButton >= 0)
+        if (input.ClickedButton >= 0 &&
+            ClickedButton(state, input) is { } button)
         {
-            var buttons = ScreenBuilder.Buttons(state);
-            if (input.ClickedButton < buttons.Count &&
-                buttons[input.ClickedButton].Enabled)
-            {
-                state = Execute(state, buttons[input.ClickedButton].Command, null, actions, window);
-            }
+            state = Execute(state, button.Command, null, actions, window);
         }
 
         if (input.ClickedField is { } field)
         {
-            state = ClickField(state, field, actions, window);
+            state = ClickField(state, field, actions);
         }
 
         // After the clicks, which index the rows that were on screen, and before the keys, so an
@@ -168,28 +197,32 @@ static class InputApplier
     /// <summary>
     /// A click, a chip, a drop down or a right click on a row of the builds.
     /// </summary>
-    static SessionState BuildRows(SessionState state, MonitorInput input, MonitorActions actions, IMonitorWindow window)
+    /// <param name="drawn">The state before this input moved the list, whose rows the click was
+    /// aimed at.</param>
+    /// <param name="top">The first row in view when the rows were drawn, which the indexes count
+    /// from.</param>
+    static SessionState BuildRows(SessionState state, SessionState drawn, MonitorInput input, int top, MonitorActions actions, IMonitorWindow window)
     {
         if (input.ClickedRow >= 0)
         {
-            state = ClickRow(MonitorSession.CloseMenu(state), Pane.Builds, state.ScrollTop + input.ClickedRow, input, actions);
+            state = ClickRow(MonitorSession.CloseMenu(state), Pane.Builds, top + input.ClickedRow, input, actions);
         }
 
         if (input.ClickedChipRow >= 0)
         {
-            state = MonitorSession.HoverClicked(ClickChip(state, state.ScrollTop + input.ClickedChipRow, input.ClickedChip, input.At, actions, window));
+            state = MonitorSession.HoverClicked(ClickChip(state, drawn, top, input.ClickedChipRow, input.ClickedChip, input.At, actions, window));
         }
 
         if (input.ClickedOverflowRow >= 0)
         {
             // The drop down it opens is a menu, which holds the rows still on its own until the
             // user chooses from it or dismisses it.
-            state = MonitorSession.HoverClicked(MonitorSession.OpenOverflow(state, state.ScrollTop + input.ClickedOverflowRow, input.OverflowFrom));
+            state = MonitorSession.HoverClicked(MonitorSession.OpenOverflow(state, top + input.ClickedOverflowRow, input.OverflowFrom));
         }
 
         if (input.RightClickedRow >= 0)
         {
-            state = MonitorSession.OpenMenu(state, state.ScrollTop + input.RightClickedRow);
+            state = MonitorSession.OpenMenu(state, top + input.RightClickedRow);
         }
 
         return state;
@@ -281,16 +314,16 @@ static class InputApplier
     /// The same, on a row of the pull requests. A chip or a link acts on the pull request, whose row
     /// is selected first.
     /// </summary>
-    static SessionState PullRequestRows(SessionState state, MonitorInput input, MonitorActions actions, IMonitorWindow window)
+    static SessionState PullRequestRows(SessionState state, MonitorInput input, int top, MonitorActions actions, IMonitorWindow window)
     {
         if (input.ClickedRow >= 0)
         {
-            state = ClickRow(MonitorSession.CloseMenu(state), Pane.PullRequests, state.PullRequestPosition.ScrollTop + input.ClickedRow, input, actions);
+            state = ClickRow(MonitorSession.CloseMenu(state), Pane.PullRequests, top + input.ClickedRow, input, actions);
         }
 
         if (input.ClickedChipRow >= 0)
         {
-            var row = state.PullRequestPosition.ScrollTop + input.ClickedChipRow;
+            var row = top + input.ClickedChipRow;
             // A header carries no chip and no link, so a stale frame's click on one does nothing,
             // rather than land on the pull request clamped into its place.
             if (PullRequestProjection.At(state, row) is not null)
@@ -303,12 +336,12 @@ static class InputApplier
 
         if (input.ClickedOverflowRow >= 0)
         {
-            state = MonitorSession.HoverClicked(MonitorSession.OpenPullRequestOverflow(state, state.PullRequestPosition.ScrollTop + input.ClickedOverflowRow, input.OverflowFrom));
+            state = MonitorSession.HoverClicked(MonitorSession.OpenPullRequestOverflow(state, top + input.ClickedOverflowRow, input.OverflowFrom));
         }
 
         if (input.RightClickedRow >= 0)
         {
-            state = MonitorSession.OpenPullRequestMenu(state, state.PullRequestPosition.ScrollTop + input.RightClickedRow);
+            state = MonitorSession.OpenPullRequestMenu(state, top + input.RightClickedRow);
         }
 
         return state;
@@ -631,8 +664,12 @@ static class InputApplier
     /// A chip acts on the selected build, so its row is selected first. A row that is gone, or is a
     /// group now, takes nothing: clamped, the selection would land on another build and act on it.
     /// </summary>
-    static SessionState ClickChip(SessionState state, int row, ChipKind chip, DateTimeOffset at, MonitorActions actions, IMonitorWindow? window)
+    /// <param name="drawn">The state the rows were drawn from, which says whether a poll had just
+    /// moved the row under the pointer when it was clicked.</param>
+    /// <param name="visible">The row's index among those drawn, counted from <paramref name="top"/>.</param>
+    static SessionState ClickChip(SessionState state, SessionState drawn, int top, int visible, ChipKind chip, DateTimeOffset at, MonitorActions actions, IMonitorWindow? window)
     {
+        var row = top + visible;
         var rows = RowProjection.Rows(state);
         // The folder and the repository are what a group's row carries, since both resolve its
         // members rather than one build, and a run set's branch and pull request, which its members
@@ -652,7 +689,7 @@ static class InputApplier
         // than done, and a second click, after the status line has been read, acts.
         if (rows[row].Build is { } build &&
             Changes(state, chip, build) &&
-            MonitorSession.JustMoved(state, row - state.ScrollTop, at))
+            MonitorSession.JustMoved(drawn, visible, at))
         {
             return MonitorSession.SetStatus(state, Held(chip, build));
         }
@@ -689,15 +726,11 @@ static class InputApplier
     }
 
     /// <summary>
-    /// The window is passed on only where a field needs it. Browse is the one that does: a folder
-    /// chooser belongs to the toolkit, the way the clipboard does.
-    /// </summary>
-    /// <summary>
     /// What a click on a form's field does, by the field's id. The one rule: a field used to carry
     /// the command as well, and nothing read it, so the two could say different things and only
     /// this one was ever obeyed.
     /// </summary>
-    static SessionState ClickField(SessionState state, string id, MonitorActions actions, IMonitorWindow? window)
+    static SessionState ClickField(SessionState state, string id, MonitorActions actions)
     {
         if (id.StartsWith(FormFields.ConnectionPrefix, StringComparison.Ordinal))
         {
@@ -719,7 +752,7 @@ static class InputApplier
             // A click on a Directory field is its Browse button: the box itself reports edits, not
             // clicks.
             case FormFields.CodeDirectory:
-                return Execute(state, CommandKind.BrowseCodeDirectory, null, actions, window);
+                return Execute(state, CommandKind.BrowseCodeDirectory, null, actions, null);
             case FormFields.AddFilter:
                 return Execute(state, CommandKind.AddFilter, null, actions, null);
             case FormFields.OpenLogs:
@@ -992,16 +1025,15 @@ static class InputApplier
                 actions.OpenUrl(link);
                 return MonitorSession.SetStatus(state, $"Opened GitHub Desktop to clone {cloning.RepoName}");
             }
+            // Asked for rather than shown: see MonitorActions.BrowseDirectory. What it picks comes
+            // back through Picked.
             case CommandKind.BrowseCodeDirectory:
-            {
-                if (state.Form is not OptionsFormState browsing ||
-                    window?.PickDirectory(Started(browsing)) is not { } picked)
+                if (state.Form is OptionsFormState browsing)
                 {
-                    return state;
+                    actions.BrowseDirectory(Started(browsing));
                 }
 
-                return MonitorSession.FieldChanged(state, FormFields.CodeDirectory, picked);
-            }
+                return state;
             case CommandKind.Refresh:
                 // No status of its own: the poller marks each connection polling on the next
                 // frame, and the footer counts that poll down. A "Refreshing" here outranked it
@@ -1129,7 +1161,7 @@ static class InputApplier
                 return MonitorSession.OpenAddConnection(state, Guid.NewGuid().ToString("N"));
             case CommandKind.EditConnection:
             {
-                var id = target ?? MonitorSession.SelectedRow(state)?.Connection?.Connection.Id;
+                var id = target ?? MonitorSession.SelectedRow(state)?.Connection?.Id;
                 if (id is null)
                 {
                     return state;
@@ -1163,9 +1195,16 @@ static class InputApplier
                 }
 
                 state = MonitorSession.CloseForm(MonitorSession.RemoveConnection(state, removed.Id));
-                actions.DeleteSecret(SecretKeys.Token(removed.Id));
-                actions.DeleteSecret(SecretKeys.Refresh(removed.Id));
+                // The connection goes either way: a credential the store would not let go of is
+                // worth saying, and is not worth keeping a connection the user asked to remove.
+                var token = actions.DeleteSecret(SecretKeys.Token(removed.Id));
+                var refresh = actions.DeleteSecret(SecretKeys.Refresh(removed.Id));
                 actions.SaveSettings(state.Settings);
+                if ((token ?? refresh) is { } failed)
+                {
+                    return MonitorSession.SetStatus(state, $"Removed {removed.Name}, but its credential could not be deleted: {failed}");
+                }
+
                 return MonitorSession.SetStatus(state, $"Removed {removed.Name}");
             }
             case CommandKind.AddFilter:
@@ -1203,12 +1242,8 @@ static class InputApplier
                 actions.SignIn(connection, method, flowId);
                 return state;
             }
+            // The flow itself is ended by Apply, as every way of leaving a sign in is.
             case CommandKind.CancelSignIn:
-                if (state.SignIn is { } signIn)
-                {
-                    actions.CancelSignIn(signIn.FlowId);
-                }
-
                 return MonitorSession.CancelSignIn(state);
             case CommandKind.TestConnection:
             {
@@ -1283,6 +1318,21 @@ static class InputApplier
     }
 
     /// <summary>
+    /// The folder the chooser came back with, put in the field Browse was clicked beside. Applied in
+    /// a mutation of its own once the chooser has closed, and only if the options are still the page
+    /// open: they can have been saved or left from the tray's menu while it was up.
+    /// </summary>
+    public static SessionState Picked(SessionState state, string directory)
+    {
+        if (state.Form is not OptionsFormState)
+        {
+            return state;
+        }
+
+        return MonitorSession.FieldChanged(state, FormFields.CodeDirectory, directory);
+    }
+
+    /// <summary>
     /// Where the chooser opens: what is typed in the field, so a second Browse starts where the
     /// first one left off rather than at the desktop's idea of home.
     /// </summary>
@@ -1302,9 +1352,34 @@ static class InputApplier
     /// </summary>
     static bool ClicksUndo(SessionState state, MonitorInput input) =>
         input.ClickedButton >= 0 &&
-        ScreenBuilder.Buttons(state)
-            .ElementAtOrDefault(input.ClickedButton)?
-            .Command == CommandKind.UndoExclude;
+        (input.ClickedButtonCommand ??
+         ScreenBuilder.Buttons(state)
+             .ElementAtOrDefault(input.ClickedButton)?
+             .Command) == CommandKind.UndoExclude;
+
+    /// <summary>
+    /// The footer button clicked, by the command the drawn button carried, and only while the state
+    /// still offers it. The footer changes between the frame and the click without any input: a
+    /// poll puts the connection's Sign in button up or takes it down, just before an Undo, so the
+    /// slot the pointer was on can hold the button beside it by the time the click is read, and the
+    /// index alone opened the editor instead of undoing, or undid instead of opening it. The index is
+    /// read against the state only where nothing says what was drawn, which is a test.
+    /// </summary>
+    static Button? ClickedButton(SessionState state, MonitorInput input)
+    {
+        var buttons = ScreenBuilder.Buttons(state);
+        if (input.ClickedButtonCommand is { } drawn)
+        {
+            return buttons.FirstOrDefault(_ => _.Command == drawn && _.Enabled);
+        }
+
+        if (buttons.ElementAtOrDefault(input.ClickedButton) is {Enabled: true} button)
+        {
+            return button;
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Saved at once, as an exclude is: which groups are open is kept for the next start, and a
@@ -1508,7 +1583,20 @@ static class InputApplier
         var connection = ConnectionDraft.Build(form);
         if (ConnectionDraft.Token(form) is { } token)
         {
-            actions.StoreSecret(SecretKeys.Token(connection.Id), token);
+            // Before anything is saved, so a store that refuses leaves the editor open with what was
+            // typed, rather than a connection saved with no credential.
+            if (actions.StoreSecret(SecretKeys.Token(connection.Id), token) is { } failed)
+            {
+                return MonitorSession.SetFormError(state, new($"Could not store the credential: {failed}", FormFields.Token));
+            }
+
+            // A sign in's refresh token outlives a token pasted over it, and the poller traded it
+            // for a fresh sign in once the pasted token expired: polling went on as whoever signed
+            // in, under a connection that now said it used a token.
+            if (connection.Auth == AuthMethod.Token)
+            {
+                actions.DeleteSecret(SecretKeys.Refresh(connection.Id));
+            }
         }
 
         state = apply(state, connection);

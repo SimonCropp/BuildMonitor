@@ -1,6 +1,6 @@
 public class BitbucketProviderTests
 {
-    const string fields = "values.uuid,values.build_number,values.state,values.target.ref_type,values.target.ref_name,values.target.source,values.target.destination,values.target.destination_commit.hash,values.target.commit.hash,values.target.pullrequest.id,values.creator.uuid,values.creator.display_name,values.created_on,values.completed_on";
+    const string fields = "values.uuid,values.build_number,values.state,values.target.ref_type,values.target.ref_name,values.target.source,values.target.destination,values.target.destination_commit.hash,values.target.commit.hash,values.target.pullrequest.id,values.target.selector.type,values.target.selector.pattern,values.creator.uuid,values.creator.display_name,values.created_on,values.completed_on";
 
     const string pipelines = $"https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines?sort=-created_on&pagelen=5&fields={fields}";
 
@@ -140,6 +140,88 @@ public class BitbucketProviderTests
                   {"target":{"type":"pipeline_pullrequest_target","commit":{"type":"commit","hash":"def456"},"source":"feature","destination":"main","destination_commit":{"type":"commit","hash":"999"},"pullrequest":{"id":9}}}
                 ]
                 """);
+    }
+
+    /// <summary>
+    /// A tag's pipeline sent back as its bare commit ran that commit's default pipeline, and a
+    /// custom pipeline sent back without its selector ran its branch's. Each goes back as what it
+    /// ran: the tag as a tag, and the selector, a name holding the separator included, as it came.
+    /// </summary>
+    [Test]
+    public async Task ATagOrCustomPipelineIsRetriedAsItRan()
+    {
+        var handler = Handler()
+            .Get(
+                pipelines,
+                """
+                {"values":[
+                  {"uuid":"{u5}","build_number":90,"state":{"name":"COMPLETED","result":{"name":"FAILED"}},"target":{"type":"pipeline_ref_target","ref_type":"tag","ref_name":"v2.3.0","commit":{"hash":"abc123"},"selector":{"type":"tags","pattern":"v*"}},"created_on":"2026-01-01T11:00:00Z","completed_on":"2026-01-01T11:05:00Z"},
+                  {"uuid":"{u4}","build_number":89,"state":{"name":"COMPLETED","result":{"name":"FAILED"}},"target":{"type":"pipeline_ref_target","ref_type":"branch","ref_name":"main","commit":{"hash":"abc123"},"selector":{"type":"custom","pattern":"deploy|staging"}},"created_on":"2026-01-01T10:00:00Z","completed_on":"2026-01-01T10:05:00Z"}
+                ]}
+                """)
+            .Map("POST", "https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines", "{}", HttpStatusCode.Created);
+        var context = ProviderTestHelpers.Context("bitbucket", handler, user: "simon@example.com", scope: ("workspace", "verify"));
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("bitbucket", context);
+        handler.Requests.Clear();
+        var provider = ProviderTestHelpers.Provider("bitbucket");
+        await provider.Retry(context, builds.Single(_ => _.RunNumber == "90"), Cancel.None);
+        await provider.Retry(context, builds.Single(_ => _.RunNumber == "89"), Cancel.None);
+        await Verify(handler.Requests)
+            .Snapshot(
+                """
+                [
+                  POST https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines
+                  {"target":{"type":"pipeline_ref_target","ref_type":"tag","ref_name":"v2.3.0","commit":{"type":"commit","hash":"abc123"},"selector":{"type":"tags","pattern":"v*"}}},
+                  POST https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines
+                  {"target":{"type":"pipeline_ref_target","ref_type":"branch","ref_name":"main","commit":{"type":"commit","hash":"abc123"},"selector":{"type":"custom","pattern":"deploy|staging"}}}
+                ]
+                """);
+    }
+
+    /// <summary>
+    /// A build kept from before its ref carried the selector still retries, without one.
+    /// </summary>
+    [Test]
+    public async Task ARefWithNoSelectorStillRetries()
+    {
+        var handler = Handler()
+            .Map("POST", "https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines", "{}", HttpStatusCode.Created);
+        var context = ProviderTestHelpers.Context("bitbucket", handler, user: "simon@example.com", scope: ("workspace", "verify"));
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("bitbucket", context);
+        handler.Requests.Clear();
+        var build = builds.Single(_ => _.RunNumber == "87") with
+        {
+            ProviderRef = "{u2}|branch|feature|def456"
+        };
+        await ProviderTestHelpers.Provider("bitbucket").Retry(context, build, Cancel.None);
+        await Verify(handler.Requests)
+            .Snapshot(
+                """
+                [
+                  POST https://api.bitbucket.org/2.0/repositories/verify/diffengine/pipelines
+                  {"target":{"type":"pipeline_ref_target","ref_type":"branch","ref_name":"feature","commit":{"type":"commit","hash":"def456"}}}
+                ]
+                """);
+    }
+
+    /// <summary>
+    /// A pipeline paused on a manual step stays in progress until someone runs the step. Read as
+    /// running, it was polled every few seconds for hours; it waits on a person instead, and can
+    /// still be stopped.
+    /// </summary>
+    [Test]
+    public async Task APipelinePausedOnAManualStepIsNotRunning()
+    {
+        var handler = Handler()
+            .Get(
+                pipelines,
+                """{"values":[{"uuid":"{u6}","build_number":91,"state":{"name":"IN_PROGRESS","stage":{"name":"PAUSED"}},"target":{"type":"pipeline_ref_target","ref_type":"branch","ref_name":"main","commit":{"hash":"abc123"}},"created_on":"2026-01-01T11:00:00Z"}]}""");
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("bitbucket", ProviderTestHelpers.Context("bitbucket", handler, user: "simon@example.com", scope: ("workspace", "verify")));
+        var build = builds.Single();
+        await Assert.That(build.Status).IsEqualTo(BuildStatus.Unknown);
+        await Assert.That(build.StatusText).IsEqualTo("paused");
+        await Assert.That(build.IsActive).IsFalse();
+        await Assert.That(build.CanCancel).IsTrue();
     }
 
     [Test]

@@ -19,6 +19,14 @@ sealed class GitLabProvider : ProviderBase
 
     const int pageSize = 100;
 
+    /// <summary>
+    /// The most pages of a project listing read. One page was all discovery read, and a group of a
+    /// hundred and forty projects showed the hundred most recently active and nothing of the rest.
+    /// Past this a listing is cut, and says so in the log, rather than spending a request a page on
+    /// an instance-wide administrator's every project each discovery.
+    /// </summary>
+    const int maxPages = 20;
+
     // Whether the user is an administrator, whose rights do not come from a role in each project,
     // and the projects the user may only watch, as of the last discovery.
     const string administrator = "gitlab.administrator";
@@ -37,11 +45,46 @@ sealed class GitLabProvider : ProviderBase
 
     public override async Task<IReadOnlyList<Pipeline>> DiscoverPipelines(ProviderContext context, Cancel cancel)
     {
-        var projects = await context.Http.Get(Listing(context, readsPipelines), GitLabContext.Default.ListGitLabProject, cancel);
+        var (projects, complete) = await Projects(context, readsPipelines, cancel);
+        if (!complete)
+        {
+            Log.Warning("{Connection} lists more than {Count} GitLab projects; only those are watched. Enter a group to watch fewer", context.Connection.Name, projects.Count);
+        }
+
         context.Memory.Set(readOnly, await ReadOnly(context, projects, cancel));
         return projects
             .Select(_ => new Pipeline(_.Id.ToString(), _.PathWithNamespace, _.PathWithNamespace, null, $"{_.WebUrl}/-/pipelines", _.WebUrl, DefaultBranch: _.DefaultBranch))
             .ToList();
+    }
+
+    /// <summary>
+    /// Every page of a project listing, up to <see cref="maxPages"/>, and whether it ran out before
+    /// that. The first page's address is the listing's own, so its cached ETag outlives this. A
+    /// project is kept once: one whose activity moved it up a page between two requests is listed
+    /// twice.
+    /// </summary>
+    static async Task<(List<GitLabProject> Projects, bool Complete)> Projects(ProviderContext context, string accessLevel, Cancel cancel)
+    {
+        var listing = Listing(context, accessLevel);
+        var all = new List<GitLabProject>();
+        var seen = new HashSet<long>();
+        for (var page = 1; page <= maxPages; page++)
+        {
+            var path = listing;
+            if (page > 1)
+            {
+                path = $"{listing}&page={page}";
+            }
+
+            var projects = await context.Http.Get(path, GitLabContext.Default.ListGitLabProject, cancel);
+            all.AddRange(projects.Where(_ => seen.Add(_.Id)));
+            if (projects.Count < pageSize)
+            {
+                return (all, true);
+            }
+        }
+
+        return (all, false);
     }
 
     static string Listing(ProviderContext context, string accessLevel)
@@ -57,10 +100,10 @@ sealed class GitLabProvider : ProviderBase
 
     /// <summary>
     /// The projects where the user is only a Reporter, which answer a retry or a cancel with 403:
-    /// those missing from the same listing at Developer. A full page of that listing can leave out a
-    /// project the first listing has, when activity reorders the two between requests, so then none
-    /// are read only. Not asked when the connection can only watch, which offers nothing anyway, or
-    /// for an administrator. A listing that fails keeps what the last one found.
+    /// those missing from the same listing at Developer, read to its last page. One cut at
+    /// <see cref="maxPages"/> can leave out a project the first listing has, so then none are read
+    /// only. Not asked when the connection can only watch, which offers nothing anyway, or for an
+    /// administrator. A listing that fails keeps what the last one found.
     /// </summary>
     static async Task<ImmutableHashSet<string>> ReadOnly(ProviderContext context, List<GitLabProject> projects, Cancel cancel)
     {
@@ -73,17 +116,16 @@ sealed class GitLabProvider : ProviderBase
         List<GitLabProject> changeable;
         try
         {
-            changeable = await context.Http.Get(Listing(context, changesPipelines), GitLabContext.Default.ListGitLabProject, cancel);
+            (changeable, var complete) = await Projects(context, changesPipelines, cancel);
+            if (!complete)
+            {
+                return [];
+            }
         }
         catch (HttpRequestException exception)
         {
             Log.Warning(exception, "Listing the GitLab projects {Connection} may change failed", context.Connection.Name);
             return ReadOnly(context);
-        }
-
-        if (changeable.Count >= pageSize)
-        {
-            return [];
         }
 
         var ids = changeable.Select(_ => _.Id).ToHashSet();
@@ -103,13 +145,24 @@ sealed class GitLabProvider : ProviderBase
     /// <summary>
     /// How long a server whose GraphQL failed is fetched over REST before GraphQL is asked again.
     /// Asked every poll, a server without it paid a failed request before the REST ones each time.
+    /// Only an answer that says the server has none, or will not take the query, starts it; see
+    /// <see cref="Unsupported"/> and <see cref="GitLabGraphResponse.Ran"/>.
     /// </summary>
     static TimeSpan graphRetry = TimeSpan.FromHours(1);
 
     internal const string graphFailed = "gitlab.graph-failed";
 
+    /// <summary>
+    /// The merge request of each merge request pipeline, by project and number, as GraphQL named it
+    /// or REST asked for it. One entry a merge request, kept for the poller's life: a merge request's
+    /// source branch never changes.
+    /// </summary>
+    const string mergeRequests = "gitlab.merge-requests";
+
     public override async Task<IReadOnlyList<Build>> FetchBuilds(ProviderContext context, IReadOnlyList<Pipeline> pipelines, int perPipeline, Cancel cancel)
     {
+        // Made here, ahead of the requests that fan out, so they all add to the one.
+        MergeRequests(context);
         var builds = new List<Build>();
         // In id order rather than discovery's, most recently active first, so a rediscovery that
         // reorders the projects keeps each request's URL, and the ETag cached for it.
@@ -206,7 +259,7 @@ sealed class GitLabProvider : ProviderBase
         {
             response = await context.Http.Get($"../graphql?query={Uri.EscapeDataString(query)}", GitLabGraphContext.Default.GitLabGraphResponse, cancel);
         }
-        catch (HttpRequestException exception) when (exception.StatusCode is null or HttpStatusCode.NotFound)
+        catch (HttpRequestException exception) when (Unsupported(exception))
         {
             Log.Warning(exception, "GitLab GraphQL is unavailable; fetching over REST for an hour");
             context.Memory.Set(graphFailed, DateTimeOffset.UtcNow);
@@ -215,11 +268,18 @@ sealed class GitLabProvider : ProviderBase
 
         if (response.Errors is {Count: > 0} errors)
         {
-            Log.Warning("GitLab GraphQL answered with an error; fetching over REST for an hour: {Error}", errors[0].Message);
+            if (response.Ran)
+            {
+                // The query ran and failed on the way, as one that timed out does: the next poll asks
+                // again, and REST fills this one in.
+                Log.Warning("GitLab GraphQL answered with an error; fetching over REST this time: {Error}", errors[0].Message);
+                return [];
+            }
+
+            Log.Warning("GitLab GraphQL refused the query; fetching over REST for an hour: {Error}", errors[0].Message);
             context.Memory.Set(graphFailed, DateTimeOffset.UtcNow);
             return [];
         }
-
 
         var nodes = response.Data?.Projects?.Nodes;
         if (nodes == null)
@@ -227,6 +287,7 @@ sealed class GitLabProvider : ProviderBase
             return [];
         }
 
+        var known = MergeRequests(context);
         var covered = new HashSet<string>();
         foreach (var project in nodes)
         {
@@ -244,12 +305,33 @@ sealed class GitLabProvider : ProviderBase
 
             foreach (var node in pipelinesNodes)
             {
+                if (node.MergeRequest is { } request &&
+                    MergeRequestNumber(node.Ref) is { } number)
+                {
+                    known[MergeRequestKey(pipeline, number)] = request;
+                }
+
                 builds.Add(Convert(context.Connection.Id, pipeline, Run(node, pipeline), node.User?.Name, node.MergeRequest));
             }
         }
 
         return covered;
     }
+
+    /// <summary>
+    /// Whether a failed GraphQL request says the server has none: a 404, or an answer that was not
+    /// JSON, as a web page in its place is. A request that got no answer, refused or cut off, says
+    /// nothing about the server, and is thrown to fail the poll as it would over REST: read as a
+    /// server without GraphQL, one dropped connection sent the whole connection to REST for an hour.
+    /// </summary>
+    static bool Unsupported(HttpRequestException exception) =>
+        exception.StatusCode == HttpStatusCode.NotFound ||
+        exception is
+        {
+            StatusCode: null,
+            HttpRequestError: HttpRequestError.Unknown,
+            InnerException: null or JsonException
+        };
 
     /// <summary>
     /// Updated rather than created, the one date both the GraphQL field and the REST listing take on
@@ -287,10 +369,105 @@ sealed class GitLabProvider : ProviderBase
                 };
             }
 
-            builds.Add(Convert(context.Connection.Id, pipeline, timed, null, null));
+            builds.Add(Convert(context.Connection.Id, pipeline, timed, null, await MergeRequestOf(context, pipeline, run, cancel)));
         }
 
         return builds;
+    }
+
+    static ConcurrentDictionary<string, GitLabGraphMergeRequest> MergeRequests(ProviderContext context)
+    {
+        if (context.Memory.TryGet<ConcurrentDictionary<string, GitLabGraphMergeRequest>>(mergeRequests, out var known))
+        {
+            return known;
+        }
+
+        var created = new ConcurrentDictionary<string, GitLabGraphMergeRequest>();
+        context.Memory.Set(mergeRequests, created);
+        return created;
+    }
+
+    static string MergeRequestKey(Pipeline pipeline, string number) =>
+        $"{pipeline.Id}!{number}";
+
+    /// <summary>
+    /// The number of the merge request a pipeline ran for, from its ref, or null for a branch's or a
+    /// tag's.
+    /// </summary>
+    static string? MergeRequestNumber(string? reference)
+    {
+        if (reference is null ||
+            !reference.StartsWith("refs/merge-requests/", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return reference.Split('/')[2];
+    }
+
+    /// <summary>
+    /// The merge request a pipeline listed over REST ran for, which the listing names only by its
+    /// ref. GraphQL names its source branch, and REST had shown it as <c>merge-requests/n</c>, so a
+    /// connection that went from one to the other moved every merge request's row to another branch,
+    /// and an hour later back again. What GraphQL named is used where it named it; otherwise the
+    /// merge request is asked for once, and its source project too when that is a fork. One that
+    /// cannot be read is remembered as such, and shown as <c>merge-requests/n</c>, as GraphQL shows a
+    /// merge request from a fork the token cannot see.
+    /// </summary>
+    static async Task<GitLabGraphMergeRequest?> MergeRequestOf(ProviderContext context, Pipeline pipeline, GitLabPipeline run, Cancel cancel)
+    {
+        if (MergeRequestNumber(run.Ref) is not { } number)
+        {
+            return null;
+        }
+
+        var known = MergeRequests(context);
+        var key = MergeRequestKey(pipeline, number);
+        if (known.TryGetValue(key, out var remembered))
+        {
+            return remembered;
+        }
+
+        var request = await GetOrNone(context, $"projects/{pipeline.Id}/merge_requests/{number}", GitLabContext.Default.GitLabMergeRequest, cancel);
+        var found = new GitLabGraphMergeRequest
+        {
+            Iid = number,
+            SourceBranch = request?.SourceBranch,
+            SourceProject = await SourceProject(context, pipeline, request?.SourceProjectId, cancel)
+        };
+        known[key] = found;
+        return found;
+    }
+
+    static async Task<GitLabGraphProject?> SourceProject(ProviderContext context, Pipeline pipeline, long? id, Cancel cancel)
+    {
+        if (id is not { } sourceId)
+        {
+            return null;
+        }
+
+        var sourcePath = sourceId.ToString(CultureInfo.InvariantCulture);
+        if (sourcePath == pipeline.Id)
+        {
+            return new()
+            {
+                FullPath = pipeline.RepoName,
+                WebUrl = pipeline.RepoUrl
+            };
+        }
+
+        // A fork the token cannot see answers with a 404.
+        var fork = await GetOrNone(context, $"projects/{sourcePath}", GitLabContext.Default.GitLabProject, cancel);
+        if (fork is null)
+        {
+            return null;
+        }
+
+        return new()
+        {
+            FullPath = fork.PathWithNamespace,
+            WebUrl = fork.WebUrl
+        };
     }
 
     static GitLabPipeline Run(GitLabGraphPipeline node, Pipeline pipeline)
@@ -312,8 +489,8 @@ sealed class GitLabProvider : ProviderBase
         };
     }
 
-    /// <param name="request">The merge request GraphQL names for a merge request pipeline, or null,
-    /// which REST always is.</param>
+    /// <param name="request">The merge request of a merge request pipeline, as GraphQL named it or
+    /// <see cref="MergeRequestOf"/> found it, or null.</param>
     static Build Convert(string connectionId, Pipeline pipeline, GitLabPipeline run, string? author, GitLabGraphMergeRequest? request)
     {
         var status = run.Status switch
@@ -329,10 +506,9 @@ sealed class GitLabProvider : ProviderBase
         string? mergeRequest = null;
         var branch = run.Ref;
         var branchUrl = branch is null ? null : $"{web}/-/tree/{branch}";
-        if (run.Ref is not null &&
-            run.Ref.StartsWith("refs/merge-requests/", StringComparison.Ordinal))
+        if (MergeRequestNumber(run.Ref) is { } number)
         {
-            mergeRequest = run.Ref.Split('/')[2];
+            mergeRequest = number;
             (branch, branchUrl) = MergeRequestBranch(pipeline, mergeRequest, request);
         }
 
@@ -383,9 +559,9 @@ sealed class GitLabProvider : ProviderBase
 
     /// <summary>
     /// The branch a merge request pipeline ran for, and its page. Its ref is the merge request's,
-    /// which filed every merge request of a project under one empty branch. GraphQL names the source
-    /// branch and the project it is in, a fork's behind the fork's namespace, since a fork's main is
-    /// not this project's. REST names neither, so there it is the merge request's own ref.
+    /// which filed every merge request of a project under one empty branch. It is the source branch,
+    /// a fork's behind the fork's namespace, since a fork's main is not this project's. A merge
+    /// request whose source could not be read is shown as its own ref.
     /// </summary>
     static (string Branch, string? Url) MergeRequestBranch(Pipeline pipeline, string number, GitLabGraphMergeRequest? request)
     {

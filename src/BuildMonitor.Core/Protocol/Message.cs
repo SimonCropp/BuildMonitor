@@ -58,9 +58,21 @@ record Message(Verb Verb, string? Key = null, string? Body = null, string? Run =
         return bytes;
     }
 
+    /// <summary>
+    /// Only text that opens with the version line, which every client this protocol has had sends
+    /// first. A web page cannot write raw bytes to a socket, but it can post a form to the loopback
+    /// port, and lines without a colon are skipped: a text/plain form whose body read "verb: quit"
+    /// parsed as a message once the request line was passed over, and quit the tray. Every request a
+    /// browser makes opens with its request line instead.
+    /// </summary>
     public static bool TryParse(ReadOnlySpan<byte> text, [NotNullWhen(true)] out Message? message)
     {
         message = null;
+        if (!text.StartsWith("version:"u8))
+        {
+            return false;
+        }
+
         Verb? verb = null;
         string? key = null;
         string? body = null;

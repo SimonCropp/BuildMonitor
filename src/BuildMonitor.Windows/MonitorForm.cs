@@ -282,6 +282,7 @@ sealed class MonitorForm : HeadForm
             pressed = drained.Key;
         }
 
+        var minimized = WindowState == FormWindowState.Minimized;
         var input = drained with
         {
             Key = footer.DrainStatusClicked() ? CommandKind.CopyStatus : pressed,
@@ -291,8 +292,11 @@ sealed class MonitorForm : HeadForm
             Search = header.DrainSearch(),
             CloseRequested = TakeCloseRequest(),
             Placement = TakeSettled(),
-            Minimized = WindowState == FormWindowState.Minimized,
-            Columns = Columns,
+            Minimized = minimized,
+            // None while minimized, which the session takes as no size to resize to. A minimized
+            // window's client area is empty, so it counted as one column: a window wide enough for
+            // the two lists side by side went to tabs, and came back from the taskbar showing them.
+            Columns = minimized ? 0 : Columns,
             Rows = Math.Max(1, panes.VisibleRows) + ScreenBuilder.Chrome
         };
         return input;

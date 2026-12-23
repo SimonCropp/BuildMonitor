@@ -16,7 +16,9 @@ static class PullRequestScreen
     /// The list, sliced to the visible rows. <paramref name="hidden"/> leaves the rows out, as the
     /// builds page does while no one can see it.
     /// </summary>
-    public static BuildsPage Page(SessionState state, DateTimeOffset now, bool hidden = false)
+    /// <param name="marked">The pull requests picked out together, as
+    /// <see cref="MonitorSession.MarkedPullRequests"/> gives them, which the footer counts too.</param>
+    public static BuildsPage Page(SessionState state, DateTimeOffset now, ImmutableArray<PullRequest> marked, bool hidden)
     {
         var shown = PullRequestList.Shown(state);
         var header = Header(state, shown);
@@ -37,7 +39,6 @@ static class PullRequestScreen
         var visible = rows.Skip(top).Take(body).ToList();
         var composed = new List<BuildRow>(visible.Count);
         // Every row picked out together draws as selected, as the builds' do.
-        var marked = MonitorSession.MarkedPullRequests(state);
         HashSet<string>? urls = null;
         if (!marked.IsEmpty)
         {

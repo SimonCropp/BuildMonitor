@@ -19,7 +19,7 @@ Test reads the user, then the project listing polling reads, of the group where 
 
 ## Rows
 
-One per project, showing its latest pipeline on the project's default branch, which the project listing names. Merge request pipelines show the merge request number and link to it. A merge request pipeline's ref is the merge request's, so it is shown on the branch it came from instead, which GraphQL names, as `namespace:branch` when that is in a fork; over REST, which names neither, it is shown as `merge-requests/n`.
+One per project, showing its latest pipeline on the project's default branch, which the project listing names. Merge request pipelines show the merge request number and link to it. A merge request pipeline's ref is the merge request's, so it is shown on the branch it came from instead, as `namespace:branch` when that is in a fork. GraphQL names it; over REST, which names neither, the merge request is asked for once, and its source project too when that is a fork, and what GraphQL named is used without asking, so a row does not move to another branch when the connection goes from one to the other. A merge request that cannot be read, or one from a fork the token cannot see, is shown as `merge-requests/n`.
 
 A failed branch whose merge request has been merged or closed, or which has been deleted, loses its row (see [the window](../tray.md#the-window)). The connection asks its server: a merge request for its state, and any other branch whether it, or a tag of its name, is still there, and then whether the project is, since GitLab answers a project the token cannot see with the same 404 as a missing branch. A merge request found open or a branch found there is asked about again after ten minutes. Merged, closed or deleted is not asked again, unless the branch builds again.
 
@@ -40,7 +40,9 @@ The countdown comes from the median of the project's last ten successful pipelin
 
 ## Polling
 
-The pipelines of fifty projects at a time come from one GraphQL request, instead of a request per project and another per running pipeline, so the whole connection is fetched on one schedule (see [Poll intervals](../options.md#poll-intervals)). A project GraphQL leaves out of its answer is fetched over REST, eight projects at a time. A server whose GraphQL fails is fetched over REST for an hour before GraphQL is asked again. GitLab.com allows 2,000 authenticated requests a minute, and counts a 304 as one.
+The pipelines of fifty projects at a time come from one GraphQL request, instead of a request per project and another per running pipeline, so the whole connection is fetched on one schedule (see [Poll intervals](../options.md#poll-intervals)). A project GraphQL leaves out of its answer is fetched over REST, eight projects at a time. A server without GraphQL, which answers it with a 404 or with something that is not JSON, or one that refuses the query outright, as a GitLab without one of its fields does, is fetched over REST for an hour before GraphQL is asked again. A query that ran into an error on the way, as one that times out does, is fetched over REST for that poll only, and a request that gets no answer fails the poll, as a REST one would. GitLab.com allows 2,000 authenticated requests a minute, and counts a 304 as one.
+
+The project listing is read a hundred at a time, to its last page or to two thousand projects, past which the rest are left out and the log says so; entering a group watches fewer.
 
 Each project's last five pipelines can all be merge requests'. A project left without one on its default branch is asked over REST for its newest pipeline on that ref, which leaves out the merge request pipelines; one with none since the [history cutoff](../options.md#show-builds-from-the-last-days) is not asked again for an hour.
 

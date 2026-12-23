@@ -41,9 +41,21 @@ sealed class Poller(
         {
             if (pollers.TryGetValue(connection.Id, out var existing))
             {
-                // A changed interval or filter applies from the next plan, not after the current sleep.
-                existing.Wake();
-                continue;
+                if (!existing.Ended ||
+                    cancel.IsCancellationRequested)
+                {
+                    // A changed interval or filter applies from the next plan, not after the current
+                    // sleep, and a change to what discovery depends on, such as the server or the
+                    // scope, rediscovers in that cycle.
+                    existing.Wake();
+                    continue;
+                }
+
+                // Its loop ended without being stopped, which only something it could not handle
+                // does. Woken, it heard nothing, and the connection kept its last rows unpolled
+                // until the app was started again.
+                Log.Warning(existing.Fault, "Polling {Connection} had stopped; starting it again", connection.Name);
+                pollers.TryRemove(new(connection.Id, existing));
             }
 
             var poller = new ConnectionPoller(connection.Id, host, secrets, history, handler, refresher, clock, identities);
@@ -90,50 +102,91 @@ sealed class Poller(
 
     public async Task Retry(Build build, Cancel token)
     {
-        var connection = Connection(build.ConnectionId);
-        await Providers.Get(connection.ProviderId).Retry(Context(connection), build, token);
+        await SignedIn(build, token, (provider, context) => provider.Retry(context, build, token));
         Nudge(build);
     }
 
     public async Task Cancel(Build build, Cancel token)
     {
-        var connection = Connection(build.ConnectionId);
-        await Providers.Get(connection.ProviderId).Cancel(Context(connection), build, token);
+        await SignedIn(build, token, (provider, context) => provider.Cancel(context, build, token));
         Nudge(build);
     }
 
     public async Task RunNext(Build build, Cancel token)
     {
-        var connection = Connection(build.ConnectionId);
-        await Providers.Get(connection.ProviderId).RunNext(Context(connection), build, token);
+        await SignedIn(build, token, (provider, context) => provider.RunNext(context, build, token));
         Nudge(build);
     }
 
-    public Task<string> FetchLog(Build build, Cancel token)
-    {
-        var connection = Connection(build.ConnectionId);
-        return Providers.Get(connection.ProviderId).FetchLog(Context(connection), build, token);
-    }
+    public Task<string> FetchLog(Build build, Cancel token) =>
+        SignedIn(build, token, (provider, context) => provider.FetchLog(context, build, token));
 
     /// <summary>
     /// Runs <paramref name="work"/> against the provider and a context for the build's connection.
     /// Collecting artifacts is a listing and then a download each, and one context for all of them
     /// costs one client rather than one per file.
     /// </summary>
-    public Task<T> WithProvider<T>(Build build, Func<IProvider, ProviderContext, Task<T>> work)
-    {
-        var connection = Connection(build.ConnectionId);
-        return work(Providers.Get(connection.ProviderId), Context(connection));
-    }
+    public Task<T> WithProvider<T>(Build build, Func<IProvider, ProviderContext, Task<T>> work) =>
+        SignedIn(build, CancellationToken.None, work);
 
     /// <summary>
     /// <see cref="WithProvider{T}"/> for work that answers nothing, so a caller that only writes
     /// files does not have to invent a return value for it.
     /// </summary>
-    public Task WithProvider(Build build, Func<IProvider, ProviderContext, Task> work)
+    public Task WithProvider(Build build, Func<IProvider, ProviderContext, Task> work) =>
+        SignedIn(build, CancellationToken.None, work);
+
+    /// <summary>
+    /// Runs <paramref name="work"/> for the build's connection, and once more after refreshing its
+    /// sign in when the service refuses the credential, as a poll cycle does. A retry, a cancel or a
+    /// log read never refreshed: an OAuth token that had expired since the last cycle failed each
+    /// of them, worded as a missing permission, until the next poll happened to refresh it.
+    /// </summary>
+    async Task<T> SignedIn<T>(Build build, Cancel cancel, Func<IProvider, ProviderContext, Task<T>> work)
     {
         var connection = Connection(build.ConnectionId);
-        return work(Providers.Get(connection.ProviderId), Context(connection));
+        var provider = Providers.Get(connection.ProviderId);
+        try
+        {
+            return await work(provider, Context(connection));
+        }
+        catch (AuthException exception) when (exception.Status == HttpStatusCode.Unauthorized &&
+                                              refresher is { } signIn)
+        {
+            if (!await TryRefresh(signIn, connection, cancel))
+            {
+                throw;
+            }
+        }
+
+        return await work(provider, Context(connection));
+    }
+
+    Task SignedIn(Build build, Cancel cancel, Func<IProvider, ProviderContext, Task> work) =>
+        SignedIn(
+            build,
+            cancel,
+            async (provider, context) =>
+            {
+                await work(provider, context);
+                return true;
+            });
+
+    /// <summary>
+    /// A refresh that cannot be made, as one timing out, leaves the refusal it was for to be
+    /// reported, which says to sign in again, rather than an error about the token endpoint.
+    /// </summary>
+    static async Task<bool> TryRefresh(TokenRefresher refresher, Connection connection, Cancel cancel)
+    {
+        try
+        {
+            return await refresher.TryRefresh(connection, cancel);
+        }
+        catch (Exception exception) when (!cancel.IsCancellationRequested)
+        {
+            Log.Warning(exception, "Refreshing the sign in of {Connection} failed", connection.Name);
+            return false;
+        }
     }
 
     /// <summary>

@@ -46,23 +46,24 @@ static class OAuthFlows
         IReadOnlyDictionary<string, string> callback;
         try
         {
-            callback = await listener.WaitForCallback(timeout.Token);
+            callback = await listener.WaitForCallback(state, timeout.Token);
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
             return AuthResult.Expired("The browser did not come back within five minutes.");
         }
 
+        // The state first, an error included: one that does not answer this request says nothing
+        // about it, and its description was shown as the reason this sign in failed.
+        if (!LoopbackListener.Answers(callback, state))
+        {
+            return AuthResult.Failed("The response did not match the request.");
+        }
+
         if (callback.TryGetValue("error", out var error))
         {
             callback.TryGetValue("error_description", out var description);
             return AuthResult.Failed(description ?? error);
-        }
-
-        if (!callback.TryGetValue("state", out var returned) ||
-            returned != state)
-        {
-            return AuthResult.Failed("The response did not match the request.");
         }
 
         var form = new Dictionary<string, string>

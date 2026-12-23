@@ -116,6 +116,50 @@ public class RedirectingHandlerTests
     }
 
     /// <summary>
+    /// Hosts alone were compared, so a server that sent its clients from HTTPS down to plain HTTP
+    /// had the credential sent on in the clear.
+    /// </summary>
+    [Test]
+    public async Task TheCredentialIsDroppedOnARedirectDownToHttp()
+    {
+        var fake = new FakeHttpHandler()
+            .Map("GET", "https://ci.example.com/build", "", HttpStatusCode.Found, ("Location", "http://ci.example.com/build"))
+            .Get("http://ci.example.com/build", "{}");
+        using var handler = new RedirectingHandler(fake);
+        using var client = new HttpJson(handler, new("https://ci.example.com/"), AuthScheme.BasicUserToken, "secret", "simon");
+        await client.GetText("build", Cancel.None);
+        await Assert.That(Authorization(fake, 0)).IsNotNull();
+        await Assert.That(Authorization(fake, 1)).IsNull();
+    }
+
+    [Test]
+    public async Task TheCredentialIsDroppedOnARedirectToAnotherPort()
+    {
+        var fake = new FakeHttpHandler()
+            .Map("GET", "https://ci.example.com/build", "", HttpStatusCode.Found, ("Location", "https://ci.example.com:8443/build"))
+            .Get("https://ci.example.com:8443/build", "{}");
+        using var handler = new RedirectingHandler(fake);
+        using var client = new HttpJson(handler, new("https://ci.example.com/"), AuthScheme.BasicUserToken, "secret", "simon");
+        await client.GetText("build", Cancel.None);
+        await Assert.That(Authorization(fake, 1)).IsNull();
+    }
+
+    /// <summary>
+    /// A server reached over plain HTTP that moves its clients up to HTTPS is the same server.
+    /// </summary>
+    [Test]
+    public async Task TheCredentialFollowsARedirectUpToHttps()
+    {
+        var fake = new FakeHttpHandler()
+            .Map("GET", "http://ci.example.com/build", "", HttpStatusCode.MovedPermanently, ("Location", "https://ci.example.com/build"))
+            .Get("https://ci.example.com/build", "{}");
+        using var handler = new RedirectingHandler(fake);
+        using var client = new HttpJson(handler, new("http://ci.example.com/"), AuthScheme.BasicUserToken, "secret", "simon");
+        await client.GetText("build", Cancel.None);
+        await Assert.That(Authorization(fake, 1)).IsEqualTo(Authorization(fake, 0));
+    }
+
+    /// <summary>
     /// What Jenkins answers a stop with. The body is not repeated, which is what every client does
     /// with a 302 and what the service expects.
     /// </summary>

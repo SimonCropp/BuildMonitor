@@ -38,11 +38,11 @@ sealed class OctopusProvider : ProviderBase
         context.Memory.Remove(environmentNames);
         var space = await Space(context, cancel);
         var server = context.Http.BaseAddress.GetLeftPart(UriPartial.Authority);
-        var projects = await context.Http.Get($"{space.Id}/projects?take=100", OctopusContext.Default.OctopusPageOctopusProject, cancel);
+        var projects = await All(context, $"{space.Id}/projects?take={pageSize}", OctopusContext.Default.OctopusPageOctopusProject, _ => _.Id, "projects", cancel);
         var groups = await ProjectGroups(context, space.Id, cancel);
         // The project stands in for the repository. The space did before, and grouped every finished
         // deployment in it under the space's name.
-        return projects.Items
+        return projects
             .Select(_ => new Pipeline(
                 _.Id,
                 _.Name,
@@ -51,6 +51,67 @@ sealed class OctopusProvider : ProviderBase
                 $"{server}{_.Links?.Web ?? ""}",
                 ProjectGroup: Named(groups, _.ProjectGroupId)))
             .ToList();
+    }
+
+    const int pageSize = 100;
+
+    /// <summary>
+    /// The most pages of a listing read. One page was all discovery read, and a space of a hundred
+    /// and forty projects showed the first hundred and nothing of the rest. Past this a listing is
+    /// cut, and says so in the log.
+    /// </summary>
+    const int maxPages = 20;
+
+    /// <summary>
+    /// Every page of a listing whose address asks for <see cref="pageSize"/>, up to
+    /// <see cref="maxPages"/>. The first page's address is the listing's own, as it was before there
+    /// were others. An item is kept once: one created between two requests moves the rest down a
+    /// place, and lists the last of a page again at the top of the next.
+    /// </summary>
+    static async Task<List<T>> All<T>(ProviderContext context, string listing, JsonTypeInfo<OctopusPage<T>> info, Func<T, string> id, string what, Cancel cancel)
+    {
+        var all = new List<T>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var read = 0;
+        for (var page = 0; page < maxPages; page++)
+        {
+            var path = listing;
+            if (read > 0)
+            {
+                path = $"{listing}&skip={read}";
+            }
+
+            var found = await context.Http.Get(path, info, cancel);
+            all.AddRange(found.Items.Where(_ => seen.Add(id(_))));
+            read += found.Items.Count;
+            if (Last(found, read, pageSize))
+            {
+                return all;
+            }
+        }
+
+        Log.Warning("{Connection} lists more than {Count} Octopus {What}; only those are read", context.Connection.Name, all.Count, what);
+        return all;
+    }
+
+    /// <summary>
+    /// Whether a page asked for <paramref name="take"/> was the listing's last, once
+    /// <paramref name="read"/> items have come back in all: by the total, where the server sends one,
+    /// and otherwise by a page that came back short.
+    /// </summary>
+    static bool Last<T>(OctopusPage<T> page, int read, int take)
+    {
+        if (page.Items.Count == 0)
+        {
+            return true;
+        }
+
+        if (page.TotalResults is { } total)
+        {
+            return read >= total;
+        }
+
+        return page.Items.Count < take;
     }
 
     /// <summary>
@@ -67,8 +128,8 @@ sealed class OctopusProvider : ProviderBase
     {
         try
         {
-            var groups = await context.Http.Get($"{spaceId}/projectgroups?take=100", OctopusContext.Default.OctopusPageOctopusProjectGroup, cancel);
-            return groups.Items.ToDictionary(_ => _.Id, _ => _.Name);
+            var groups = await All(context, $"{spaceId}/projectgroups?take={pageSize}", OctopusContext.Default.OctopusPageOctopusProjectGroup, _ => _.Id, "project groups", cancel);
+            return groups.ToDictionary(_ => _.Id, _ => _.Name);
         }
         catch (HttpRequestException exception)
         {
@@ -94,11 +155,11 @@ sealed class OctopusProvider : ProviderBase
 
     static async Task<OctopusSpace> Space(ProviderContext context, Cancel cancel)
     {
-        var spaces = await context.Http.Get("spaces?take=100", OctopusContext.Default.OctopusPageOctopusSpace, cancel);
+        var spaces = await All(context, $"spaces?take={pageSize}", OctopusContext.Default.OctopusPageOctopusSpace, _ => _.Id, "spaces", cancel);
         var wanted = context.Scope("space");
         var space = wanted.Length == 0
-            ? spaces.Items.FirstOrDefault(_ => _.IsDefault) ?? spaces.Items.FirstOrDefault()
-            : spaces.Items.FirstOrDefault(_ => string.Equals(_.Name, wanted, StringComparison.OrdinalIgnoreCase) || _.Id == wanted);
+            ? spaces.FirstOrDefault(_ => _.IsDefault) ?? spaces.FirstOrDefault()
+            : spaces.FirstOrDefault(_ => string.Equals(_.Name, wanted, StringComparison.OrdinalIgnoreCase) || _.Id == wanted);
         return space ?? throw new InvalidOperationException(wanted.Length == 0 ? "No spaces" : $"No space named {wanted}");
     }
 
@@ -209,43 +270,24 @@ sealed class OctopusProvider : ProviderBase
     static async Task<IReadOnlyList<Build>> Separately(ProviderContext context, string spaceId, IReadOnlyList<Pipeline> pipelines, int perPipeline, Cancel cancel)
     {
         var server = context.Http.BaseAddress.GetLeftPart(UriPartial.Authority);
-        var byProject = pipelines.ToDictionary(_ => _.Id);
         var environments = await Environments(context, spaceId, cancel);
         var grants = CancelGrants(context, spaceId);
-        var take = Math.Min(100, perPipeline * pipelines.Count);
-        var deployments = await context.Http.Get($"{spaceId}/deployments?take={take}", OctopusContext.Default.OctopusPageOctopusDeployment, cancel);
+        var take = Math.Min(pageSize, perPipeline * pipelines.Count);
+        var chosen = await Deployments(context, spaceId, pipelines, perPipeline, take, cancel);
         var tasks = await context.Http.Get($"{spaceId}/tasks?take={take}&name=Deploy", OctopusContext.Default.OctopusPageOctopusTask, cancel);
         var byTask = tasks.Items.ToDictionary(_ => _.Id);
 
-        var chosen = new List<(Pipeline Pipeline, OctopusDeployment Deployment)>();
-        var taken = new Dictionary<string, int>();
-        foreach (var deployment in deployments.Items)
-        {
-            if (!byProject.TryGetValue(deployment.ProjectId, out var pipeline))
-            {
-                continue;
-            }
-
-            taken.TryGetValue(deployment.ProjectId, out var soFar);
-            if (soFar >= perPipeline)
-            {
-                continue;
-            }
-
-            taken[deployment.ProjectId] = soFar + 1;
-            chosen.Add((pipeline, deployment));
-        }
-
         // Together, where each was a request of its own, and from the space: a route without it
-        // reads the default space only.
+        // reads the default space only. Fifty ids at a time, which keeps the address short however
+        // many pages of deployments were read.
         var missing = chosen
             .Select(_ => _.Deployment.TaskId)
             .Where(_ => !byTask.ContainsKey(_))
             .Distinct()
             .ToList();
-        if (missing.Count > 0)
+        foreach (var ids in missing.Chunk(taskIdsPerRequest))
         {
-            var fetched = await context.Http.Get($"{spaceId}/tasks?ids={string.Join(',', missing)}&take={missing.Count}", OctopusContext.Default.OctopusPageOctopusTask, cancel);
+            var fetched = await context.Http.Get($"{spaceId}/tasks?ids={string.Join(',', ids)}&take={ids.Length}", OctopusContext.Default.OctopusPageOctopusTask, cancel);
             foreach (var task in fetched.Items)
             {
                 byTask[task.Id] = task;
@@ -272,6 +314,79 @@ sealed class OctopusProvider : ProviderBase
 
         return builds;
     }
+
+    const int taskIdsPerRequest = 50;
+
+    /// <summary>
+    /// The most pages of the space's deployments read for one fetch, past the first.
+    /// </summary>
+    const int maxDeploymentPages = 10;
+
+    /// <summary>
+    /// Up to <paramref name="perPipeline"/> of each project's newest deployments, from the space's
+    /// listing, newest first. One page of at most a hundred was all that was read, shared by every
+    /// project, so a space of fifty projects asked for five each got the hundred newest deployments,
+    /// which a project deploying to many environments could fill on its own, and the rest showed
+    /// nothing. Pages are read until every project has its share, the listing runs out, a page
+    /// reaches back past the history cutoff, or <see cref="maxDeploymentPages"/> more have been read.
+    /// The first page's address is the one it always was, and the rest ask for a whole page each.
+    /// </summary>
+    static async Task<List<(Pipeline Pipeline, OctopusDeployment Deployment)>> Deployments(ProviderContext context, string spaceId, IReadOnlyList<Pipeline> pipelines, int perPipeline, int take, Cancel cancel)
+    {
+        var byProject = pipelines.ToDictionary(_ => _.Id);
+        var chosen = new List<(Pipeline Pipeline, OctopusDeployment Deployment)>();
+        var taken = new Dictionary<string, int>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var read = 0;
+        for (var page = 0; page <= maxDeploymentPages; page++)
+        {
+            var asked = take;
+            var path = $"{spaceId}/deployments?take={take}";
+            if (read > 0)
+            {
+                asked = pageSize;
+                path = $"{spaceId}/deployments?take={pageSize}&skip={read}";
+            }
+
+            var found = await context.Http.Get(path, OctopusContext.Default.OctopusPageOctopusDeployment, cancel);
+            read += found.Items.Count;
+            foreach (var deployment in found.Items)
+            {
+                if (!seen.Add(deployment.Id) ||
+                    !byProject.TryGetValue(deployment.ProjectId, out var pipeline))
+                {
+                    continue;
+                }
+
+                taken.TryGetValue(deployment.ProjectId, out var soFar);
+                if (soFar >= perPipeline)
+                {
+                    continue;
+                }
+
+                taken[deployment.ProjectId] = soFar + 1;
+                chosen.Add((pipeline, deployment));
+            }
+
+            if (Last(found, read, asked) ||
+                byProject.Keys.All(_ => taken.GetValueOrDefault(_) >= perPipeline) ||
+                PastCutoff(found.Items, context.Since))
+            {
+                return chosen;
+            }
+        }
+
+        return chosen;
+    }
+
+    /// <summary>
+    /// Whether a page of deployments, newest first, reaches back before <paramref name="since"/>, so
+    /// the pages after it hold none the history would show.
+    /// </summary>
+    static bool PastCutoff(List<OctopusDeployment> deployments, DateTimeOffset? since) =>
+        since is { } cutoff &&
+        deployments is [.., {Created: { } oldest}] &&
+        oldest < cutoff;
 
     /// <summary>
     /// The space's environment names by id, read once until the projects are listed again. Read

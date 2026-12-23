@@ -34,6 +34,8 @@ sealed class RowsCanvas : Control
     const int tipDuration = 20000;
     // Clear of the pointer, so the text is not under the hand that asked for it.
     const int tipOffset = 18;
+    // Three rows to a notch of the wheel, whose delta is 120.
+    const int wheelPerRow = 40;
     // The flags that decide how wide a run of the detail is, which it is both measured and drawn
     // with. Without padding, so each run starts where the text before it ended.
     const TextFormatFlags runWidthFlags = TextFormatFlags.NoPrefix |
@@ -126,6 +128,15 @@ sealed class RowsCanvas : Control
     int clickedMenuItem = -1;
     bool menuClosed;
     int scrollDelta;
+
+    /// <summary>
+    /// What the wheel turned that has yet to make a whole row. A precision touchpad or a smooth
+    /// wheel sends deltas far under a notch, and each was divided on its own, so a slow scroll
+    /// rounded every one of them to nothing and the rows never moved. Kept rather than cleared by
+    /// the drain, as <see cref="PaletteScrollBar"/> keeps its own.
+    /// </summary>
+    int wheel;
+
     // Where the pointer is rather than something it did, so it is reported every frame and not
     // cleared by the drain. Polling holds the rows still while it is on a button. See
     // SessionState.HoldsRows.
@@ -402,8 +413,8 @@ sealed class RowsCanvas : Control
             return;
         }
 
-        var y = Math.Min(Height, (overlay.Row + 1) * RowHeight);
-        contextMenu.Show(this, new(LogicalToDeviceUnits(padding + 20), y));
+        var below = Math.Min(Height, (overlay.Row + 1) * RowHeight);
+        contextMenu.Show(this, new(LogicalToDeviceUnits(padding + 20), below));
     }
 
     public MonitorInput Drain()
@@ -491,14 +502,14 @@ sealed class RowsCanvas : Control
         {
             var gap = LogicalToDeviceUnits(padding);
             var spinner = LogicalToDeviceUnits(spinnerSize);
-            var x = gap;
+            var left = gap;
             if (page.Loading)
             {
-                DrawSpinner(graphics, new(x, gap + (RowHeight - spinner) / 2, spinner, spinner));
-                x += spinner + gap;
+                DrawSpinner(graphics, new(left, gap + (RowHeight - spinner) / 2, spinner, spinner));
+                left += spinner + gap;
             }
 
-            TextRenderer.DrawText(graphics, page.Empty, Font, new Rectangle(x, gap, Width - x - gap, RowHeight), Palette.Dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(graphics, page.Empty, Font, new Rectangle(left, gap, Width - left - gap, RowHeight), Palette.Dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             return false;
         }
 
@@ -732,18 +743,18 @@ sealed class RowsCanvas : Control
         }
 
         var gap = LogicalToDeviceUnits(padding);
-        var x = bounds.Height + gap;
+        var left = bounds.Height + gap;
         var centreY = bounds.Top + bounds.Height / 2;
         var timingWidth = TimingWidth();
 
-        DrawName(graphics, row, index, x, bounds, layout.Name, markWidth);
-        x += layout.Name + gap;
+        DrawName(graphics, row, index, left, bounds, layout.Name, markWidth);
+        left += layout.Name + gap;
         // The second of the row's two marks leads the second cell, beside the pipeline, so a
         // group's members, whose first cell is empty, still show which service each one came from.
         if (row.DetailIcon.Length > 0)
         {
             var side = LogoSize;
-            var iconBounds = new Rectangle(x, centreY - side / 2, side, side);
+            var iconBounds = new Rectangle(left, centreY - side / 2, side, side);
             // Hit tested like a chip, so the mark shows the hand and opens what it stands for
             // rather than selecting the row. Only where one was drawn: a picture that is not there
             // is not something to aim at.
@@ -754,34 +765,34 @@ sealed class RowsCanvas : Control
             }
         }
 
-        DrawDetail(graphics, row, index, x + iconWidth, bounds, layout.Detail - iconWidth);
-        x += layout.Detail + gap;
+        DrawDetail(graphics, row, index, left + iconWidth, bounds, layout.Detail - iconWidth);
+        left += layout.Detail + gap;
 
         if (layout.Bar > 0)
         {
             if (row.Progress >= 0)
             {
                 var trackHeight = LogicalToDeviceUnits(8);
-                var track = new Rectangle(x, centreY - trackHeight / 2, layout.Bar, trackHeight);
+                var track = new Rectangle(left, centreY - trackHeight / 2, layout.Bar, trackHeight);
                 using var trackBrush = new SolidBrush(Palette.BarTrack);
                 graphics.FillRectangle(trackBrush, track);
                 using var fillBrush = new SolidBrush(Palette.Status(BuildStatus.Running));
                 graphics.FillRectangle(fillBrush, new(track.Left, track.Top, (int) (track.Width * row.Progress), track.Height));
             }
 
-            x += layout.Bar + gap;
+            left += layout.Bar + gap;
         }
 
-        Draw(graphics, row.Timing, Font, x, bounds, timingWidth, Palette.Dim);
-        Tip(index, new(x, bounds.Top, timingWidth, bounds.Height), row.Tooltip(RowPart.Timing));
-        x += timingWidth + gap;
+        Draw(graphics, row.Timing, Font, left, bounds, timingWidth, Palette.Dim);
+        Tip(index, new(left, bounds.Top, timingWidth, bounds.Height), row.Tooltip(RowPart.Timing));
+        left += timingWidth + gap;
         if (layout.Author > 0)
         {
-            Draw(graphics, row.Author, Font, x, bounds, layout.Author, Palette.Text);
-            x += layout.Author + gap;
+            Draw(graphics, row.Author, Font, left, bounds, layout.Author, Palette.Text);
+            left += layout.Author + gap;
         }
 
-        DrawChips(graphics, row, index, x, x + layout.Chips, centreY);
+        DrawChips(graphics, row, index, left, left + layout.Chips, centreY);
     }
 
     /// <summary>
@@ -1336,7 +1347,10 @@ sealed class RowsCanvas : Control
     {
         // The rows are about to move out from under it.
         HideTip();
-        scrollDelta -= args.Delta / 40;
+        wheel += args.Delta;
+        var rows = wheel / wheelPerRow;
+        wheel -= rows * wheelPerRow;
+        scrollDelta -= rows;
         base.OnMouseWheel(args);
     }
 

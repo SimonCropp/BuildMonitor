@@ -61,7 +61,12 @@ readonly record struct MonitorInput(
     // The list every row index above, the wheel and ScrollTo refer to, or null for the active one.
     // Side by side, a click in a list focuses it, and the wheel scrolls the list under the pointer
     // without taking the keyboard from the other. A head that draws one list leaves it null.
-    Pane? Pane = null)
+    Pane? Pane = null,
+    // The command of the footer button at ClickedButton, as the screen the click landed on drew it,
+    // stamped by the loop rather than a head, which knows the slot and not what it said. The footer
+    // can change under a click with no input at all, so the slot alone is not what was clicked.
+    // Null where nothing says, as in a test, and the slot is read against the state.
+    CommandKind? ClickedButtonCommand = null)
 {
     /// <summary>
     /// Whether anything happened at all, which is what decides whether the status line's last

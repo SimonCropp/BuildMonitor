@@ -41,4 +41,31 @@ public class RateHeadersTests
     [Test]
     public async Task NoHeadersSayNothing() =>
         await Assert.That(RateHeaders.Read(Headers(), now)).IsEqualTo(RateObservation.None);
+
+    /// <summary>
+    /// Only GitHub's buckets other than core, which it names with X-RateLimit-Used beside them.
+    /// Azure DevOps names its threshold in X-RateLimit-Resource for people to read, and that is the
+    /// connection's one limit.
+    /// </summary>
+    [Test]
+    [Arguments("search", true, true)]
+    [Arguments("graphql", true, true)]
+    [Arguments("core", true, false)]
+    [Arguments("ATCPU", false, false)]
+    [Arguments(null, true, false)]
+    public async Task ASeparateLimitIsOneOfGitHubsOtherBuckets(string? resource, bool used, bool separate)
+    {
+        List<(string Name, string Value)> values = [("X-RateLimit-Remaining", "29")];
+        if (resource is not null)
+        {
+            values.Add(("X-RateLimit-Resource", resource));
+        }
+
+        if (used)
+        {
+            values.Add(("X-RateLimit-Used", "1"));
+        }
+
+        await Assert.That(RateHeaders.SeparateLimit(Headers(values.ToArray()))).IsEqualTo(separate);
+    }
 }

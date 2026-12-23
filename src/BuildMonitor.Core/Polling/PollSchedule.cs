@@ -97,6 +97,7 @@ static class PollSchedule
             : int.MaxValue;
         var fetch = ImmutableArray.CreateBuilder<PollGroup>();
         var deferred = ImmutableArray.CreateBuilder<string>();
+        var held = new HashSet<int>();
         foreach (var index in ordered)
         {
             if (fetch.Count < allowance)
@@ -106,13 +107,11 @@ static class PollSchedule
             else
             {
                 deferred.Add(input.Groups[index].Key);
+                held.Add(index);
             }
         }
 
         var planned = due.ToHashSet();
-        // The early groups still count toward the wake. The poller wakes by a plan it makes after
-        // fetching, which fetches nothing itself, so when a group falls due right then, groups
-        // riding along with it would otherwise be passed over and wait out whatever came next.
         if (fetch.Count > 0 &&
             fetch.Count < allowance &&
             Pressure(input.Rate, now) <= 1)
@@ -128,10 +127,15 @@ static class PollSchedule
             }
         }
 
+        // Every group counts toward the wake, the due and the early with the rest, but not one the
+        // quota held back, which the next token below wakes for instead. The poller wakes by a plan
+        // it makes after its cycle, which fetches nothing itself, so a group due in that plan, such
+        // as a running build whose finish window opened while the cycle ran, was fetched by nobody
+        // and waited for whatever group came due next, minutes later on an idle cap.
         DateTimeOffset? wake = null;
         for (var index = 0; index < plans.Count; index++)
         {
-            if (!planned.Contains(index))
+            if (!held.Contains(index))
             {
                 wake = Earliest(wake, plans[index].DueAt);
             }
@@ -502,16 +506,17 @@ static class PollSchedule
         return builder.ToString();
     }
 
-    static RequestQuota? Effective(ScheduleInput input)
+    static RequestQuota? Effective(ScheduleInput input) =>
+        Effective(input.Quota, input.Rate);
+
+    /// <summary>
+    /// The quota a bucket fills at: the provider's, or for one that learns it, the limit the
+    /// service last reported.
+    /// </summary>
+    public static RequestQuota? Effective(RequestQuota? quota, RateState rate)
     {
-        if (input is
-            {
-                Quota:
-                {
-                    LearnLimit: true
-                } quota,
-                Rate.Limit: > 0 and var limit
-            })
+        if (quota is {LearnLimit: true} &&
+            rate.Limit is > 0 and var limit)
         {
             return quota with
             {
@@ -519,7 +524,7 @@ static class PollSchedule
             };
         }
 
-        return input.Quota;
+        return quota;
     }
 
     static string Span(TimeSpan span)

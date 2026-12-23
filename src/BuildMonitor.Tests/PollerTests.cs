@@ -66,6 +66,23 @@
         await Assert.That(history.Median("gh/VerifyTests/DiffEngine/10")).IsEqualTo(TimeSpan.FromMinutes(3));
     }
 
+    [Test]
+    public async Task ADurationIsRecordedOnceAcrossARestart()
+    {
+        var (host, secrets, history) = Setup();
+        await new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, history, GitHubHandler(), null, () => Fixtures.Now).PollOnce(Cancel.None);
+        using var path = new TempFile();
+        history.Save(path);
+
+        // The app started again: its history read back, and a poller that has recorded nothing.
+        var restarted = DurationHistory.Load(path);
+        await new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, restarted, GitHubHandler(), null, () => Fixtures.Now).PollOnce(Cancel.None);
+        restarted.Record("gh/VerifyTests/DiffEngine/10", TimeSpan.FromMinutes(1));
+
+        // The median of 5 and 1. Recorded again on each start, the run counted twice, and its 5 won.
+        await Assert.That(restarted.Median("gh/VerifyTests/DiffEngine/10")).IsEqualTo(TimeSpan.FromMinutes(3));
+    }
+
     const string successesUrl = "https://api.github.com/repos/VerifyTests/DiffEngine/actions/workflows/10/runs?status=success&per_page=10";
 
     static FakeHttpHandler RunningWithoutAPass() =>
@@ -237,6 +254,102 @@
         var health = await poller.PollOnce(Cancel.None);
         await Assert.That(health).IsEqualTo(ConnectionHealth.Error);
         await Assert.That(host.State.Connection(Fixtures.GitHub.Id)!.Error).Contains("500");
+    }
+
+    [Test]
+    public async Task ASecretStoreThatCannotBeReadFailsTheCycle()
+    {
+        var (host, _, history) = Setup();
+        var secrets = new WatchedSecrets(new InvalidOperationException("The keychain is locked"));
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, history, GitHubHandler(), null);
+
+        var health = await poller.PollOnce(Cancel.None);
+
+        await Assert.That(health).IsEqualTo(ConnectionHealth.Error);
+        await Assert.That(host.State.Connection(Fixtures.GitHub.Id)!.Error).IsEqualTo("The keychain is locked");
+    }
+
+    /// <summary>
+    /// The refresh ran inside the catch for the refusal, whose sibling handlers never see what its
+    /// block throws, so a token endpoint that did not answer ended the connection's loop.
+    /// </summary>
+    [Test]
+    public async Task ARefreshThatTimesOutFailsTheCycle()
+    {
+        var (host, secrets) = SignedIn();
+        var handler = new Intercepting(
+            GitHubHandler(),
+            _ =>
+            {
+                if (_.RequestUri!.Host == "github.com")
+                {
+                    throw new TaskCanceledException();
+                }
+
+                return Refuse(_, "token");
+            });
+        var poller = new ConnectionPoller(refreshable.Id, host, secrets, new(), handler, new(secrets, handler));
+
+        var health = await poller.PollOnce(Cancel.None);
+
+        await Assert.That(health).IsEqualTo(ConnectionHealth.Error);
+    }
+
+    [Test]
+    public async Task ARateLimitAfterARefreshIsRateLimited()
+    {
+        var (host, secrets) = SignedIn();
+        var fake = new FakeHttpHandler()
+            .Map("POST", tokenUrl, """{"access_token":"fresh"}""")
+            .Map("GET", "https://api.github.com/user/repos", "{}", HttpStatusCode.TooManyRequests, ("Retry-After", "600"));
+        var handler = new Intercepting(fake, _ => Refuse(_, "token"));
+        var poller = new ConnectionPoller(refreshable.Id, host, secrets, new(), handler, new(secrets, handler));
+
+        var health = await poller.PollOnce(Cancel.None);
+
+        await Assert.That(health).IsEqualTo(ConnectionHealth.RateLimited);
+        await Assert.That(secrets.Read(SecretKeys.Token(refreshable.Id))).IsEqualTo("fresh");
+    }
+
+    /// <summary>
+    /// A cycle with no credential left the refresh asked for, so the loop ran the next at once,
+    /// and the next, reading the secret store without pause until the app ended.
+    /// </summary>
+    [Test]
+    public async Task ARefreshWithoutACredentialWaitsForAWake()
+    {
+        var (host, _, history) = Setup(withToken: false);
+        var secrets = new WatchedSecrets();
+        await using var poller = new Poller(host, secrets, history, GitHubHandler());
+        poller.Start();
+        await WaitFor(() => host.State.Connection(Fixtures.GitHub.Id)!.Health == ConnectionHealth.NeedsAuth);
+
+        poller.Refresh(Fixtures.GitHub.Id);
+        await WaitFor(() => secrets.Reads >= 2);
+        await Task.Delay(300);
+
+        // One when the loop started and one for the refresh.
+        await Assert.That(secrets.Reads).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ARetryRefusedForAnExpiredSignInRefreshesItAndRetries()
+    {
+        var (host, secrets) = SignedIn();
+        var fake = GitHubHandler()
+            .Map("POST", tokenUrl, """{"access_token":"fresh"}""")
+            .Map("POST", rerun, "", HttpStatusCode.Created);
+        var handler = new Intercepting(fake, _ => Refuse(_, "expired"));
+        await new ConnectionPoller(refreshable.Id, host, secrets, new(), handler, null, () => Fixtures.Now).PollOnce(Cancel.None);
+        var passed = host.State.Builds.Single(_ => _.RunNumber == "1");
+        // Expired since that poll.
+        secrets.Write(SecretKeys.Token(refreshable.Id), "expired");
+        await using var poller = new Poller(host, secrets, new(), handler, new(secrets, handler));
+
+        await poller.Retry(passed, Cancel.None);
+
+        await Assert.That(secrets.Read(SecretKeys.Token(refreshable.Id))).IsEqualTo("fresh");
+        await Assert.That(fake.Requests.Count(_ => _ == $"POST {rerun}")).IsEqualTo(1);
     }
 
     [Test]
@@ -655,6 +768,52 @@
         await Assert.That(handler.Requests).DoesNotContain($"GET {user}");
     }
 
+    [Test]
+    public async Task AnAccountWithNoPipelinesIsNotDiscoveredEveryCycle()
+    {
+        var (host, secrets, history) = Setup();
+        var handler = WithScopes(new FakeHttpHandler().Get(listing, "[]"), "repo");
+        var now = Fixtures.Now;
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, history, handler, null, () => now);
+        await poller.PollOnce(Cancel.None);
+        handler.Requests.Clear();
+
+        now = now.AddSeconds(3);
+        await poller.PollDue(Cancel.None);
+
+        // Discovery asks what the token may do first.
+        await Assert.That(handler.Requests).DoesNotContain($"GET {user}");
+    }
+
+    [Test]
+    public async Task ChangingTheConnectionsScopeDiscoversAtOnce()
+    {
+        var (host, secrets, history) = Setup();
+        const string orgListing = "https://api.github.com/orgs/VerifyTests/repos?per_page=100&sort=pushed&type=all&page=1";
+        var handler = GitHubHandler()
+            .Get(orgListing, """[{"full_name":"VerifyTests/DiffEngine","html_url":"https://github.com/VerifyTests/DiffEngine","archived":false,"disabled":false,"pushed_at":"2099-01-01T00:00:00Z"}]""");
+        var now = Fixtures.Now;
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, history, handler, null, () => now);
+        await poller.PollOnce(Cancel.None);
+        host.Mutate(_ => MonitorSession.ApplySettings(
+            _,
+            _.Settings with
+            {
+                Connections =
+                [
+                    Fixtures.GitHub with
+                    {
+                        Scope = ImmutableDictionary<string, string>.Empty.Add("owner", "VerifyTests")
+                    }
+                ]
+            }));
+
+        now = now.AddSeconds(3);
+        await poller.PollDue(Cancel.None);
+
+        await Assert.That(Fetches(handler, orgListing)).IsEqualTo(1);
+    }
+
     static IEnumerable<string> PipelineIds(SessionHost host) =>
         host.State.Connection(Fixtures.GitHub.Id)!.Pipelines.Select(_ => _.Id);
 
@@ -891,6 +1050,97 @@
         now += TimeSpan.FromSeconds(30);
         await poller.PollOnce(Cancel.None);
         await Assert.That(handler.Requests.Count(_ => _ == $"GET {markingsPullRequest}")).IsEqualTo(1);
+    }
+
+    static readonly Connection refreshable = Fixtures.GitHub with
+    {
+        ClientId = "app",
+        Auth = AuthMethod.Browser
+    };
+
+    const string tokenUrl = "https://github.com/login/oauth/access_token";
+    const string rerun = "https://api.github.com/repos/VerifyTests/DiffEngine/actions/runs/499/rerun";
+
+    /// <summary>
+    /// A connection signed in through the browser, whose token can be refreshed.
+    /// </summary>
+    static (SessionHost Host, MemorySecretStore Secrets) SignedIn()
+    {
+        var host = new SessionHost(SessionState.Start(new()
+        {
+            Connections = [refreshable],
+            ShowPullRequests = false
+        }));
+        var secrets = new MemorySecretStore();
+        secrets.Write(SecretKeys.Token(refreshable.Id), "token");
+        secrets.Write(SecretKeys.Refresh(refreshable.Id), "refresh");
+        return (host, secrets);
+    }
+
+    /// <summary>
+    /// GitHub refusing <paramref name="token"/>, as it does one that has expired.
+    /// </summary>
+    static HttpResponseMessage? Refuse(HttpRequestMessage request, string token)
+    {
+        if (request.RequestUri!.Host != "api.github.com" ||
+            request.Headers.Authorization?.Parameter != token)
+        {
+            return null;
+        }
+
+        return new(HttpStatusCode.Unauthorized)
+        {
+            Content = new StringContent("""{"message":"Bad credentials"}""")
+        };
+    }
+
+    /// <summary>
+    /// Answers what <paramref name="answer"/> answers and passes the rest on, so a test can refuse
+    /// one token, or have a request fail outright, over canned responses.
+    /// </summary>
+    sealed class Intercepting(HttpMessageHandler inner, Func<HttpRequestMessage, HttpResponseMessage?> answer) :
+        DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, Cancel cancel)
+        {
+            if (answer(request) is not { } response)
+            {
+                return base.SendAsync(request, cancel);
+            }
+
+            response.RequestMessage = request;
+            return Task.FromResult(response);
+        }
+    }
+
+    /// <summary>
+    /// A store with no credential, or one that cannot be read at all, as a locked keychain, that
+    /// counts how often it is asked.
+    /// </summary>
+    sealed class WatchedSecrets(Exception? failure = null) : ISecretStore
+    {
+        int reads;
+
+        public int Reads => Volatile.Read(ref reads);
+
+        public string? Read(string key)
+        {
+            Interlocked.Increment(ref reads);
+            if (failure is not null)
+            {
+                throw failure;
+            }
+
+            return null;
+        }
+
+        public void Write(string key, string value)
+        {
+        }
+
+        public void Delete(string key)
+        {
+        }
     }
 
     static async Task WaitFor(Func<bool> condition)

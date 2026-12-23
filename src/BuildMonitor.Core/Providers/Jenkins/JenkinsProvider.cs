@@ -57,7 +57,7 @@ sealed class JenkinsProvider : ProviderBase
             {
                 // Deeper than the one request reached; ask the folder itself.
                 var children = job.Jobs is null
-                    ? await context.Http.Get($"{job.Url}api/json?tree={Tree(jobFields, treeDepth)}", JenkinsContext.Default.JenkinsNode, cancel)
+                    ? await context.Http.Get($"{Own(context, job.Url)}api/json?tree={Tree(jobFields, treeDepth)}", JenkinsContext.Default.JenkinsNode, cancel)
                     : job;
                 await Walk(context, children, [..path, name], IsMultibranch(job.Class) ? job : null, pipelines, cancel);
                 continue;
@@ -162,7 +162,7 @@ sealed class JenkinsProvider : ProviderBase
             var fields = $"{buildFields},{actions}";
             // A job deleted since discovery answers with a 404, which would fail the whole fetch;
             // it has no builds until the next discovery drops it.
-            var job = await GetOrNone(context, $"{pipeline.Url}api/json?tree=builds[{fields}]{{0,{perPipeline}}},lastBuild[number,estimatedDuration],inQueue,queueItem[id,inQueueSince]", JenkinsContext.Default.JenkinsJob, cancel);
+            var job = await GetOrNone(context, $"{Own(context, pipeline.Url)}api/json?tree=builds[{fields}]{{0,{perPipeline}}},lastBuild[number,estimatedDuration],inQueue,queueItem[id,inQueueSince]", JenkinsContext.Default.JenkinsJob, cancel);
             if (job is null)
             {
                 continue;
@@ -335,7 +335,7 @@ sealed class JenkinsProvider : ProviderBase
 
     public override async Task Retry(ProviderContext context, Build build, Cancel cancel)
     {
-        var jobUrl = Split(build)[0];
+        var jobUrl = Own(context, Split(build)[0]);
         var crumb = await Crumb(context, cancel);
         var status = await Post(context, $"{jobUrl}build", crumb, cancel);
         if (status == HttpStatusCode.BadRequest)
@@ -356,7 +356,7 @@ sealed class JenkinsProvider : ProviderBase
         var crumb = await Crumb(context, cancel);
         var path = parts[1].StartsWith("queue:", StringComparison.Ordinal)
             ? $"queue/cancelItem?id={parts[1][6..]}"
-            : $"{parts[0]}{parts[1]}/stop";
+            : $"{Own(context, parts[0])}{parts[1]}/stop";
         var status = await Post(context, path, crumb, cancel);
         if (status is not (HttpStatusCode.OK or HttpStatusCode.Found or HttpStatusCode.NoContent))
         {
@@ -371,7 +371,7 @@ sealed class JenkinsProvider : ProviderBase
     public override Task<string> FetchLog(ProviderContext context, Build build, Cancel cancel)
     {
         var parts = Split(build);
-        return context.Http.GetLog($"{parts[0]}{parts[1]}/consoleText", cancel);
+        return context.Http.GetLog($"{Own(context, parts[0])}{parts[1]}/consoleText", cancel);
     }
 
     /// <summary>
@@ -387,7 +387,7 @@ sealed class JenkinsProvider : ProviderBase
     {
         var parts = Split(build);
         var listed = await context.Http.Get(
-            $"{parts[0]}{parts[1]}/api/json?tree=artifacts[fileName,relativePath]",
+            $"{Own(context, parts[0])}{parts[1]}/api/json?tree=artifacts[fileName,relativePath]",
             JenkinsContext.Default.JenkinsArtifacts,
             cancel);
         return listed.Artifacts
@@ -400,8 +400,16 @@ sealed class JenkinsProvider : ProviderBase
     public override Task<long> DownloadArtifact(ProviderContext context, Build build, BuildArtifact artifact, Stream destination, long maxBytes, Cancel cancel)
     {
         var parts = Split(build);
-        return context.Http.Download($"{parts[0]}{parts[1]}/artifact/{EncodePath(artifact.Id)}", destination, maxBytes, cancel);
+        return context.Http.Download($"{Own(context, parts[0])}{parts[1]}/artifact/{EncodePath(artifact.Id)}", destination, maxBytes, cancel);
     }
+
+    /// <summary>
+    /// A URL Jenkins reported, moved onto the address the connection names, since Jenkins writes
+    /// them from its configured root URL: see <see cref="OwnOrigin"/>. Only what is requested is
+    /// moved. A job's id is the URL as reported, and it keys everything kept about the job.
+    /// </summary>
+    static string Own(ProviderContext context, string reported) =>
+        OwnOrigin.Rebase(context.Http.BaseAddress, reported);
 
     static Task<HttpStatusCode> Post(ProviderContext context, string path, JenkinsCrumb? crumb, Cancel cancel)
     {

@@ -19,9 +19,14 @@ sealed class LocalRepoWatcher : IDisposable
     TimeSpan settle;
     Lock gate = new();
     List<FileSystemWatcher> watchers = [];
+    // The folders the watchers were opened on, which a scan compares its own with.
+    List<string> armed = [];
     Timer debounce;
     Timer periodic;
     string? root;
+    bool busy;
+    bool again;
+    bool broken;
     bool disposed;
 
     /// <summary>
@@ -101,6 +106,16 @@ sealed class LocalRepoWatcher : IDisposable
         }
     }
 
+    void Fail()
+    {
+        lock (gate)
+        {
+            broken = true;
+        }
+
+        Schedule();
+    }
+
     void Refresh()
     {
         lock (gate)
@@ -114,25 +129,78 @@ sealed class LocalRepoWatcher : IDisposable
         Schedule();
     }
 
+    /// <summary>
+    /// One scan at a time, and one more after it where any was asked for while it ran. The timers
+    /// fire on the thread pool, so a scan of a slow disk, or one a burst of events outlasted the
+    /// settle of, ran beside the next: two scans rebuilt the watchers over each other, and whichever
+    /// finished last was applied, the older one as readily as the newer.
+    /// </summary>
     void Rescan()
     {
-        string? scanning;
         lock (gate)
         {
-            if (disposed)
+            if (busy)
             {
+                again = true;
                 return;
             }
 
-            scanning = root;
+            busy = true;
         }
 
+        while (true)
+        {
+            string? scanning;
+            lock (gate)
+            {
+                if (disposed)
+                {
+                    busy = false;
+                    return;
+                }
+
+                again = false;
+                scanning = root;
+            }
+
+            Scan(scanning);
+            lock (gate)
+            {
+                if (!again)
+                {
+                    busy = false;
+                    return;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Arms the watchers on what <paramref name="scanning"/> holds, then finds its checkouts, so
+    /// what changes during the scan is heard and scanned again. The folders are walked outside the
+    /// lock, which <see cref="Sync"/> and every watcher's event wait on. Nothing is armed or applied
+    /// once the watcher has been pointed elsewhere: the scan that was scheduled for the new root
+    /// applies that one, and this one would have put the old root's folder buttons on the rows,
+    /// and its watchers on the disk, until it did.
+    /// </summary>
+    void Scan(string? scanning)
+    {
         try
         {
+            var folders = Folders(scanning);
+            lock (gate)
+            {
+                if (!IsCurrent(scanning))
+                {
+                    return;
+                }
+
+                Rearm(folders);
+            }
+
             var repos = LocalRepos.Scan(scanning);
             var index = LocalRepos.Index(repos);
-            Rearm(scanning);
-            host.Mutate(_ => MonitorSession.ApplyLocalRepos(_, index, scanning));
+            host.Mutate(_ => Apply(_, index, scanning));
             Log.Debug("Found {Count} local repositories under {Root}", repos.Length, scanning ?? "nothing");
         }
         catch (Exception exception)
@@ -142,36 +210,95 @@ sealed class LocalRepoWatcher : IDisposable
     }
 
     /// <summary>
-    /// One watcher on the root and one on every directory a checkout could still appear in; see
-    /// <see cref="Watchable"/>.
+    /// The state with what the scan found, or the state as it was where the scan found what was
+    /// there already, as nearly every hourly rescan and most folders made near the top of the code
+    /// directory do: a new state for the same checkouts had the window build every row again.
     /// </summary>
-    void Rearm(string? scanning)
+    SessionState Apply(SessionState state, ImmutableDictionary<string, string> index, string? scanning)
     {
+        bool current;
         lock (gate)
         {
-            if (disposed)
-            {
-                return;
-            }
+            current = IsCurrent(scanning);
+        }
 
-            foreach (var watcher in watchers)
-            {
-                Close(watcher);
-            }
+        if (!current ||
+            (string.Equals(state.ScannedCodeDirectory, scanning, StringComparison.Ordinal) &&
+             Same(state.LocalRepos, index)))
+        {
+            return state;
+        }
 
-            watchers.Clear();
-            if (scanning is null ||
-                !Directory.Exists(scanning))
-            {
-                return;
-            }
+        return MonitorSession.ApplyLocalRepos(state, index, scanning);
+    }
 
-            foreach (var directory in Watchable(scanning))
+    /// <summary>
+    /// Whether a scan of <paramref name="scanning"/> is still wanted. Called under <see cref="gate"/>.
+    /// </summary>
+    bool IsCurrent(string? scanning) =>
+        !disposed &&
+        string.Equals(root, scanning, StringComparison.Ordinal);
+
+    static bool Same(ImmutableDictionary<string, string> held, ImmutableDictionary<string, string> found)
+    {
+        if (held.Count != found.Count)
+        {
+            return false;
+        }
+
+        foreach (var (key, value) in found)
+        {
+            if (!held.TryGetValue(key, out var was) ||
+                !string.Equals(was, value, StringComparison.Ordinal))
             {
-                if (Watch(directory) is { } watcher)
-                {
-                    watchers.Add(watcher);
-                }
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The folders to watch under <paramref name="scanning"/>, none where it is unset or missing.
+    /// </summary>
+    static List<string> Folders(string? scanning)
+    {
+        if (scanning is null ||
+            !Directory.Exists(scanning))
+        {
+            return [];
+        }
+
+        return Watchable(scanning);
+    }
+
+    /// <summary>
+    /// One watcher on each of <paramref name="folders"/>, kept where they are the folders already
+    /// watched and none has failed. Closed and opened again on every scan, a watcher was deaf from
+    /// one to the next, and a checkout cloned into that gap was heard by nothing until the hourly
+    /// rescan. Called under <see cref="gate"/>.
+    /// </summary>
+    void Rearm(List<string> folders)
+    {
+        if (!broken &&
+            armed.SequenceEqual(folders, StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        broken = false;
+        armed = folders;
+        foreach (var watcher in watchers)
+        {
+            Close(watcher);
+        }
+
+        watchers.Clear();
+        foreach (var directory in folders)
+        {
+            if (Watch(directory) is { } watcher)
+            {
+                watchers.Add(watcher);
             }
         }
     }
@@ -224,8 +351,9 @@ sealed class LocalRepoWatcher : IDisposable
             watcher.Deleted += (_, _) => Schedule();
             watcher.Renamed += (_, _) => Schedule();
             // The buffer overflows when a great many changes land at once, and every event since
-            // the last read is lost with it. A full rescan is the only way back to the truth.
-            watcher.Error += (_, _) => Schedule();
+            // the last read is lost with it. A full rescan is the only way back to the truth, and
+            // the watchers are opened again with it, in case this one has stopped for good.
+            watcher.Error += (_, _) => Fail();
             watcher.EnableRaisingEvents = true;
             return watcher;
         }

@@ -132,24 +132,24 @@ sealed class TabButton : Control
         }
 
         var body = new Rectangle(0, top, Width, Height - top);
-        var x = LogicalToDeviceUnits(padding);
-        var right = Width - x;
+        var left = LogicalToDeviceUnits(padding);
+        var right = Width - left;
         if (tab.Attention)
         {
             var dot = LogicalToDeviceUnits(dotSize);
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var brush = new SolidBrush(Attention(tab.Pane));
-            graphics.FillEllipse(brush, x, body.Top + (body.Height - dot) / 2, dot, dot);
-            x += dot + LogicalToDeviceUnits(dotGap);
+            graphics.FillEllipse(brush, left, body.Top + (body.Height - dot) / 2, dot, dot);
+            left += dot + LogicalToDeviceUnits(dotGap);
         }
 
-        var label = Math.Min(Measure(tab.Label), Math.Max(0, right - x));
+        var label = Math.Min(Measure(tab.Label), Math.Max(0, right - left));
         var name = active || hovered ? Palette.Text : Palette.Dim;
-        TextRenderer.DrawText(graphics, tab.Label, Font, new Rectangle(x, body.Top, label, body.Height), name, textFlags | TextFormatFlags.EndEllipsis);
-        x += label + LogicalToDeviceUnits(countGap);
-        if (x < right)
+        TextRenderer.DrawText(graphics, tab.Label, Font, new Rectangle(left, body.Top, label, body.Height), name, textFlags | TextFormatFlags.EndEllipsis);
+        left += label + LogicalToDeviceUnits(countGap);
+        if (left < right)
         {
-            TextRenderer.DrawText(graphics, tab.Count, Font, new Rectangle(x, body.Top, right - x, body.Height), Palette.Dim, textFlags | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(graphics, tab.Count, Font, new Rectangle(left, body.Top, right - left, body.Height), Palette.Dim, textFlags | TextFormatFlags.EndEllipsis);
         }
     }
 

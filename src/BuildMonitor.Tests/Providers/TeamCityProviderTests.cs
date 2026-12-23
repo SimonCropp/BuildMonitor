@@ -81,6 +81,28 @@ public class TeamCityProviderTests
         await Assert.That(handler.Requests.Count(_ => _.Contains("item:"))).IsEqualTo(1);
     }
 
+    /// <summary>
+    /// A default branch whose newest build is from before the history cutoff is asked once an hour
+    /// too, though no build in the window had named the branch: the none was filed under the branch
+    /// the answer named and looked for under the unnamed one, so it was asked on every poll.
+    /// </summary>
+    [Test]
+    public async Task ADefaultBranchWithNothingSinceTheCutoffIsAskedOnceAnHour()
+    {
+        var handler = PullRequestsOnly()
+            .Get(
+                defaultBuilds,
+                """{"buildType":[{"id":"Verify_Build","builds":{"build":[{"id":8990,"number":"110","status":"SUCCESS","state":"finished","branchName":"main","defaultBranch":true,"webUrl":"https://teamcity.example.com/buildConfiguration/Verify_Build/8990","queuedDate":"20251231T100000+0000","startDate":"20251231T100100+0000","finishDate":"20251231T100600+0000","buildTypeId":"Verify_Build"}]}}]}""");
+        var context = ProviderTestHelpers.Context("teamcity", handler, server) with
+        {
+            Since = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
+        };
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("teamcity", context);
+        await ProviderTestHelpers.DiscoverAndFetch("teamcity", context);
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {defaultBuilds}")).IsEqualTo(1);
+        await Assert.That(builds.Any(_ => _.RunNumber == "110")).IsFalse();
+    }
+
     static FakeHttpHandler PullRequestsOnly() =>
         Handler()
             .Get(

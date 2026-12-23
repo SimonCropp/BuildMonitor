@@ -14,6 +14,8 @@ Watches every job on the server, walking folders and multibranch projects. A bra
 
 An [API token](https://www.jenkins.io/doc/book/system-administration/authenticating-scripted-clients/), created at `https://<server>/me/security`, together with the Jenkins user name.
 
+The token goes only to the server address the connection names. Jenkins writes every URL it reports from its configured root URL, which behind a proxy can name another host, such as `http://localhost:8080/`, or plain HTTP, so each is requested on the connection's own address with its path kept.
+
 
 ## Rows
 
@@ -47,7 +49,7 @@ Jenkins estimates how long a job's latest build will take from its own history, 
 
 ## Polling
 
-Each job is fetched on its own schedule (see [Poll intervals](../options.md#poll-intervals)), up to four at a time. Jenkins sends no ETags, and fetching a job reads its last builds from disk, so each poll interval one request reads the job tree instead, as deep as the deepest job, with each job's next build number and whether a build is queued. A job with a new or queued build is fetched at once; the rest wait for their schedule, which for a quiet job is up to thirty minutes.
+Each job is fetched on its own schedule (see [Poll intervals](../options.md#poll-intervals)), up to four at a time. Jenkins sends no ETags, and fetching a job reads its last builds from disk, so once a minute one request reads the job tree instead, as deep as the deepest job, with each job's next build number and whether a build is queued. A job with a new or queued build is fetched at once; the rest wait for their schedule, which for a quiet job is up to thirty minutes.
 
 ```mermaid
 ---
@@ -58,7 +60,7 @@ config:
 flowchart TD
     wake(["Wake: something is due,<br/>or Refresh, Retry or Cancel"]) --> listed{"Listed jobs in<br/>the last 10 minutes?"}
     listed -- "no" --> discover["GET api/json?tree=jobs[…]<br/>six levels deep, then<br/>each deeper folder"]
-    listed -- "yes" --> probed{"Probed in the<br/>last 30 seconds?"}
+    listed -- "yes" --> probed{"Probed in the<br/>last minute?"}
     probed -- "no" --> probe["GET api/json?tree=jobs[url,<br/>nextBuildNumber,inQueue,…]<br/>as deep as the deepest job,<br/>reading no builds"]
     probe --> moved{"A job's next build<br/>number or queue<br/>state moved?"}
     moved -- "yes" --> nudge["Fetch that job<br/>now, then every 30 s<br/>for 3 minutes"]

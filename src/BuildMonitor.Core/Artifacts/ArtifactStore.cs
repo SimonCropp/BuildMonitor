@@ -43,6 +43,13 @@ sealed class ArtifactStore(Func<DateTimeOffset>? clock = null)
     /// returning where it landed. Anything already at the final path is deleted first: a second
     /// triage of one run must replace what it finds rather than mix new files among the last
     /// attempt's, which would hand an assistant a file list that never existed on the CI service.
+    /// <para>
+    /// Where the last bundle will not delete, because the user has a file of it open or a scanner
+    /// holds a handle on it, the new one lands beside it under a name of its own, which is returned.
+    /// The move onto a path still taken had thrown, and the staging directory with every file just
+    /// downloaded was deleted with it, so one open log in an editor failed every triage of that run
+    /// until it was closed. The old bundle is the sweep's to take once nothing holds it.
+    /// </para>
     /// </summary>
     public async Task<string> Write(Build build, Func<string, Task> write)
     {
@@ -56,12 +63,12 @@ sealed class ArtifactStore(Func<DateTimeOffset>? clock = null)
         {
             await write(partial);
             Delete(final);
-            Directory.Move(partial, final);
+            var landed = Land(partial, final);
             // Set rather than inherited, so the age the sweep reads is when the bundle was finished,
             // whatever a platform does to a directory's time as files land in it, and so a second
             // triage of one run pushes its files back out of the sweep's reach.
-            Directory.SetLastWriteTimeUtc(final, Now().UtcDateTime);
-            return final;
+            Directory.SetLastWriteTimeUtc(landed, Now().UtcDateTime);
+            return landed;
         }
         catch
         {
@@ -71,6 +78,27 @@ sealed class ArtifactStore(Func<DateTimeOffset>? clock = null)
         finally
         {
             writing.TryRemove(partial, out _);
+        }
+    }
+
+    /// <summary>
+    /// Moves the staged bundle to <paramref name="final"/>, or beside it where something is still
+    /// there: what <see cref="Delete"/> could not take, or another triage of the run that landed
+    /// first.
+    /// </summary>
+    static string Land(string partial, string final)
+    {
+        try
+        {
+            Directory.Move(partial, final);
+            return final;
+        }
+        catch (IOException) when (Directory.Exists(final))
+        {
+            var beside = $"{final}-{Guid.NewGuid().ToString("N")[..8]}";
+            Log.Warning("{Directory} could not be replaced, so the new files are in {Beside}", final, beside);
+            Directory.Move(partial, beside);
+            return beside;
         }
     }
 
@@ -109,6 +137,12 @@ sealed class ArtifactStore(Func<DateTimeOffset>? clock = null)
     /// Also what names the files inside a bundle, because several services report an artifact's
     /// path rather than its name, and a <c>..</c> in one would otherwise write outside the bundle.
     /// </para>
+    /// <para>
+    /// A name Windows keeps for a device gains an underscore before its extension. Those letters
+    /// pass every rule above, and an artifact a job named <c>nul</c> or <c>con.log</c> was written to
+    /// the device rather than the bundle, or refused, and the bundle listed a file that was never
+    /// on disk.
+    /// </para>
     /// </summary>
     public static string Safe(string text)
     {
@@ -135,7 +169,38 @@ sealed class ArtifactStore(Func<DateTimeOffset>? clock = null)
             return "file";
         }
 
+        var dot = safe.IndexOf('.');
+        if (dot < 0)
+        {
+            dot = safe.Length;
+        }
+
+        if (IsDevice(safe[..dot]))
+        {
+            return $"{safe[..dot]}_{safe[dot..]}";
+        }
+
         return safe;
+    }
+
+    /// <summary>
+    /// CON, PRN, AUX, NUL, and COM or LPT with a digit, in any case: the names Windows reserves in
+    /// every directory, whatever extension follows them.
+    /// </summary>
+    static bool IsDevice(string stem)
+    {
+        if (stem.Length == 3)
+        {
+            return stem.Equals("CON", StringComparison.OrdinalIgnoreCase) ||
+                   stem.Equals("PRN", StringComparison.OrdinalIgnoreCase) ||
+                   stem.Equals("AUX", StringComparison.OrdinalIgnoreCase) ||
+                   stem.Equals("NUL", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return stem.Length == 4 &&
+               char.IsAsciiDigit(stem[3]) &&
+               (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) ||
+                stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

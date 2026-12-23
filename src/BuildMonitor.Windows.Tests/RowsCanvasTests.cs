@@ -639,6 +639,38 @@ public class RowsCanvasTests
         throw new("Nothing along the row reported what was wanted");
     }
 
+    /// <summary>
+    /// A precision touchpad sends deltas far under a notch. Each was divided on its own, so a slow
+    /// scroll rounded every one of them to nothing and the rows never moved.
+    /// </summary>
+    [Test]
+    public async Task SmallWheelDeltasAddUp()
+    {
+        using var canvas = new RowsCanvas();
+        for (var step = 0; step < 12; step++)
+        {
+            Wheel(canvas, -10);
+        }
+
+        // A notch's worth, as three rows
+        await Assert.That(canvas.Drain().ScrollDelta).IsEqualTo(3);
+
+        Wheel(canvas, -30);
+        await Assert.That(canvas.Drain().ScrollDelta).IsEqualTo(0);
+        Wheel(canvas, -10);
+        await Assert.That(canvas.Drain().ScrollDelta).IsEqualTo(1);
+
+        // Back the other way, a notch at a time
+        Wheel(canvas, 120);
+        await Assert.That(canvas.Drain().ScrollDelta).IsEqualTo(-3);
+    }
+
+    static void Wheel(RowsCanvas canvas, int delta)
+    {
+        var method = typeof(Control).GetMethod("OnMouseWheel", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        method.Invoke(canvas, [new MouseEventArgs(MouseButtons.None, 0, 10, 10, delta)]);
+    }
+
     static void Click(RowsCanvas canvas, MouseButtons button, int x, int y)
     {
         var method = typeof(Control).GetMethod("OnMouseDown", BindingFlags.NonPublic | BindingFlags.Instance)!;

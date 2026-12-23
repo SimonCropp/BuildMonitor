@@ -15,15 +15,17 @@ public class TooltipsTests
 
     /// <summary>
     /// A checkout path is one word and longer than the measure, so there is nowhere to break it
-    /// that would not read as two paths.
+    /// that would not read as two paths. Not this repository's own path: Verify scrubs the solution
+    /// directory out of what it compares, so in a checkout at that path the text came back as
+    /// {SolutionDirectory} and the test failed.
     /// </summary>
     [Test]
     public Task AWordLongerThanTheMeasureKeepsALineToItself() =>
-        Verify(Tooltips.Wrap(@"Open folder: C:\Code\BuildMonitor\src\BuildMonitor.Core"))
+        Verify(Tooltips.Wrap(@"Open folder: D:\Repositories\Contoso\Widgets\src\Widgets.Collections.Core"))
             .Snapshot(
                 """
                 Open folder:
-                C:\Code\BuildMonitor\src\BuildMonitor.Core
+                D:\Repositories\Contoso\Widgets\src\Widgets.Collections.Core
                 """);
 
     /// <summary>

@@ -26,6 +26,52 @@ static class Snapshot
             .Select(_ => Build(state, state.Connection(_.Build.ConnectionId)!.Connection, _.Build, now, false))
             .ToList();
 
+    /// <summary>
+    /// What list_builds shows when nothing narrows it: the builds that are not passing, as rows, and
+    /// how many passing ones were left out. Picked out here, as <see cref="Failing"/> is, rather
+    /// than from <see cref="Builds"/> by whoever asked: on a large account nearly every build has
+    /// passed, and each was sent in full, commit message and links and all, to be counted and
+    /// dropped, every time an assistant asked what was building.
+    /// </summary>
+    public static BuildListDto Rows(SessionState state, DateTimeOffset now)
+    {
+        var passing = 0;
+        var rows = new List<BuildRowDto>();
+        foreach (var (build, otherBranch) in Shown(state))
+        {
+            if (build.Status == BuildStatus.Succeeded)
+            {
+                passing++;
+                continue;
+            }
+
+            rows.Add(Row(state, build, now, otherBranch));
+        }
+
+        return new(passing, rows);
+    }
+
+    /// <summary>
+    /// A row as list_builds has it, made from the build rather than from its whole DTO, with the
+    /// values that DTO would have given it.
+    /// </summary>
+    static BuildRowDto Row(SessionState state, Build build, DateTimeOffset now, bool otherBranch)
+    {
+        var estimate = Estimator.Estimate(build, state.Medians);
+        var (_, timing) = Progress.Compute(build, estimate, now);
+        return new(
+            build.Key,
+            state.Connection(build.ConnectionId)!.Connection.Name,
+            build.PipelineName,
+            build.RepoName,
+            build.Branch,
+            build.RunNumber,
+            build.Status.ToString(),
+            build.Finished,
+            timing,
+            otherBranch ? true : null);
+    }
+
     public static BuildDto? Find(SessionState state, string key, DateTimeOffset now)
     {
         foreach (var (build, otherBranch) in Shown(state))
@@ -352,18 +398,22 @@ static class Snapshot
     /// <summary>
     /// Counted as the header and the tray count, so the summary an assistant reads says what the
     /// window does.
+    /// <para>
+    /// The icon and the footer through the two parts of the screen that make them, not the screen:
+    /// a whole one laid out every row, menu and form field for the sake of two values, on every
+    /// summary a session or the status verb asked for.
+    /// </para>
     /// </summary>
     public static SummaryDto Summary(SessionState state, DateTimeOffset now)
     {
         var counts = BuildCounts.Of(RowProjection.Pipelines(state));
-        var screen = ScreenBuilder.Build(state, now);
         return new(
             state.Connections.Length,
             counts.Pipelines,
             counts.Failing,
             counts.Running,
-            screen.Tray.Icon.ToString(),
-            screen.Status,
+            ScreenBuilder.Tray(state).Icon.ToString(),
+            ScreenBuilder.Status(state, now),
             Connections(state),
             Held(state, now).Count());
     }

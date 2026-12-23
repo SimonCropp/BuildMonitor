@@ -84,7 +84,10 @@ static class ProviderDescriptors
         FetchConcurrency: 4,
         // The probe reads every discovered job's next build number in one request, so a quiet job
         // need not be fetched every five minutes, which reads its last builds from disk.
-        IdleCap: TimeSpan.FromMinutes(30));
+        IdleCap: TimeSpan.FromMinutes(30),
+        // No ETags: every probe reads the whole job tree, every job of every folder, so once a
+        // minute rather than every poll interval.
+        ProbeInterval: TimeSpan.FromMinutes(1));
 
     public static readonly ProviderDescriptor GitHub = new(
         Id: "github",

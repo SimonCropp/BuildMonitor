@@ -2,7 +2,7 @@ public class SessionTests
 {
     [Test]
     public Task RowsAreOneListAcrossConnections() =>
-        Verify(RowProjection.Rows(Fixtures.WithBuilds()).Select(_ => $"{_.Kind} {_.Connection?.Connection.Name} {_.Build?.PipelineName} {_.Build?.Branch} {_.Build?.Status}"))
+        Verify(RowProjection.Rows(Fixtures.WithBuilds()).Select(_ => $"{_.Kind} {_.Connection?.Name} {_.Build?.PipelineName} {_.Build?.Branch} {_.Build?.Status}"))
             .Snapshot(
                 """
                 [

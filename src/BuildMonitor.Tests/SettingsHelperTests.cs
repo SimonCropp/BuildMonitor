@@ -48,6 +48,23 @@ public class SettingsHelperTests :
         await Assert.That(File.Exists($"{AppPaths.Settings}.tmp")).IsFalse();
     }
 
+    /// <summary>
+    /// The options page and a poll that ends a deferral save from different threads, and two at
+    /// once shared one temp file: one failed on the file the other held, or moved away the other's.
+    /// </summary>
+    [Test]
+    public async Task WritesAtOnceAllLand()
+    {
+        var intervals = Enumerable.Range(10, 20).ToList();
+        await Task.WhenAll(intervals.Select(_ => Task.Run(() => SettingsHelper.Write(new()
+        {
+            PollIntervalSeconds = _
+        }))));
+
+        await Assert.That(intervals).Contains(SettingsHelper.Read().PollIntervalSeconds);
+        await Assert.That(File.Exists($"{AppPaths.Settings}.tmp")).IsFalse();
+    }
+
     [Test]
     public async Task UnknownPropertiesAreIgnored()
     {

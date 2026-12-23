@@ -157,6 +157,8 @@ None of the links can choose a model or an effort level: each carries only the p
 
 The loopback port the tray listens on. The `buildmonitor` command and the [MCP server](mcp.md) use it to reach the running tray, and it is what stops a second tray starting. Change it when something else already uses 3796. Takes effect after a restart, and can be overridden for one run with the `BuildMonitor_Port` environment variable.
 
+The tray answers only the user who started it. When it binds the port it writes a key to `tray-<port>.key` in the BuildMonitor data directory, readable by that user alone. Every request must be signed with it, and every answer is signed back. The key itself never crosses the port, so another user on the same machine, a web page posting to the port, or another program that took the port first can neither ask the tray anything nor answer in its place.
+
 
 ## About
 

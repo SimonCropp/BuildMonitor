@@ -98,6 +98,27 @@ public class ArtifactStoreTests :
     }
 
     /// <summary>
+    /// The last bundle may not delete, as when the user has its log open in an editor that holds the
+    /// file. The new one still lands, beside it, rather than the triage failing and taking every
+    /// file it had just downloaded with it. Where a held file does not stop a delete, as on Linux and
+    /// macOS, it simply replaces the first.
+    /// </summary>
+    [Test]
+    public async Task ABundleThatWillNotDeleteDoesNotLoseTheNewOne()
+    {
+        var store = new ArtifactStore();
+        var first = await store.Write(Build(), _ => Write(_, "old.txt"));
+        string second;
+        await using (new FileStream(Path.Combine(first, "old.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            second = await store.Write(Build(), _ => Write(_, "new.txt"));
+        }
+
+        await Assert.That(FileNames(second)).IsEquivalentTo(["new.txt"]);
+        await Assert.That(Directory.GetDirectories(AppPaths.Artifacts).Any(_ => _.EndsWith(".partial"))).IsFalse();
+    }
+
+    /// <summary>
     /// A retry is a different run on the same row, and its files must not arrive under the name of
     /// the run before it.
     /// </summary>
@@ -139,6 +160,12 @@ public class ArtifactStoreTests :
     [Arguments("trailing.", "trailing")]
     [Arguments("///", "file")]
     [Arguments("", "file")]
+    [Arguments("con", "con_")]
+    [Arguments("NUL.txt", "NUL_.txt")]
+    [Arguments("com1.tar.gz", "com1_.tar.gz")]
+    [Arguments("lpt9", "lpt9_")]
+    [Arguments("console.log", "console.log")]
+    [Arguments("com10", "com10")]
     public async Task NamesAFilesystemWillTake(string text, string expected) =>
         await Assert.That(ArtifactStore.Safe(text)).IsEqualTo(expected);
 

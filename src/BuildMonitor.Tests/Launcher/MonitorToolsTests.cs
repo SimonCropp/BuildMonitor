@@ -95,6 +95,58 @@ public class MonitorToolsTests
         await Verify(list);
     }
 
+    /// <summary>
+    /// The tray picks the rows out, so the passing builds never cross the socket only to be counted
+    /// and dropped. A tray older than the verb answers it as unreadable and is asked for every
+    /// build, as before, and the list is the same either way.
+    /// </summary>
+    [Test]
+    public async Task TheTrayPicksTheRowsAndAnOlderTrayListsTheSame()
+    {
+        var state = Fixtures.WithBuilds();
+        state = state with
+        {
+            Settings = state.Settings with
+            {
+                Deferrals = [new(failingBuild, "test.yml failure on feature/inline", Fixtures.Now.AddHours(1))]
+            }
+        };
+        var host = new SessionHost(state);
+        var poller = new Poller(host, new MemorySecretStore(), new(), new FakeHttpHandler());
+        var handler = new MessageHandler(
+            host,
+            poller,
+            _ =>
+            {
+            },
+            _ =>
+            {
+            },
+            new(),
+            () => Fixtures.Now);
+        var current = new InProcessClient(handler);
+        var older = new InProcessClient(
+            handler,
+            _ =>
+            {
+                if (_.Verb == Verb.Rows)
+                {
+                    return Response.Error(LocalServer.Unreadable);
+                }
+
+                return null;
+            });
+
+        var picked = await new MonitorTools(current).BuildList(null, true, false, Cancel.None);
+        var asked = await new MonitorTools(older).BuildList(null, true, false, Cancel.None);
+
+        await Assert.That(current.Sent.Select(_ => _.Verb)).IsEquivalentTo([Verb.Rows, Verb.Deferred]);
+        await Assert.That(older.Sent.Select(_ => _.Verb)).Contains(Verb.List);
+        await Assert.That(picked.Builds.Any(_ => _.DeferredUntil is not null)).IsTrue();
+        await Assert.That(JsonSerializer.Serialize(picked, DtoContext.Default.BuildListDto))
+            .IsEqualTo(JsonSerializer.Serialize(asked, DtoContext.Default.BuildListDto));
+    }
+
     [Test]
     public async Task BuildListIncludesPassingBuildsWhenAsked()
     {
@@ -331,6 +383,41 @@ public class MonitorToolsTests
             connections,
             url
         });
+    }
+
+    /// <summary>
+    /// A deferred pipeline has no row, so the action reaches its run through what the tray holds,
+    /// where an older run of the branch may come first. It acts on the newest, the run get_build
+    /// describes, not whichever came first.
+    /// </summary>
+    [Test]
+    public async Task ADeferredKeyIsOpenedAtItsNewestRun()
+    {
+        var state = Fixtures.WithBuilds();
+        var older = Fixtures.Build(
+            Fixtures.GitHub.Id,
+            "Verify/test.yml",
+            "test.yml",
+            "VerifyTests/Verify",
+            "feature/inline",
+            "70",
+            BuildStatus.Failed,
+            started: Fixtures.Now - TimeSpan.FromDays(2),
+            finished: Fixtures.Now - TimeSpan.FromDays(2) + TimeSpan.FromMinutes(5));
+        state = state with
+        {
+            Builds = state.Builds.Insert(0, older),
+            Settings = state.Settings with
+            {
+                Deferrals = [new(failingBuild, "test.yml failure on feature/inline", Fixtures.Now.AddHours(1))]
+            }
+        };
+        var (tools, _, _) = Create(state: state);
+
+        var shown = await tools.GetBuild(failingBuild, null, Cancel.None);
+        var url = await tools.OpenBuild(failingBuild, "build", Cancel.None);
+        await Assert.That(shown.Run).IsEqualTo("77");
+        await Assert.That(url).IsEqualTo(shown.BuildUrl);
     }
 
     [Test]

@@ -40,5 +40,8 @@ enum Verb
     // The failed builds the user deferred, which List leaves out.
     Deferred,
     // The open pull requests waiting on the user's review, and their own.
-    PullRequests
+    PullRequests,
+    // What list_builds shows unasked: the builds that are not passing, as rows, and how many
+    // passing ones were left out. List answers the same question with every build in full.
+    Rows
 }

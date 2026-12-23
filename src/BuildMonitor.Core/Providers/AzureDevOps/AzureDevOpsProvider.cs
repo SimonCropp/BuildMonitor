@@ -16,6 +16,9 @@ sealed class AzureDevOpsProvider : ProviderBase
 
     public override async Task<IReadOnlyList<Pipeline>> DiscoverPipelines(ProviderContext context, Cancel cancel)
     {
+        // The poller discovers at once with another credential, ahead of the pull requests, so
+        // the user is asked again for whoever that one is for. See Me.
+        context.Memory.Remove(identityKey);
         // Excluded before the definitions are listed rather than after: a project costs a request
         // of its own, and an excluded one's definitions are only there to be thrown away.
         var projects = (await Projects(context, cancel))
@@ -79,8 +82,47 @@ sealed class AzureDevOpsProvider : ProviderBase
             return [project];
         }
 
-        var projects = await context.Http.Get($"_apis/projects?{apiVersion}&$top=100", AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsProject, cancel);
-        return projects.Value.Select(_ => _.Name).ToList();
+        return await AllProjects(context, cancel);
+    }
+
+    const int projectsPerPage = 100;
+
+    /// <summary>
+    /// The most pages of projects read. One page was all discovery read, and an organization of a
+    /// hundred and forty projects showed the first hundred and nothing of the rest. Past this the
+    /// listing is cut, and says so in the log.
+    /// </summary>
+    const int maxProjectPages = 20;
+
+    /// <summary>
+    /// The organization's projects, every page of them up to <see cref="maxProjectPages"/>. The
+    /// first page's address is the listing's own, as it was before there were others.
+    /// </summary>
+    static async Task<List<string>> AllProjects(ProviderContext context, Cancel cancel)
+    {
+        const string listing = $"_apis/projects?{apiVersion}&$top=100";
+        var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var page = 0; page < maxProjectPages; page++)
+        {
+            var path = listing;
+            if (page > 0)
+            {
+                path = $"{listing}&$skip={page * projectsPerPage}";
+            }
+
+            var projects = await context.Http.Get(path, AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsProject, cancel);
+            // A project created between two requests moves the rest down a place, and lists the
+            // last of a page again at the top of the next.
+            names.AddRange(projects.Value.Select(_ => _.Name).Where(seen.Add));
+            if (projects.Value.Count < projectsPerPage)
+            {
+                return names;
+            }
+        }
+
+        Log.Warning("{Connection} lists more than {Count} Azure DevOps projects; only those are watched. Enter a project to watch one", context.Connection.Name, names.Count);
+        return names;
     }
 
     public override async Task<IReadOnlyList<Build>> FetchBuilds(ProviderContext context, IReadOnlyList<Pipeline> pipelines, int perPipeline, Cancel cancel)
@@ -669,7 +711,7 @@ sealed class AzureDevOpsProvider : ProviderBase
 
         context.Memory.Set(activityKey, remembered);
         IReadOnlyList<PullRequest> own = [.. fetched.Select(_ => _.PullRequest)];
-        var others = await OtherPullRequests.Of(context, _ => FetchOthers(context, _, cancel), now, cancel);
+        var others = await OtherPullRequests.Of(context, _ => FetchOthers(context, _, now, cancel), now, cancel);
         return OtherPullRequests.Beside(own, others);
     }
 
@@ -683,12 +725,11 @@ sealed class AzureDevOpsProvider : ProviderBase
     /// project's hundred would cost two hundred more, every <see cref="OtherPullRequests.Interval"/>,
     /// out of the same quota as the builds. Their checks are the tray's own builds of their head
     /// commit instead, by <see cref="BranchChecks"/>, their review is the votes the listing
-    /// carries without the policies, and their dates are when each was opened, which is what they
-    /// are ordered by. A repository on GitHub that a definition builds is not this connection's to
-    /// list.
+    /// carries without the policies, and their dates are from <see cref="Seen"/>. A repository on
+    /// GitHub that a definition builds is not this connection's to list.
     /// </para>
     /// </summary>
-    static async Task<IReadOnlyList<PullRequest>> FetchOthers(ProviderContext context, ImmutableArray<WatchedRepo> repos, Cancel cancel)
+    static async Task<IReadOnlyList<PullRequest>> FetchOthers(ProviderContext context, ImmutableArray<WatchedRepo> repos, DateTimeOffset now, Cancel cancel)
     {
         var root = context.Http.BaseAddress.ToString();
         var ours = repos
@@ -713,6 +754,9 @@ sealed class AzureDevOpsProvider : ProviderBase
                 AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsPullRequest,
                 token),
             cancel);
+        context.Memory.TryGet<IReadOnlyDictionary<long, AzureDevOpsActivity>>(othersActivityKey, out var known);
+        // Replaced whole rather than added to, so a pull request no longer listed is forgotten.
+        var remembered = new Dictionary<long, AzureDevOpsActivity>();
         var pullRequests = new List<PullRequest>();
         foreach (var raw in listed.SelectMany(_ => _?.Value ?? []))
         {
@@ -722,21 +766,62 @@ sealed class AzureDevOpsProvider : ProviderBase
                 continue;
             }
 
-            pullRequests.Add(Mapped(context, raw, PullRequestRole.Other, PullRequestChecks.None, ReviewOf(raw, []), raw.CreationDate, raw.CreationDate));
+            var seen = Seen(raw, known?.GetValueOrDefault(raw.PullRequestId), now);
+            remembered[raw.PullRequestId] = seen;
+            pullRequests.Add(Mapped(context, raw, PullRequestRole.Other, PullRequestChecks.None, ReviewOf(raw, []), seen.Updated, seen.Modified));
         }
 
+        context.Memory.Set(othersActivityKey, remembered);
         return pullRequests;
     }
 
     /// <summary>
+    /// Where <see cref="Seen"/> remembers what the listing last showed of each of others' pull
+    /// requests, by its id.
+    /// </summary>
+    const string othersActivityKey = "other-pull-request-activity";
+
+    /// <summary>
+    /// The dates of another's pull request, which the listing does not carry and its threads, read
+    /// for the user's own, are not read for. Its date was when it was opened, whatever happened
+    /// since, so a deferral of one, which ends early once the pull request moves past where it was
+    /// deferred, never did. Its head and its reviewers' votes are in the listing, so a change to
+    /// either since the last listing dates it to when that listing saw it, within
+    /// <see cref="OtherPullRequests.Interval"/> of the push or the vote: see <see cref="VotesOf"/>.
+    /// First seen, it has only the date it was opened.
+    /// </summary>
+    static AzureDevOpsActivity Seen(AzureDevOpsPullRequest raw, AzureDevOpsActivity? known, DateTimeOffset now)
+    {
+        var change = VotesOf(raw);
+        if (known is null)
+        {
+            return new(change, now, raw.CreationDate, raw.CreationDate);
+        }
+
+        if (string.Equals(known.Change, change, StringComparison.Ordinal))
+        {
+            return known;
+        }
+
+        return new(change, now, now, now);
+    }
+
+    /// <summary>
+    /// Where <see cref="Me"/> remembers whoever the credential is for.
+    /// </summary>
+    const string identityKey = "pull-request-identity";
+
+    /// <summary>
     /// The id of whoever the credential is for, which the searches name as reviewer and creator.
-    /// Asked once per connection and remembered: it never changes while the credential does not,
-    /// and a new credential is a new poller with a new memory.
+    /// Asked once and remembered until the pipelines are discovered again. A new credential is not a
+    /// new poller: the one polling the connection keeps its memory, and remembered for as long as it
+    /// polled, the id of the user signed out went on listing that user's pull requests under the
+    /// one signed in. The poller discovers at once with another credential, ahead of the pull
+    /// requests, so forgetting it there asks again for whoever the new one is for.
     /// </summary>
     static async Task<string> Me(ProviderContext context, Cancel cancel)
     {
-        const string key = "pull-request-identity";
-        if (context.Memory.TryGet<string>(key, out var known))
+        if (context.Memory.TryGet<string>(identityKey, out var known))
         {
             return known;
         }
@@ -747,7 +832,7 @@ sealed class AzureDevOpsProvider : ProviderBase
             throw new HttpRequestException("Azure DevOps did not say who the credential is for, so whose pull requests to list is unknown");
         }
 
-        context.Memory.Set(key, id);
+        context.Memory.Set(identityKey, id);
         return id;
     }
 
@@ -840,10 +925,22 @@ sealed class AzureDevOpsProvider : ProviderBase
     /// which a push moves, and who reviews it and how each voted. A change to either is a thread
     /// the dates last read do not count, so they are read again.
     /// </summary>
-    static string ChangeOf(AzureDevOpsPullRequest raw)
+    static string ChangeOf(AzureDevOpsPullRequest raw) =>
+        Signature(raw, raw.Reviewers);
+
+    /// <summary>
+    /// What the list shows of another's pull request that dates it: the head of its branch and the
+    /// votes cast on it. A reviewer added who has not voted is left out, as the user's own pull
+    /// requests' dates leave out the thread Azure DevOps writes for one: nothing was done to the
+    /// pull request.
+    /// </summary>
+    static string VotesOf(AzureDevOpsPullRequest raw) =>
+        Signature(raw, raw.Reviewers.Where(_ => _.Vote != 0 || _.HasDeclined));
+
+    static string Signature(AzureDevOpsPullRequest raw, IEnumerable<AzureDevOpsReviewer> reviewers)
     {
         var builder = new StringBuilder(raw.LastMergeSourceCommit?.CommitId);
-        foreach (var reviewer in raw.Reviewers.OrderBy(_ => _.Id, StringComparer.OrdinalIgnoreCase))
+        foreach (var reviewer in reviewers.OrderBy(_ => _.Id, StringComparer.OrdinalIgnoreCase))
         {
             builder.Append(CultureInfo.InvariantCulture, $"|{reviewer.Id}:{reviewer.Vote}");
             if (reviewer.HasDeclined)
@@ -1003,6 +1100,11 @@ sealed class AzureDevOpsProvider : ProviderBase
     /// The logs of the failed tasks, each under its job, from the build's timeline. A job that failed
     /// with no task failing, as one whose agent was lost does, gives its own log instead. Asked for
     /// as plain text: accepting JSON, a log comes back as an array of its lines, or not at all.
+    /// <para>
+    /// A build that partially succeeded, which shows as failed, failed no task: the tasks that
+    /// failed were allowed to, and the timeline marks them as succeeded with issues. Read for failed
+    /// ones alone, its log was empty, so where nothing failed those are read instead.
+    /// </para>
     /// </summary>
     public override async Task<string> FetchLog(ProviderContext context, Build build, Cancel cancel)
     {
@@ -1011,6 +1113,11 @@ sealed class AzureDevOpsProvider : ProviderBase
         var timeline = await context.Http.Get($"{builds}/timeline?{apiVersion}", AzureDevOpsContext.Default.AzureDevOpsTimeline, cancel);
         var byId = timeline.Records.ToDictionary(_ => _.Id);
         var failed = timeline.Records.Where(_ => _ is {Result: "failed", Log: not null}).ToList();
+        if (failed.Count == 0)
+        {
+            failed = timeline.Records.Where(_ => _ is {Result: "succeededWithIssues", Log: not null}).ToList();
+        }
+
         var tasks = failed.Where(_ => _.Type == "Task").ToList();
         var chosen = tasks.Count > 0 ? tasks : failed.Where(_ => _.Type == "Job").ToList();
         var logs = new List<(string Name, string Log)>();
@@ -1074,10 +1181,7 @@ sealed class AzureDevOpsProvider : ProviderBase
 
     public override async Task<ConnectionTest> Test(ProviderContext context, Cancel cancel)
     {
-        var projects = await context.Http.Get(
-            $"_apis/projects?{apiVersion}&$top=100",
-            AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsProject,
-            cancel);
-        return new(true, $"{projects.Value.Count} projects");
+        var projects = await AllProjects(context, cancel);
+        return new(true, $"{projects.Count} projects");
     }
 }

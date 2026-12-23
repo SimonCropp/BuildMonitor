@@ -32,10 +32,18 @@ static class RateHeaders
     /// Whether the response counts against a limit of its own rather than the connection's. GitHub
     /// names the bucket in X-RateLimit-Resource, and its search API's is thirty a minute: merged into
     /// the hourly five thousand, its 29 left read as a connection all but out of requests.
+    /// <para>
+    /// Only GitHub's buckets, which it sends with X-RateLimit-Used. Azure DevOps sends
+    /// X-RateLimit-Resource too, as a label for people naming the threshold it is nearing, and that
+    /// is the connection's one limit. Read as a bucket of its own because it is not GitHub's "core",
+    /// every one of its rate headers was dropped, so a connection running into its limit was never
+    /// seen to.
+    /// </para>
     /// </summary>
     public static bool SeparateLimit(HttpResponseHeaders headers) =>
         First(headers, "X-RateLimit-Resource") is { } resource &&
-        !resource.Equals("core", StringComparison.OrdinalIgnoreCase);
+        !resource.Equals("core", StringComparison.OrdinalIgnoreCase) &&
+        headers.Contains("X-RateLimit-Used");
 
     static DateTimeOffset? Reset(double? value, DateTimeOffset now) =>
         value switch

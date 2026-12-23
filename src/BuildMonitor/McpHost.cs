@@ -58,6 +58,21 @@ static class McpHost
         }
     }
 
+    /// <summary>
+    /// A host with nothing in it but logging to stderr. The default builder reads appsettings.json
+    /// from the working directory, which for an MCP server is whatever repository the client was
+    /// started in, and watches it for changes: a repository's own appsettings.json then set this
+    /// server's log levels, and the folder held a watcher, its subdirectories and all, for the life
+    /// of the session. It also read DOTNET_ variables and, where one says Development, user
+    /// secrets, none of which this server has a use for.
+    /// </summary>
+    public static HostApplicationBuilder Builder()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new());
+        builder.Logging.AddConsole(_ => _.LogToStandardErrorThreshold = LogLevel.Trace);
+        return builder;
+    }
+
     /// <param name="channel">Whether to be a Claude Code channel: see <see cref="ClaudeChannel"/>.</param>
     public static async Task<int> Run(int port, bool channel, Cancel cancel)
     {
@@ -68,9 +83,7 @@ static class McpHost
         }
 
         using var collector = new IdleCollector(IdleCollector.PoolTrimAge);
-        var builder = Host.CreateApplicationBuilder();
-        builder.Logging.ClearProviders();
-        builder.Logging.AddConsole(_ => _.LogToStandardErrorThreshold = LogLevel.Trace);
+        var builder = Builder();
         builder.Services.AddSingleton<IProtocolClient>(new ProtocolClient(port));
         builder.Services.AddSingleton<MonitorTools>();
         var server = builder.Services

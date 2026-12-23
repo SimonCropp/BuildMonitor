@@ -11,9 +11,11 @@
 /// </para>
 /// <para>
 /// The default is unchanged, because <see cref="CredentialHosts"/> carries the credential across
-/// only where both hosts are the one service. Everywhere else it is stripped, as the transport
-/// stripped it, which is what makes GitHub and Bitbucket work: they redirect to storage that
-/// carries its own signature in the URL and refuses a credential it does not know.
+/// only where both ends are the one origin or the one service. Everywhere else it is stripped, as
+/// the transport stripped it, which is what makes GitHub and Bitbucket work: they redirect to
+/// storage that carries its own signature in the URL and refuses a credential it does not know.
+/// A redirect from HTTPS down to plain HTTP on the same host is stripped too, where comparing
+/// hosts alone had sent the credential on in the clear.
 /// </para>
 /// </summary>
 sealed class RedirectingHandler(HttpMessageHandler inner) :

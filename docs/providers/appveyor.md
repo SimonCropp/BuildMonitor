@@ -29,7 +29,7 @@ AppVeyor keeps a build after its branch is deleted, and says nothing of it. A fa
 ## Actions
 
  * Retry re-runs the build
- * Cancel cancels a queued or running build
+ * Cancel cancels a queued or running build, or one starting while its worker is provisioned
  * Log copies the logs of the failed jobs
 
 

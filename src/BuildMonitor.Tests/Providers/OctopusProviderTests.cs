@@ -406,4 +406,136 @@ public class OctopusProviderTests
         await Assert.That(result.Describe(ProviderDescriptors.Octopus))
             .IsEqualTo("Signed in as Simon. The connection can watch builds but not change them. Octopus Deploy needs the TaskCancel permission in the space");
     }
+
+    static string Projects(int first, int count, int total)
+    {
+        var projects = string.Join(',', Enumerable.Range(first, count).Select(_ => $$"""{"Id":"Projects-{{_}}","Name":"P{{_}}"}"""));
+        return $$"""{"TotalResults":{{total}},"Items":[{{projects}}]}""";
+    }
+
+    /// <summary>
+    /// A space past a hundred projects. Read to its first page, discovery watched the first hundred
+    /// and nothing of the rest.
+    /// </summary>
+    [Test]
+    public async Task DiscoveryReadsEveryPageOfProjects()
+    {
+        var handler = new FakeHttpHandler()
+            .Get($"{server}/api/spaces?take=100", """{"Items":[{"Id":"Spaces-1","Name":"Default","IsDefault":true}]}""")
+            .Get($"{server}/api/Spaces-1/projects?take=100", Projects(1, 100, 140))
+            .Get($"{server}/api/Spaces-1/projects?take=100&skip=100", Projects(101, 40, 140))
+            .Get($"{server}/api/Spaces-1/projectgroups?take=100", """{"Items":[]}""");
+        var pipelines = await ProviderTestHelpers.Provider("octopus").DiscoverPipelines(ProviderTestHelpers.Context("octopus", handler, server), Cancel.None);
+        await Assert.That(pipelines.Count).IsEqualTo(140);
+        await Assert.That(handler.Requests.Count(_ => _.Contains("/projects?"))).IsEqualTo(2);
+    }
+
+    /// <summary>
+    /// A server that hands back fewer than were asked for on a page that is not the last is read on
+    /// to the total it reports.
+    /// </summary>
+    [Test]
+    public async Task AShortPageIsFollowedToTheTotal()
+    {
+        var handler = new FakeHttpHandler()
+            .Get($"{server}/api/spaces?take=100", """{"Items":[{"Id":"Spaces-1","Name":"Default","IsDefault":true}]}""")
+            .Get($"{server}/api/Spaces-1/projects?take=100", Projects(1, 30, 45))
+            .Get($"{server}/api/Spaces-1/projects?take=100&skip=30", Projects(31, 15, 45));
+        var pipelines = await ProviderTestHelpers.Provider("octopus").DiscoverPipelines(ProviderTestHelpers.Context("octopus", handler, server), Cancel.None);
+        await Assert.That(pipelines.Count).IsEqualTo(45);
+    }
+
+    [Test]
+    public async Task ANamedSpaceOnTheSecondPageIsFound()
+    {
+        var spaces = string.Join(',', Enumerable.Range(1, 100).Select(_ => $$"""{"Id":"Spaces-{{_}}","Name":"S{{_}}","IsDefault":false}"""));
+        var handler = new FakeHttpHandler()
+            .Get($"{server}/api/spaces?take=100", $$"""{"TotalResults":101,"Items":[{{spaces}}]}""")
+            .Get($"{server}/api/spaces?take=100&skip=100", """{"TotalResults":101,"Items":[{"Id":"Spaces-101","Name":"Other","IsDefault":false}]}""")
+            .Get($"{server}/api/Spaces-101/projects?take=100", """{"Items":[{"Id":"Projects-1","Name":"Web"}]}""");
+        var context = ProviderTestHelpers.Context("octopus", handler, server, scope: ("space", "other"));
+        var pipelines = await ProviderTestHelpers.Provider("octopus").DiscoverPipelines(context, Cancel.None);
+        await Assert.That(pipelines.Single().Group).IsEqualTo("Spaces-101");
+    }
+
+    static string Page(params string[] items) =>
+        $$"""{"Items":[{{string.Join(',', items)}}]}""";
+
+    static string Deployments(string project, int first, int count) =>
+        string.Join(',', Enumerable.Range(first, count).Select(_ => $$"""{"Id":"Deployments-{{_}}","ProjectId":"{{project}}","EnvironmentId":"Environments-1","TaskId":"ServerTasks-{{_}}","Created":"2026-01-01T10:00:00Z"}"""));
+
+    static string Tasks(int first, int count) =>
+        string.Join(',', Enumerable.Range(first, count).Select(_ => $$"""{"Id":"ServerTasks-{{_}}","State":"Success","Description":"Deploy release 1.{{_}} to Production"}"""));
+
+    /// <summary>
+    /// Two projects over the separate listings, the first of which fills the first page of the
+    /// space's deployments.
+    /// </summary>
+    static FakeHttpHandler Busy() =>
+        new FakeHttpHandler()
+            .Get($"{server}/api/spaces?take=100", """{"Items":[{"Id":"Spaces-1","Name":"Default","IsDefault":true}]}""")
+            .Get($"{server}/api/Spaces-1/projects?take=100", """{"Items":[{"Id":"Projects-1","Name":"Web"},{"Id":"Projects-2","Name":"Api"}]}""")
+            .Get($"{server}/api/Spaces-1/dashboard/dynamic", """{"Items":[],"Environments":[],"ProjectLimit":0}""")
+            .Get($"{server}/api/Spaces-1/environments/all", """[{"Id":"Environments-1","Name":"Production"}]""")
+            .Get($"{server}/api/Spaces-1/deployments?take=10", Page(Deployments("Projects-1", 1, 10)))
+            .Get($"{server}/api/Spaces-1/deployments?take=100&skip=10", Page(Deployments("Projects-2", 11, 3)))
+            .Get($"{server}/api/Spaces-1/tasks?take=10&name=Deploy", Page())
+            // Every request for tasks by id.
+            .Get($"{server}/api/Spaces-1/tasks", Page(Tasks(1, 13)));
+
+    /// <summary>
+    /// A project that deploys often fills the space's first page of deployments, and a quieter one
+    /// is found on the next. One page was all that was read, shared by every project, and the
+    /// quieter one showed nothing.
+    /// </summary>
+    [Test]
+    public async Task TheSeparateListingsReadOnUntilEveryProjectHasItsShare()
+    {
+        var handler = Busy();
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("octopus", ProviderTestHelpers.Context("octopus", handler, server));
+        await Assert.That(builds.Count(_ => _.PipelineId == "Projects-1")).IsEqualTo(5);
+        await Assert.That(builds.Count(_ => _.PipelineId == "Projects-2")).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task TheSeparateListingsStopAtTheHistoryCutoff()
+    {
+        var handler = Busy();
+        var context = ProviderTestHelpers.Context("octopus", handler, server) with
+        {
+            Since = new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero)
+        };
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("octopus", context);
+        await Assert.That(builds.Count(_ => _.PipelineId == "Projects-2")).IsEqualTo(0);
+        await Assert.That(handler.Requests).DoesNotContain($"GET {server}/api/Spaces-1/deployments?take=100&skip=10");
+    }
+
+    [Test]
+    public async Task TheSeparateListingsStopOnceEveryProjectHasItsShare()
+    {
+        var handler = Busy()
+            .Get($"{server}/api/Spaces-1/deployments?take=10", Page(Deployments("Projects-1", 1, 5), Deployments("Projects-2", 6, 5)));
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("octopus", ProviderTestHelpers.Context("octopus", handler, server));
+        await Assert.That(builds.Count).IsEqualTo(10);
+        await Assert.That(handler.Requests.Count(_ => _.Contains("/deployments?"))).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// The tasks missing from the page are asked for fifty ids at a time, so the address stays
+    /// short however many pages of deployments were read.
+    /// </summary>
+    [Test]
+    public async Task MissingTasksAreAskedForFiftyAtATime()
+    {
+        var handler = Busy()
+            .Get($"{server}/api/Spaces-1/deployments?take=60", Page(Deployments("Projects-1", 1, 60)))
+            .Get($"{server}/api/Spaces-1/tasks?take=60&name=Deploy", Page())
+            .Get($"{server}/api/Spaces-1/tasks", Page(Tasks(1, 60)));
+        var context = ProviderTestHelpers.Context("octopus", handler, server);
+        var provider = ProviderTestHelpers.Provider("octopus");
+        var pipelines = await provider.DiscoverPipelines(context, Cancel.None);
+        var builds = await provider.FetchBuilds(context, [pipelines[0]], 60, Cancel.None);
+        await Assert.That(builds.Count).IsEqualTo(60);
+        await Assert.That(handler.Requests.Where(_ => _.Contains("/tasks?ids=")).Select(_ => _[(_.LastIndexOf('&') + 1)..])).IsEquivalentTo(["take=50", "take=10"]);
+    }
 }

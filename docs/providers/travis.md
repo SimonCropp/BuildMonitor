@@ -17,7 +17,7 @@ An [API token](https://app.travis-ci.com/account/preferences), also shown by `tr
 
 ## Rows
 
-One per repository, showing its latest build on the repository's default branch, which the repository listing names. Pull request builds link to the pull request, on GitHub, Bitbucket or GitLab as the repository listing says, in that service's own form. The repository, branch and pull request links are on the host each build's commit names, which for a Travis CI Enterprise server is the GitHub Enterprise server it builds from; an Enterprise build whose commit names none has no such links, nor does an Assembla repository, whose pages are under an id Travis does not list. Travis reports a pull request build's branch as the one it targets and names the branch it came from nowhere, so a pull request build is shown as `pull/n`.
+One per repository, showing its latest build on the repository's default branch, which the repository listing names. Pull request builds link to the pull request, on GitHub, Bitbucket or GitLab as the repository listing says, in that service's own form. The repository, branch and pull request links are on the host each build's commit names, which for a Travis CI Enterprise server is the GitHub Enterprise server it builds from; an Enterprise build whose commit names none has no such links, nor does an Assembla repository, whose pages are under an id Travis does not list. Travis reports a pull request build's branch as the one it targets and names the branch it came from nowhere, so a pull request build is shown as `pull/n`. Travis sends no time a build was queued, and one not yet started, as a restarted build is until an agent takes it, has no start or finish either, so it counts from its last change of state, which is when it was asked for.
 
 A failed branch is asked of a [GitHub connection](github.md#rows), where there is one, whether its pull request was merged or closed or the branch deleted, and loses its row if so. Without one it loses its row once the default branch has built since it failed.
 
@@ -38,7 +38,7 @@ The countdown comes from the median of the repository's last ten successful buil
 
 ## Polling
 
-Each repository is fetched on its own schedule (see [Poll intervals](../options.md#poll-intervals)). Travis sends no ETags, so every request returns a full response, and no rate limit headers, so a limit is only seen when a request is refused; the pause then starts at a minute and doubles. Once a minute the repositories are listed with the newest builds first, each with its last started build, and a repository whose last started build changed is fetched at once rather than when its schedule comes round, which for a quiet repository is up to thirty minutes. A build created but not yet started shows once it starts.
+Each repository is fetched on its own schedule (see [Poll intervals](../options.md#poll-intervals)). Travis sends no ETags, so every request returns a full response, and no rate limit headers, so a limit is only seen when a request is refused; the pause then starts at a minute and doubles. Once a minute the repositories are listed with the newest builds first, each with its last started build, and a repository whose last started build changed is fetched at once rather than when its schedule comes round, which for a quiet repository is up to thirty minutes. A build created but not yet started shows once it starts. The repositories are read a hundred at a time, to the last page or to two thousand repositories, past which the rest are left out and the log says so.
 
 A repository whose last five builds hold none on its default branch, as a burst of pull requests leaves them, is asked for its newest build there, by branch and by every event but a pull request's. A repository with none since the [history cutoff](../options.md#show-builds-from-the-last-days) is not asked again for an hour.
 
@@ -50,7 +50,7 @@ config:
 ---
 flowchart TD
     wake(["Wake: something is due,<br/>or Refresh, Retry or Cancel"]) --> listed{"Listed repositories in<br/>the last 10 minutes?"}
-    listed -- "no" --> discover["GET repos?repository.active=true,<br/>up to 100"]
+    listed -- "no" --> discover["GET repos?repository.active=true,<br/>100 a page, up to 20 pages"]
     listed -- "yes" --> probed{"Probed in the<br/>last minute?"}
     probed -- "no" --> probe["GET repos, newest builds<br/>first, with each one's<br/>last started build"]
     probe --> moved{"A last started build<br/>changed its id<br/>or state?"}

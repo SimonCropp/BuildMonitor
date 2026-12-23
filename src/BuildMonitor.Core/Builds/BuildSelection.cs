@@ -224,7 +224,12 @@ static class BuildSelection
                 continue;
             }
 
-            return run.Status == BuildStatus.Running ? run : null;
+            if (run.Status == BuildStatus.Running)
+            {
+                return run;
+            }
+
+            return null;
         }
 
         return null;

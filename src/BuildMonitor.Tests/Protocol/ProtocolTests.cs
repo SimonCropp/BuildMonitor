@@ -71,7 +71,20 @@ public class ProtocolTests
     [Test]
     public async Task BadBase64IsEmptyNotAnException()
     {
-        await Assert.That(Message.TryParse("verb: get\nkey: !!!\n\n"u8, out var message)).IsTrue();
+        await Assert.That(Message.TryParse("version: 1\nverb: get\nkey: !!!\n\n"u8, out var message)).IsTrue();
         await Assert.That(message!.Key).IsEqualTo("");
+    }
+
+    /// <summary>
+    /// What a page gets by posting a text/plain form to the loopback port: the browser's request
+    /// line and headers, then a body whose field name carries the verb. Lines without a colon are
+    /// skipped, so without the version line having to come first this parsed as quit.
+    /// </summary>
+    [Test]
+    public async Task ABrowserFormIsNotAMessage()
+    {
+        var posted = "POST / HTTP/1.1\r\nHost: 127.0.0.1:3796\r\nContent-Type: text/plain\r\nContent-Length: 16\r\n\r\nverb: quit\r\n=\r\n\r\n"u8;
+        await Assert.That(Message.TryParse(posted, out _)).IsFalse();
+        await Assert.That(Message.TryParse("verb: quit\nversion: 1\n\n"u8, out _)).IsFalse();
     }
 }

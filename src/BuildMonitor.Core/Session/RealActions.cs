@@ -4,8 +4,10 @@
 /// </summary>
 static class RealActions
 {
-    public static MonitorActions Create(SessionHost host, Poller poller, LocalRepoWatcher repos, ArtifactStore artifacts, ISecretStore secrets, SignInCoordinator signIn, IRunAtLogin runAtLogin, HttpMessageHandler handler) =>
-        new(
+    public static MonitorActions Create(SessionHost host, Poller poller, LocalRepoWatcher repos, ArtifactStore artifacts, ISecretStore secrets, SignInCoordinator signIn, IRunAtLogin runAtLogin, HttpMessageHandler handler, ChooserRequest chooser)
+    {
+        var outcomes = new ActionOutcomes();
+        return new(
             OpenUrl: LinkLauncher.OpenUrl,
             SaveSettings: settings =>
             {
@@ -15,24 +17,27 @@ static class RealActions
                 DeferralLog.Changed(current.Settings.Deferrals, settings.Deferrals, current.Builds, current.PullRequests, DateTimeOffset.UtcNow);
                 poller.Sync(settings);
                 repos.Sync(settings.CodeDirectory);
-                Background(() => SettingsHelper.Write(settings), host, "Saving settings");
+                Background(() => SettingsHelper.Write(settings), host, outcomes, "Saving settings");
             },
             Refresh: poller.Refresh,
             Retry: build => Background(
                 () => poller.Retry(build, Cancel.None),
                 host,
+                outcomes,
                 $"Retrying {build.PipelineName}",
                 $"Retried {build.PipelineName} {build.RunNumberLabel()}".TrimEnd(),
                 build.ConnectionId),
             Cancel: build => Background(
                 () => poller.Cancel(build, Cancel.None),
                 host,
+                outcomes,
                 $"Cancelling {build.PipelineName}",
                 $"Cancelled {build.PipelineName} {build.RunNumberLabel()}".TrimEnd(),
                 build.ConnectionId),
             RunNext: build => Background(
                 () => poller.RunNext(build, Cancel.None),
                 host,
+                outcomes,
                 $"Moving {build.PipelineName} to the front of the queue",
                 // Without the run number the other two carry: a build still in the queue often has
                 // none yet, since several of the services only number a run once it starts.
@@ -125,8 +130,9 @@ static class RealActions
                     host.Mutate(_ => MonitorSession.SetFormError(_, new(exception.Message)));
                 }
             }),
-            StoreSecret: secrets.Write,
-            DeleteSecret: secrets.Delete,
+            StoreSecret: (key, secret) => Secret(() => secrets.Write(key, secret), "Storing", key),
+            DeleteSecret: key => Secret(() => secrets.Delete(key), "Deleting", key),
+            BrowseDirectory: chooser.Ask,
             OpenLogs: Logging.OpenDirectory,
             OpenDirectory: OpenDirectory,
             RaiseIssue: IssueLauncher.Launch,
@@ -161,6 +167,27 @@ static class RealActions
                     return $"Run at startup failed: {exception.Message}";
                 }
             });
+    }
+
+    /// <summary>
+    /// The secret store's failure as words for the page, rather than an exception out of the
+    /// applier, which ran it inside the frame loop and so ended the tray. The store is the desktop's:
+    /// a locked keyring, a Keychain that says no, or no Secret Service running at all on a bare
+    /// window manager. The key is logged and the secret never is.
+    /// </summary>
+    static string? Secret(Action work, string doing, string key)
+    {
+        try
+        {
+            work();
+            return null;
+        }
+        catch (Exception exception)
+        {
+            Log.Error(exception, "{Doing} the credential {Key} failed", doing, key);
+            return exception.Message;
+        }
+    }
 
     /// <summary>
     /// A checkout's folder in the desktop's file manager. One deleted since its row was drawn
@@ -233,7 +260,7 @@ static class RealActions
         return false;
     }
 
-    static void Background(Func<Task> work, SessionHost host, string what, string? done = null, string? connectionId = null, Func<SessionState, string?, string, Exception, string>? describe = null) =>
+    static void Background(Func<Task> work, SessionHost host, ActionOutcomes outcomes, string what, string? done = null, string? connectionId = null, Func<SessionState, string?, string, Exception, string>? describe = null) =>
         _ = Task.Run(async () =>
         {
             try
@@ -241,7 +268,7 @@ static class RealActions
                 await work();
                 if (done is not null)
                 {
-                    host.Mutate(_ => MonitorSession.SetStatus(_, done));
+                    host.Mutate(_ => outcomes.Succeeded(_, done));
                 }
             }
             catch (Exception exception)
@@ -256,7 +283,7 @@ static class RealActions
                 }
 
                 var failure = describe ?? ActionFailure.Describe;
-                host.Mutate(_ => MonitorSession.SetStatus(_, failure(_, connectionId, what, exception)));
+                host.Mutate(_ => outcomes.Failed(_, failure(_, connectionId, what, exception)));
             }
         });
 }

@@ -91,7 +91,19 @@ sealed class PanesPanel : Panel
         }
     }
 
-    ListPane Shown => active == Pane.PullRequests && arrangement != PaneArrangement.Single ? pullRequests : builds;
+    ListPane Shown
+    {
+        get
+        {
+            if (active == Pane.PullRequests &&
+                arrangement != PaneArrangement.Single)
+            {
+                return pullRequests;
+            }
+
+            return builds;
+        }
+    }
 
     /// <summary>
     /// The input of a list that has some, the builds' first, or where the pointer rests where

@@ -28,8 +28,17 @@ record MonitorActions(
     Action<Guid> CancelSignIn,
     // The draft connection and the token typed for it, or null to use the stored one.
     Action<Connection, string?> Test,
-    Action<string, string> StoreSecret,
-    Action<string> DeleteSecret,
+    // Why the secret store would not take or let go of it, or null when it did. The store is the
+    // desktop's keyring or Keychain, which can be locked, refuse, or have no daemon running, and its
+    // exception let out of the applier ended the tray with the connection unsaved.
+    Func<string, string, string?> StoreSecret,
+    Func<string, string?> DeleteSecret,
+    // Asks the loop for a folder chooser opening at the folder given, or where the desktop likes.
+    // The loop shows it once the mutation that asked has returned, and puts what was picked in
+    // through InputApplier.Picked. The chooser is modal, and shown from inside the applier it held
+    // the host's gate for as long as it was up, so every poll's result and every socket verb that
+    // changes the state waited behind it, and the launcher's Show gave up.
+    Action<string?> BrowseDirectory,
     Action OpenLogs,
     // Opens a local checkout in the desktop's file manager.
     Action<string> OpenDirectory,
@@ -66,6 +75,7 @@ record MonitorActions(
         (_, _) => throw new InvalidOperationException("Test"),
         (_, _) => throw new InvalidOperationException("StoreSecret"),
         _ => throw new InvalidOperationException("DeleteSecret"),
+        _ => throw new InvalidOperationException("BrowseDirectory"),
         () => throw new InvalidOperationException("OpenLogs"),
         _ => throw new InvalidOperationException("OpenDirectory"),
         () => throw new InvalidOperationException("RaiseIssue"),
