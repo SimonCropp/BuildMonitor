@@ -254,4 +254,61 @@ public class GitHubDesktopTests
         await Assert.That(MonitorSession.FoundGitHubDesktop(state, true)).IsSameReferenceAs(state);
         await Assert.That(MonitorSession.FoundGitHubDesktop(state, false).GitHubDesktop).IsFalse();
     }
+
+    /// <summary>
+    /// Asked while the app that opens the links was being updated, its program is missing and the
+    /// answer is no. Taken as final, no row offered a clone until the tray was restarted.
+    /// </summary>
+    [Test]
+    public async Task OneNotFoundAtFirstIsAskedForAgain()
+    {
+        var host = new SessionHost(Fixtures.WithLocalRepos());
+        var asked = 0;
+        await GitHubDesktop.Find(host, () => ++asked == 2, [TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero]);
+        await Assert.That(asked).IsEqualTo(2);
+        await Assert.That(ChipsAt(host.State, FailedRow(host.State))).Contains(ChipKind.Clone);
+    }
+
+    [Test]
+    public async Task OneFoundAtOnceIsNotAskedForAgain()
+    {
+        var host = new SessionHost(Fixtures.WithLocalRepos());
+        var asked = 0;
+        await GitHubDesktop.Find(host, () => ++asked == 1, [TimeSpan.Zero]);
+        await Assert.That(asked).IsEqualTo(1);
+        await Assert.That(host.State.GitHubDesktop).IsTrue();
+    }
+
+    /// <summary>
+    /// A machine without it is asked a few times and then left alone, and one it was removed from
+    /// stops offering the clone.
+    /// </summary>
+    [Test]
+    public async Task OneNeverFoundIsGivenUpOn()
+    {
+        var host = new SessionHost(Fixtures.WithGitHubDesktop());
+        var asked = 0;
+        await GitHubDesktop.Find(
+            host,
+            () =>
+            {
+                asked++;
+                return false;
+            },
+            [TimeSpan.Zero, TimeSpan.Zero]);
+        await Assert.That(asked).IsEqualTo(3);
+        await Assert.That(ChipsAt(host.State, FailedRow(host.State))).DoesNotContain(ChipKind.Clone);
+    }
+
+    /// <summary>
+    /// Looked for again on the way in, as the AI apps are, so one installed since the tray started
+    /// is offered without a restart.
+    /// </summary>
+    [Test]
+    public async Task OpeningTheOptionsLooksForIt()
+    {
+        var actions = new RecordingActions();
+        Apply(Fixtures.WithBuilds(), new(Key: CommandKind.OpenOptions), actions);
+        await Assert.That(actions.Calls).Contains("FindGitHubDesktop");
+    }
 }

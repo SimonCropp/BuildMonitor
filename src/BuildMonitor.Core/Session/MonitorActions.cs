@@ -21,6 +21,9 @@ record MonitorActions(
     // Looks again for the AI apps a triage can open, off the loop's thread, and puts what it found
     // in the state, so the options list an app installed since the tray started.
     Action FindAssistants,
+    // Looks again for what opens GitHub Desktop's links, off the loop's thread, and puts whether it
+    // was found in the state, so the rows offer a clone once it is installed.
+    Action FindGitHubDesktop,
     // Opens a prompt's link in its AI app, false where the desktop would not. On the loop's thread,
     // as OpenUrl is: a pull request's prompt has nothing to collect first, so the click opens it.
     Func<string, bool> OpenAssistant,
@@ -69,6 +72,7 @@ record MonitorActions(
         _ => throw new InvalidOperationException("CopyLog"),
         _ => throw new InvalidOperationException("Triage"),
         () => throw new InvalidOperationException("FindAssistants"),
+        () => throw new InvalidOperationException("FindGitHubDesktop"),
         _ => throw new InvalidOperationException("OpenAssistant"),
         (_, _, _) => throw new InvalidOperationException("SignIn"),
         _ => throw new InvalidOperationException("CancelSignIn"),
