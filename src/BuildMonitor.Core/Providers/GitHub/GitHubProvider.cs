@@ -940,7 +940,7 @@ sealed class GitHubProvider : ProviderBase
         // Matching refs are every ref that starts with the name, so v1 lists v1.1 too.
         if (tags.Any(_ => _.Ref == $"refs/tags/{question.Branch}"))
         {
-            return BranchFate.Open;
+            return BranchFate.Tag;
         }
 
         return BranchFate.Deleted;

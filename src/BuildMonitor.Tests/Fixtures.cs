@@ -133,6 +133,32 @@ static class Fixtures
     ];
 
     /// <summary>
+    /// A pipeline that builds each tag beside main: the 1.7.5 release failed three hours ago, and
+    /// main and then the 1.7.6 tag, #543 and last, have passed since.
+    /// </summary>
+    public static ImmutableArray<Build> Releases() =>
+    [
+        Release("1.7.5", "540", BuildStatus.Failed, TimeSpan.FromHours(3)),
+        Release("main", "542", BuildStatus.Succeeded, TimeSpan.FromMinutes(31)),
+        Release("1.7.6", "543", BuildStatus.Succeeded, TimeSpan.FromMinutes(30))
+    ];
+
+    public static Build Release(string name, string run, BuildStatus status, TimeSpan ago) =>
+        Build(
+            GitHub.Id,
+            "Lode/build.yml",
+            "build.yml",
+            "SimonCropp/Lode",
+            name,
+            run,
+            status,
+            started: Now - ago,
+            finished: Now - ago + TimeSpan.FromMinutes(10)) with
+        {
+            DefaultBranch = "main"
+        };
+
+    /// <summary>
     /// <see cref="GitHubBuilds"/> with DiffEngine's main pushed again while #1234 still runs, so
     /// #1235 waits behind it, as a deploy waits on the one before it in its concurrency group.
     /// </summary>

@@ -2889,16 +2889,13 @@ static class MonitorSession
     /// deleted folds into its pipeline's hover, which moves the rows as a poll does, so the selection
     /// follows them the same way. An answer that the service could not tell never replaces one another
     /// connection gave: a second connection whose credential cannot see the repository would otherwise
-    /// undo what the first found. Only the answers about branches still failing are kept, so a session
-    /// left running does not collect every branch it ever asked about. Still failing whether or not
-    /// a deferral hides its pipeline; see <see cref="RowProjection.Undeferred"/>.
+    /// undo what the first found. Only the answers about branches still failing, and about what passed
+    /// since a failed tag, are kept, so a session left running does not collect every branch it ever
+    /// asked about. Still failing whether or not a deferral hides its pipeline; see
+    /// <see cref="RowProjection.Undeferred"/>.
     /// </summary>
     public static SessionState ApplyVerdicts(SessionState state, IReadOnlyList<KeyValuePair<string, BranchVerdict>> verdicts, DateTimeOffset now)
     {
-        var failing = BranchVerdicts.Failed(RowProjection.Undeferred(state))
-            .Select(BranchVerdicts.KeyOf)
-            .OfType<string>()
-            .ToHashSet();
         var next = state.Verdicts.ToBuilder();
         foreach (var (key, verdict) in verdicts)
         {
@@ -2912,16 +2909,18 @@ static class MonitorSession
             next[key] = verdict;
         }
 
-        foreach (var key in next.Keys.Where(_ => !failing.Contains(_)).ToList())
-        {
-            next.Remove(key);
-        }
-
+        // Read with the new answers in: one saying a failed run was a tag's is what makes the answers
+        // about the passes since it worth keeping.
+        var answered = next.ToImmutable();
+        var asked = BranchVerdicts.Asked(RowProjection.Undeferred(state), answered)
+            .Select(BranchVerdicts.KeyOf)
+            .OfType<string>()
+            .ToHashSet();
         return Follow(
             state,
             state with
             {
-                Verdicts = next.ToImmutable()
+                Verdicts = answered.RemoveRange(answered.Keys.Where(_ => !asked.Contains(_)))
             },
             now);
     }

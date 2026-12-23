@@ -740,11 +740,11 @@ public class GitHubProviderTests
     /// listing matches every tag the name starts, so v1 lists v1.1 too.
     /// </summary>
     [Test]
-    public async Task ATagOfTheNameIsOpen()
+    public async Task ATagOfTheNameIsATag()
     {
         var handler = new FakeHttpHandler()
             .Get("https://api.github.com/repos/VerifyTests/Verify/git/matching-refs/tags/v1", """[{"ref":"refs/tags/v1"},{"ref":"refs/tags/v1.1"}]""");
-        await Assert.That(await FateOf(handler, "v1")).IsEqualTo(BranchFate.Open);
+        await Assert.That(await FateOf(handler, "v1")).IsEqualTo(BranchFate.Tag);
     }
 
     /// <summary>

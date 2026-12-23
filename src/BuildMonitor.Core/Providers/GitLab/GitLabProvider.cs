@@ -623,10 +623,14 @@ sealed class GitLabProvider : ProviderBase
         }
 
         var name = Encode(question.Branch);
-        if (await GetOrNone(context, $"{project}/repository/branches/{name}", GitLabContext.Default.GitLabRef, cancel) is not null ||
-            await GetOrNone(context, $"{project}/repository/tags/{name}", GitLabContext.Default.GitLabRef, cancel) is not null)
+        if (await GetOrNone(context, $"{project}/repository/branches/{name}", GitLabContext.Default.GitLabRef, cancel) is not null)
         {
             return BranchFate.Open;
+        }
+
+        if (await GetOrNone(context, $"{project}/repository/tags/{name}", GitLabContext.Default.GitLabRef, cancel) is not null)
+        {
+            return BranchFate.Tag;
         }
 
         if (await GetOrNone(context, project, GitLabContext.Default.GitLabProject, cancel) is null)

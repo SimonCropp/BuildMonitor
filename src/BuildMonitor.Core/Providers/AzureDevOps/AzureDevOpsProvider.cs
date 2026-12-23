@@ -606,7 +606,7 @@ sealed class AzureDevOpsProvider : ProviderBase
             };
         }
 
-        foreach (var kind in (string[]) ["heads", "tags"])
+        foreach (var (kind, fate) in ((string, BranchFate)[]) [("heads", BranchFate.Open), ("tags", BranchFate.Tag)])
         {
             var reference = $"{kind}/{question.Branch}";
             var refs = await GetOrNone(context, $"{repository}/refs?filter={EncodePath(reference)}&{apiVersion}", AzureDevOpsContext.Default.AzureDevOpsListAzureDevOpsRef, cancel);
@@ -618,7 +618,7 @@ sealed class AzureDevOpsProvider : ProviderBase
             // The filter matches every ref that starts with it, so heads/fix lists heads/fix-2 too.
             if (refs.Value.Any(_ => _.Name == $"refs/{reference}"))
             {
-                return BranchFate.Open;
+                return fate;
             }
         }
 

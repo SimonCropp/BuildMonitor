@@ -23,7 +23,7 @@ One per repository, showing its latest pipeline on the repository's main branch,
 
 A pipeline paused on a manual step reads as paused rather than running, since it waits for someone to run the step, which can be days. It is polled as a quiet repository is, rather than every few seconds as a running one, so it shows as running again only when its repository's schedule comes round. It can still be cancelled.
 
-A failed branch whose pull request has been merged, declined or superseded, or which has been deleted, loses its row (see [the window](../tray.md#the-window)). The connection asks Bitbucket: a pull request for its state, and any other branch whether it, or a tag of its name, is still there, and then whether the repository is, since Bitbucket answers a repository the token cannot see with the same 404 as a missing branch. A pull request found open or a branch found there is asked about again after ten minutes. Merged, closed or deleted is not asked again, unless the branch builds again.
+A failed branch whose pull request has been merged, declined or superseded, or which has been deleted, loses its row (see [the window](../tray.md#the-window)). The connection asks Bitbucket: a pull request for its state, and any other branch whether it, or a tag of its name, is still there, and then whether the repository is, since Bitbucket answers a repository the token cannot see with the same 404 as a missing branch. What passed on the same pipeline since a failed tag is asked the same way whether it is a tag, and a newer one takes the row away. A pull request found open or a branch found there is asked about again after ten minutes. Merged, closed or deleted is not asked again, unless the branch builds again.
 
 
 ## Actions

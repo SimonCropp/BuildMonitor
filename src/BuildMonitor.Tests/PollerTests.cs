@@ -999,6 +999,33 @@
     }
 
     /// <summary>
+    /// A failed release leaves the rows once GitHub says that it, and then what passed since, are
+    /// tags, without its row coming back between the two answers.
+    /// </summary>
+    [Test]
+    public async Task AFailedTagGoesOnceANewerOneIsFoundToHavePassed()
+    {
+        var (host, secrets) = WithAppVeyorPullRequest();
+        host.Mutate(_ => MonitorSession.ApplyPoll(_, appVeyor.Id, [], [.. Fixtures.Releases().Select(build => build with { ConnectionId = appVeyor.Id })], Fixtures.Now));
+        const string tags = "https://api.github.com/repos/SimonCropp/Lode/git/matching-refs/tags";
+        var handler = GitHubHandler()
+            .Get($"{tags}/1.7.5", """[{"ref":"refs/tags/1.7.5"}]""")
+            .Get($"{tags}/1.7.6", """[{"ref":"refs/tags/1.7.6"}]""");
+        var poller = new ConnectionPoller(Fixtures.GitHub.Id, host, secrets, new(), handler, null, () => Fixtures.Now);
+
+        await poller.PollOnce(Cancel.None);
+        await Assert.That(handler.Requests).Contains($"GET {tags}/1.7.5");
+        await Assert.That(handler.Requests).DoesNotContain($"GET {tags}/1.7.6");
+        await Assert.That(Shows(host, "1.7.5")).IsFalse();
+
+        await poller.PollOnce(Cancel.None);
+        await poller.PollOnce(Cancel.None);
+        await Assert.That(handler.Requests.Count(_ => _ == $"GET {tags}/1.7.6")).IsEqualTo(1);
+        await Assert.That(host.State.Verdicts.Values.Select(_ => _.Fate)).IsEquivalentTo([BranchFate.Tag, BranchFate.Tag]);
+        await Assert.That(Shows(host, "1.7.5")).IsFalse();
+    }
+
+    /// <summary>
     /// A token refused the pull request, as a fine grained one without Pull requests read is, cannot
     /// say, which is neither a merge nor a credential gone bad: the connection stays healthy, the
     /// question waits an hour, and the branch folds because main has built since.

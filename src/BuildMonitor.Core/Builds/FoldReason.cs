@@ -14,8 +14,12 @@ public enum FoldReason
     // It failed, nothing could say whether its branch is still there, and the pipeline's default
     // branch has built since.
     Superseded,
+    // It failed, on a tag, and a newer tag has passed since.
+    Retagged,
     // It failed, the pipeline's default branch has built since, and the service holding its
-    // repository has yet to say whether its branch is still there. Most such branches are a Dependabot update closed long since, and every one of them
-    // otherwise flashed red at start-up until the answers came.
+    // repository has yet to say whether its branch is still there. Most such branches are a
+    // Dependabot update closed long since, and every one of them otherwise flashed red at start-up
+    // until the answers came. Or it failed on a tag, and the service has yet to say whether what
+    // passed since was a newer one.
     Asking
 }

@@ -2,7 +2,8 @@
 /// Which failed branches a connection asks the service it holds repositories on about, each cycle:
 /// those of a repository on its host with no answer yet, or none that speaks for their newest run,
 /// or an answer that has aged. One question a repository, branch and pull request, however many of
-/// its workflows failed on it.
+/// its workflows failed on it. Where one failed on a tag, what passed since is asked about too, as
+/// it may be a newer tag; see <see cref="NewerTags"/>.
 /// </summary>
 static class BranchQuestions
 {
@@ -26,7 +27,7 @@ static class BranchQuestions
     {
         var questions = ImmutableArray.CreateBuilder<BranchQuestion>();
         var asked = new HashSet<string>();
-        foreach (var run in BranchVerdicts.Failed(pipelines))
+        foreach (var run in BranchVerdicts.Asked(pipelines, verdicts))
         {
             if (run.RepoUrl is not { } repository ||
                 run.Branch is not { } branch)
@@ -39,7 +40,7 @@ static class BranchQuestions
             // Asked once however many workflows failed on it, and marked asked only once due: two
             // workflows' runs of one branch can start either side of an answer.
             if ((unanswered.TryGetValue(key, out var tried) && now - tried < UnknownFor) ||
-                !Due(BranchVerdicts.For(verdicts, run), now) ||
+                !Due(run, verdicts, now) ||
                 !BranchHosts.Answers(connection, repository) ||
                 !asked.Add(key))
             {
@@ -54,14 +55,22 @@ static class BranchQuestions
 
     /// <summary>
     /// Whether an answer, or the lack of one, leaves the question to ask. One that could not say is
-    /// asked again by any connection that has not itself failed to answer it.
+    /// asked again by any connection that has not itself failed to answer it. A run that passed is
+    /// only asked whether it is a tag, and either answer to that stands.
     /// </summary>
-    static bool Due(BranchVerdict? verdict, DateTimeOffset now) =>
-        verdict switch
+    static bool Due(Build run, ImmutableDictionary<string, BranchVerdict> verdicts, DateTimeOffset now)
+    {
+        if (run.Status != BuildStatus.Failed)
         {
-            null => true,
-            { Fate: BranchFate.Open } => now - verdict.At >= OpenFor,
-            { Fate: BranchFate.Unknown } => true,
+            return BranchVerdicts.FateOf(verdicts, run) is null or BranchFate.Unknown;
+        }
+
+        var verdict = BranchVerdicts.For(verdicts, run);
+        return verdict?.Fate switch
+        {
+            null or BranchFate.Unknown => true,
+            BranchFate.Open or BranchFate.Tag => now - verdict!.At >= OpenFor,
             _ => false
         };
+    }
 }

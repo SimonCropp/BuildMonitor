@@ -387,6 +387,89 @@ public class BuildSelectionTests
     }
 
     /// <summary>
+    /// A release's tag is never deleted, so one that failed sat red under the release that replaced
+    /// it for as long as its run stayed in the history.
+    /// </summary>
+    [Test]
+    public async Task AFailedTagFoldsOnceANewerOnePasses()
+    {
+        var builds = Fixtures.Releases();
+        var pipeline = Select(builds, Fates(builds, ("1.7.5", BranchFate.Tag), ("1.7.6", BranchFate.Tag))).Single();
+        await Assert.That(pipeline.Lanes).IsEmpty();
+        await Assert.That(Describe(pipeline.Folded)).IsEqualTo("1.7.6 #543 Succeeded Settled, 1.7.5 #540 Failed Retagged");
+    }
+
+    /// <summary>
+    /// A workflow only tags run has no run on the default branch, so the newest tag is its head
+    /// rather than another branch.
+    /// </summary>
+    [Test]
+    public async Task AFailedTagFoldsUnderANewerOneThatHeadsItsPipeline()
+    {
+        ImmutableArray<Build> builds = [.. Fixtures.Releases().Where(_ => _.Branch != "main")];
+        var pipeline = Select(builds, Fates(builds, ("1.7.5", BranchFate.Tag), ("1.7.6", BranchFate.Tag))).Single();
+        await Assert.That(Describe(pipeline.Head!)).IsEqualTo("1.7.6 #543 Succeeded");
+        await Assert.That(pipeline.Lanes).IsEmpty();
+        await Assert.That(Describe(pipeline.Folded)).IsEqualTo("1.7.5 #540 Failed Retagged");
+    }
+
+    /// <summary>
+    /// Held back while the service is asked whether what passed since is a tag, where it can be.
+    /// </summary>
+    [Test]
+    public async Task AFailedTagIsHeldBackWhileTheNewerPassIsAskedAbout()
+    {
+        var builds = Fixtures.Releases();
+        var verdicts = Fates(builds, ("1.7.5", BranchFate.Tag));
+        await Assert.That(Select(builds, verdicts).Single().Folded.Last().Reason).IsEqualTo(FoldReason.Asking);
+        await Assert.That(Describe(Select(builds, verdicts, _ => false).Single().Lanes)).IsEqualTo("1.7.5 #540 Failed");
+    }
+
+    /// <summary>
+    /// What passed since is a release branch, or could not be told from one, so the release that
+    /// failed has yet to go out.
+    /// </summary>
+    [Test]
+    [Arguments(BranchFate.Open)]
+    [Arguments(BranchFate.Unknown)]
+    public async Task AFailedTagKeepsItsRowWhenWhatPassedSinceIsNotATag(BranchFate fate)
+    {
+        var builds = Fixtures.Releases();
+        var pipeline = Select(builds, Fates(builds, ("1.7.5", BranchFate.Tag), ("1.7.6", fate))).Single();
+        await Assert.That(Describe(pipeline.Lanes)).IsEqualTo("1.7.5 #540 Failed");
+    }
+
+    /// <summary>
+    /// Main passing alone does not put a release out, and neither does a newer tag that is still
+    /// building or failed as well, an older one that passed, or another package's.
+    /// </summary>
+    [Test]
+    [Arguments("main", BuildStatus.Succeeded, 30)]
+    [Arguments("1.7.6", BuildStatus.Running, 30)]
+    [Arguments("1.7.6", BuildStatus.Failed, 30)]
+    [Arguments("1.7.4", BuildStatus.Succeeded, 300)]
+    [Arguments("other-1.7.6", BuildStatus.Succeeded, 30)]
+    public async Task AFailedTagKeepsItsRowUntilANewerOnePasses(string name, BuildStatus status, int minutesAgo)
+    {
+        ImmutableArray<Build> builds =
+        [
+            Fixtures.Releases()[0],
+            Fixtures.Release("main", "530", BuildStatus.Succeeded, TimeSpan.FromHours(6)),
+            Fixtures.Release(name, "543", status, TimeSpan.FromMinutes(minutesAgo))
+        ];
+        var verdicts = ImmutableDictionary<string, BranchVerdict>.Empty
+            .SetItem(BranchVerdicts.KeyOf(builds[0])!, new(BranchFate.Tag, Fixtures.Now))
+            .SetItem(BranchVerdicts.KeyOf(builds[2])!, new(BranchFate.Tag, Fixtures.Now));
+        var pipeline = Select(builds, verdicts).Single();
+        await Assert.That(pipeline.Lanes.Select(_ => _.Branch)).Contains("1.7.5");
+    }
+
+    static ImmutableDictionary<string, BranchVerdict> Fates(ImmutableArray<Build> builds, params (string Branch, BranchFate Fate)[] fates) =>
+        fates.ToImmutableDictionary(
+            _ => BranchVerdicts.KeyOf(builds.Single(build => build.Branch == _.Branch))!,
+            _ => new BranchVerdict(_.Fate, Fixtures.Now));
+
+    /// <summary>
     /// <see cref="Fixtures.GitHubBuildsOnMain"/> with Verify's main built again after
     /// feature/inline failed.
     /// </summary>

@@ -6,8 +6,11 @@
 /// </summary>
 public enum BranchFate
 {
-    // Its pull request is open, or its branch, or a tag of that name, is still there.
+    // Its pull request is open, or its branch is still there.
     Open,
+    // It is a tag rather than a branch, and is still there, as a release's tag always is: what
+    // settles its failure is a newer tag passing. See NewerTags.
+    Tag,
     // Its pull request was merged.
     Merged,
     // Its pull request was closed without being merged.

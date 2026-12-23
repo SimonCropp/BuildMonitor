@@ -246,10 +246,14 @@ sealed class BitbucketProvider : ProviderBase
 
         // A branch's slashes as they are: the route takes the rest of the path as the name.
         var name = EncodePath(question.Branch);
-        if (await GetOrNone(context, $"{repository}/refs/branches/{name}", BitbucketContext.Default.BitbucketBranch, cancel) is not null ||
-            await GetOrNone(context, $"{repository}/refs/tags/{name}", BitbucketContext.Default.BitbucketBranch, cancel) is not null)
+        if (await GetOrNone(context, $"{repository}/refs/branches/{name}", BitbucketContext.Default.BitbucketBranch, cancel) is not null)
         {
             return BranchFate.Open;
+        }
+
+        if (await GetOrNone(context, $"{repository}/refs/tags/{name}", BitbucketContext.Default.BitbucketBranch, cancel) is not null)
+        {
+            return BranchFate.Tag;
         }
 
         if (await GetOrNone(context, repository, BitbucketContext.Default.BitbucketRepository, cancel) is null)

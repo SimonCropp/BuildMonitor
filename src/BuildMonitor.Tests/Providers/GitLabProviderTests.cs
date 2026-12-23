@@ -788,11 +788,11 @@ public class GitLabProviderTests
     }
 
     [Test]
-    public async Task ATagOfTheNameIsOpen()
+    public async Task ATagOfTheNameIsATag()
     {
         var handler = new FakeHttpHandler()
             .Get($"{project}/repository/tags/v1.0", """{"name":"v1.0"}""");
-        await Assert.That(await FateOf(handler, "v1.0")).IsEqualTo(BranchFate.Open);
+        await Assert.That(await FateOf(handler, "v1.0")).IsEqualTo(BranchFate.Tag);
     }
 
     /// <summary>

@@ -756,12 +756,12 @@
     }
 
     [Test]
-    public async Task ATagOfTheNameIsOpen()
+    public async Task ATagOfTheNameIsATag()
     {
         var handler = new FakeHttpHandler()
             .Get($"{gitRepository}/refs?filter=heads/v1.0&api-version=7.1", """{"value":[],"count":0}""")
             .Get($"{gitRepository}/refs?filter=tags/v1.0&api-version=7.1", """{"value":[{"name":"refs/tags/v1.0"}],"count":1}""");
-        await Assert.That(await FateOf(handler, "v1.0")).IsEqualTo(BranchFate.Open);
+        await Assert.That(await FateOf(handler, "v1.0")).IsEqualTo(BranchFate.Tag);
     }
 
     /// <summary>

@@ -96,7 +96,8 @@ interface IProvider
 
     /// <summary>
     /// What became of a failed branch of a repository this service holds, whichever service built
-    /// it: its pull request merged or closed, or the branch deleted. Only for a service whose
+    /// it: its pull request merged or closed, or the branch deleted, or that it is a tag, which is
+    /// also asked of what passed since a failed one. Only for a service whose
     /// <see cref="ProviderDescriptor.HostsRepositories"/> says it holds repositories, and only for a
     /// repository under this connection's <see cref="RepositoryRoot"/>: nothing asks the rest.
     /// <see cref="BranchFate.Unknown"/> where the credential cannot see enough to say.

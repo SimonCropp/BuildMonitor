@@ -98,6 +98,49 @@ public class BranchQuestionsTests
     }
 
     /// <summary>
+    /// What passed since a failure is asked about only once the failure is known to be a tag's, and
+    /// then once: whether a name is a tag or a branch does not change. The failed tag may still be
+    /// deleted, so it is asked about again as an open branch is.
+    /// </summary>
+    [Test]
+    public async Task ANewerPassIsAskedAboutOnceTheFailureIsATags()
+    {
+        var builds = Fixtures.Releases();
+        var state = MonitorSession.ApplyPoll(Fixtures.WithDefaultBranches(), Fixtures.GitHub.Id, [], builds, Fixtures.Now);
+        await Assert.That(Of(state, Fixtures.Now).Select(_ => _.Branch)).IsEquivalentTo(["1.7.5"]);
+
+        state = MonitorSession.ApplyVerdicts(state, [new(BranchVerdicts.KeyOf(builds[0])!, new(BranchFate.Tag, Fixtures.Now))], Fixtures.Now);
+        await Assert.That(Of(state, Fixtures.Now).Select(_ => _.Branch)).IsEquivalentTo(["1.7.6"]);
+
+        state = MonitorSession.ApplyVerdicts(state, [new(BranchVerdicts.KeyOf(builds[2])!, new(BranchFate.Tag, Fixtures.Now))], Fixtures.Now);
+        await Assert.That(Of(state, Fixtures.Now)).IsEmpty();
+        await Assert.That(Of(state, Fixtures.Now + BranchQuestions.OpenFor).Select(_ => _.Branch)).IsEquivalentTo(["1.7.5"]);
+    }
+
+    /// <summary>
+    /// A release branch that passed since is passed over for the next newest, and its answer kept
+    /// when it builds again: dropped, or read as speaking for one run alone, it was asked for after
+    /// every push, the failed tag's row going and coming back each time.
+    /// </summary>
+    [Test]
+    public async Task AReleaseBranchIsPassedOverForGood()
+    {
+        ImmutableArray<Build> builds = [.. Fixtures.Releases(), Fixtures.Release("2.0", "544", BuildStatus.Succeeded, TimeSpan.FromMinutes(20))];
+        var state = MonitorSession.ApplyPoll(Fixtures.WithDefaultBranches(), Fixtures.GitHub.Id, [], builds, Fixtures.Now);
+        state = MonitorSession.ApplyVerdicts(state, [new(BranchVerdicts.KeyOf(builds[0])!, new(BranchFate.Tag, Fixtures.Now))], Fixtures.Now);
+        await Assert.That(Of(state, Fixtures.Now).Select(_ => _.Branch)).IsEquivalentTo(["2.0"]);
+
+        state = MonitorSession.ApplyVerdicts(state, [new(BranchVerdicts.KeyOf(builds[3])!, new(BranchFate.Open, Fixtures.Now))], Fixtures.Now);
+        await Assert.That(Of(state, Fixtures.Now).Select(_ => _.Branch)).IsEquivalentTo(["1.7.6"]);
+
+        state = MonitorSession.ApplyVerdicts(state, [new(BranchVerdicts.KeyOf(builds[2])!, new(BranchFate.Tag, Fixtures.Now))], Fixtures.Now);
+        var pushed = Fixtures.Release("2.0", "545", BuildStatus.Succeeded, TimeSpan.FromMinutes(-5));
+        state = MonitorSession.ApplyPoll(state, Fixtures.GitHub.Id, [], [.. builds, pushed], Fixtures.Now);
+        await Assert.That(Of(state, Fixtures.Now)).IsEmpty();
+        await Assert.That(RowProjection.Builds(state).Any(_ => _.Branch == "1.7.5")).IsFalse();
+    }
+
+    /// <summary>
     /// With other branches hidden there is nothing to fold, so nothing is asked.
     /// </summary>
     [Test]

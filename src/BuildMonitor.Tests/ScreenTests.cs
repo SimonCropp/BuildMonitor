@@ -669,6 +669,33 @@ public class ScreenTests
     }
 
     /// <summary>
+    /// A failed release has no row once a newer one has passed, and the pipeline's hover says so.
+    /// </summary>
+    [Test]
+    public async Task AFailedTagIsInTheHoverOnceANewerOnePasses()
+    {
+        var builds = Fixtures.Releases();
+        var state = MonitorSession.ApplyPoll(Fixtures.WithDefaultBranches(), Fixtures.GitHub.Id, [], builds, Fixtures.Now);
+        state = MonitorSession.ApplyVerdicts(
+            state,
+            [
+                new(BranchVerdicts.KeyOf(builds[0])!, new(BranchFate.Tag, Fixtures.Now)),
+                new(BranchVerdicts.KeyOf(builds[2])!, new(BranchFate.Tag, Fixtures.Now))
+            ],
+            Fixtures.Now);
+        var row = ScreenBuilder.Build(state, Fixtures.Now).Builds!.Rows[Fixtures.RowOf(state, _ => _.Build?.Key == "gh/Lode/build.yml/main")];
+        await Verify(row.Tooltip(RowPart.Row))
+            .Snapshot(
+                """
+                SimonCropp/Lode @main
+                started 31m ago
+                Other branches:
+                @1.7.6 passed 20m ago
+                @1.7.5 failed 2h ago, a newer tag passed since
+                """);
+    }
+
+    /// <summary>
     /// Where nothing could say what became of a failed branch, it folds once the pipeline's default
     /// branch has built since, and the hover says that is why.
     /// </summary>

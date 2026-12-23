@@ -19,6 +19,10 @@
 /// once the default branch has built since it failed instead. A branch the default branch has built
 /// since stays folded until the service answers.
 /// </para>
+/// <para>
+/// A failed tag folds once a newer one has passed, see <see cref="NewerTags"/>. Not once the default
+/// branch has built: the fix being on main does not mean the release went out.
+/// </para>
 /// </summary>
 static class BuildSelection
 {
@@ -60,7 +64,7 @@ static class BuildSelection
             foreach (var (_, newest, named) in branches)
             {
                 var lane = LaneOf(newest, named);
-                if (FoldOf(head, lane, verdicts, askable) is { } reason)
+                if (FoldOf(head, lane, branches, verdicts, askable) is { } reason)
                 {
                     folded.Add(new(lane, reason));
                 }
@@ -309,7 +313,7 @@ static class BuildSelection
     /// given a row meanwhile, every closed Dependabot branch showed red at start-up and then went. One
     /// that failed since keeps its row while asking, being most likely a pull request still open.
     /// </summary>
-    static FoldReason? FoldOf(Build head, Build lane, ImmutableDictionary<string, BranchVerdict> verdicts, Func<Build, bool> askable)
+    static FoldReason? FoldOf(Build head, Build lane, List<(string? Branch, Build Newest, Build? Named)> branches, ImmutableDictionary<string, BranchVerdict> verdicts, Func<Build, bool> askable)
     {
         if (!lane.NeedsAttention())
         {
@@ -326,6 +330,8 @@ static class BuildSelection
         {
             case BranchFate.Open:
                 return null;
+            case BranchFate.Tag:
+                return FoldOfTag(head, lane, branches, verdicts, askable);
             case BranchFate.Merged:
                 return FoldReason.Merged;
             case BranchFate.Closed:
@@ -346,6 +352,30 @@ static class BuildSelection
         }
 
         return FoldReason.Superseded;
+    }
+
+    /// <summary>
+    /// Why a failed tag gets no row, or null where it gets one: no newer tag has passed. Held back
+    /// while the service is asked whether what passed since is a tag, as a branch is while it is asked
+    /// about: every release that failed before the last otherwise showed red at start-up and then went.
+    /// </summary>
+    static FoldReason? FoldOfTag(Build head, Build tag, List<(string? Branch, Build Newest, Build? Named)> branches, ImmutableDictionary<string, BranchVerdict> verdicts, Func<Build, bool> askable)
+    {
+        var runs = branches
+            .Select(_ => LaneOf(_.Newest, _.Named))
+            .Prepend(head);
+        foreach (var newer in NewerTags.Of(runs, tag, verdicts))
+        {
+            switch (BranchVerdicts.FateOf(verdicts, newer))
+            {
+                case BranchFate.Tag:
+                    return FoldReason.Retagged;
+                case null when askable(newer):
+                    return FoldReason.Asking;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
