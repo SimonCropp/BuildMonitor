@@ -44,6 +44,7 @@ class RecordingActions
             _ => Calls.Add($"CopyLog {_.Key}"),
             _ => Calls.Add($"Triage {_.Key}"),
             () => Calls.Add("FindAssistants"),
+            () => Calls.Add("FindGitHubDesktop"),
             _ =>
             {
                 Calls.Add($"OpenAssistant {_}");

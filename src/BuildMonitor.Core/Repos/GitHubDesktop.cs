@@ -24,6 +24,48 @@ static class GitHubDesktop
     /// </summary>
     public static Func<bool> Installed { get; set; } = () => LinkHandlers.Exists(Scheme);
 
+    /// <summary>
+    /// How long to wait before each time <see cref="Find"/> asks again: soon, for an app whose files
+    /// were being replaced as it asked, then once more for a slower install.
+    /// </summary>
+    public static ImmutableArray<TimeSpan> Waits { get; } = [TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1)];
+
+    /// <summary>
+    /// Asks whether the link has an app and puts the answer in the state, asking again after each of
+    /// <paramref name="waits"/> until it has one.
+    /// <para>
+    /// A no can be only for now. Windows says nothing opens a scheme while the program registered
+    /// for it is missing, as it is for a moment while that app updates. A tray and another dotnet
+    /// tool that had taken the links were updated together, and the tray, asking once as it started,
+    /// asked in the second before the other's program was back and offered no clone until it was
+    /// next restarted.
+    /// </para>
+    /// </summary>
+    public static async Task Find(SessionHost host, Func<bool> installed, IEnumerable<TimeSpan> waits)
+    {
+        if (Look(host, installed))
+        {
+            return;
+        }
+
+        foreach (var wait in waits)
+        {
+            await Task.Delay(wait);
+            if (Look(host, installed))
+            {
+                return;
+            }
+        }
+    }
+
+    static bool Look(SessionHost host, Func<bool> installed)
+    {
+        var found = installed();
+        Log.Information("GitHub Desktop {Found}", found ? "found" : "not found");
+        host.Mutate(_ => MonitorSession.FoundGitHubDesktop(_, found));
+        return found;
+    }
+
     public static string? CloneLink(SessionState state, Build build) =>
         CloneLink(state.GitHubDesktop, state.ScannedCodeDirectory, state.LocalRepos, build);
 

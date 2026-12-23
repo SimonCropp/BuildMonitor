@@ -187,9 +187,10 @@ record SessionState(
     public ImmutableArray<Assistant> InstalledAssistants { get; init; } = [];
 
     /// <summary>
-    /// Whether GitHub Desktop's link handler was found, which is asked once at startup. Held here
-    /// for the reason <see cref="InstalledAssistants"/> is: the clone chip is on the screen, which
-    /// is built from the state alone.
+    /// Whether GitHub Desktop's link handler was found when <see cref="MonitorActions.FindGitHubDesktop"/>
+    /// last asked: at startup and on opening the options. Held here for the reason
+    /// <see cref="InstalledAssistants"/> is: the clone chip is on the screen, which is built from
+    /// the state alone.
     /// </summary>
     public bool GitHubDesktop { get; init; }
 

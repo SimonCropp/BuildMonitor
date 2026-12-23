@@ -106,6 +106,7 @@ static class RealActions
                 var found = Assistants.Installed();
                 host.Mutate(_ => MonitorSession.FoundAssistants(_, found));
             }),
+            FindGitHubDesktop: () => _ = Task.Run(() => GitHubDesktop.Find(host, GitHubDesktop.Installed, GitHubDesktop.Waits)),
             OpenAssistant: OpenAssistant,
             SignIn: signIn.Start,
             CancelSignIn: signIn.Abandon,

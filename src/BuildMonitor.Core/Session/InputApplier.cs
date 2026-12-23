@@ -1152,6 +1152,7 @@ static class InputApplier
                 return MonitorSession.OpenConnections(state);
             case CommandKind.OpenOptions:
                 actions.FindAssistants();
+                actions.FindGitHubDesktop();
                 return MonitorSession.OpenOptions(state);
             case CommandKind.OpenAbout:
                 return MonitorSession.OpenAbout(state);
