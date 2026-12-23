@@ -29,6 +29,8 @@
     <Using Include="System.Diagnostics" />
     <Using Include="System.Reflection" />
     <Using Include="System.ReadOnlySpan&lt;System.Char&gt;" Alias="CharSpan" />
+    <Using Include="System.ReadOnlySpan&lt;System.Byte&gt;"
+           Alias="ByteSpan" />
   </ItemGroup>
   <!--
   The kernel PlatformHeads.Core shares with DiffEngine's viewer, for every project that sees

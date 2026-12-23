@@ -65,7 +65,7 @@ record Message(Verb Verb, string? Key = null, string? Body = null, string? Run =
     /// parsed as a message once the request line was passed over, and quit the tray. Every request a
     /// browser makes opens with its request line instead.
     /// </summary>
-    public static bool TryParse(ReadOnlySpan<byte> text, [NotNullWhen(true)] out Message? message)
+    public static bool TryParse(ByteSpan text, [NotNullWhen(true)] out Message? message)
     {
         message = null;
         if (!text.StartsWith("version:"u8))

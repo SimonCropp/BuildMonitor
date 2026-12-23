@@ -231,7 +231,7 @@ sealed class LocalServer : IDisposable
     /// Whether what has been read ends in the empty line. Read off the last bytes rather than off
     /// the whole text, which a log of a few megabytes would scan once a chunk.
     /// </summary>
-    static bool EndsMessage(ReadOnlySpan<byte> text) =>
+    static bool EndsMessage(ByteSpan text) =>
         text.EndsWith("\n\n"u8) ||
         text.EndsWith("\r\n\r\n"u8);
 

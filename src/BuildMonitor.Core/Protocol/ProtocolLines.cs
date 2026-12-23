@@ -9,17 +9,17 @@ static class ProtocolLines
     /// The exact bytes <see cref="WriteField"/> takes, so a message is written into one array
     /// sized up front rather than one that grows, and copies, as it fills.
     /// </summary>
-    public static int FieldLength(ReadOnlySpan<byte> name, string value) =>
+    public static int FieldLength(ByteSpan name, string value) =>
         FieldLength(name, Encoding.UTF8.GetByteCount(value));
 
-    public static int FieldLength(ReadOnlySpan<byte> name, int valueBytes) =>
+    public static int FieldLength(ByteSpan name, int valueBytes) =>
         name.Length + 2 + Base64.GetMaxEncodedToUtf8Length(valueBytes) + 1;
 
     /// <summary>
     /// The value's UTF-8 lands where its base64 is to go and is encoded in place, so no array of
     /// the raw bytes is made beside the one being written.
     /// </summary>
-    public static int WriteField(Span<byte> destination, ReadOnlySpan<byte> name, string value)
+    public static int WriteField(Span<byte> destination, ByteSpan name, string value)
     {
         var position = Write(destination, name);
         position += Write(destination[position..], ": "u8);
@@ -31,7 +31,7 @@ static class ProtocolLines
     /// <summary>
     /// The same for a value that is UTF-8 already, as JSON the serializer wrote is.
     /// </summary>
-    public static int WriteField(Span<byte> destination, ReadOnlySpan<byte> name, ReadOnlySpan<byte> value)
+    public static int WriteField(Span<byte> destination, ByteSpan name, ByteSpan value)
     {
         var position = Write(destination, name);
         position += Write(destination[position..], ": "u8);
@@ -46,7 +46,7 @@ static class ProtocolLines
         return written + Write(target[written..], "\n"u8);
     }
 
-    public static int Write(Span<byte> destination, ReadOnlySpan<byte> text)
+    public static int Write(Span<byte> destination, ByteSpan text)
     {
         text.CopyTo(destination);
         return text.Length;
@@ -57,11 +57,11 @@ static class ProtocolLines
     /// is skipped, as it was when the text was split, so a newer sender's lines cannot break an
     /// older reader.
     /// </summary>
-    public static bool TryReadField(ref ReadOnlySpan<byte> rest, out ReadOnlySpan<byte> name, out ReadOnlySpan<byte> value)
+    public static bool TryReadField(ref ByteSpan rest, out ByteSpan name, out ByteSpan value)
     {
         while (rest.Length > 0)
         {
-            ReadOnlySpan<byte> line;
+            ByteSpan line;
             var newline = rest.IndexOf((byte) '\n');
             if (newline < 0)
             {
@@ -90,7 +90,7 @@ static class ProtocolLines
         return false;
     }
 
-    static ReadOnlySpan<byte> Trim(ReadOnlySpan<byte> text) =>
+    static ByteSpan Trim(ByteSpan text) =>
         text[Ascii.Trim(text)];
 
     /// <summary>
@@ -98,7 +98,7 @@ static class ProtocolLines
     /// no build rather than taking the tray's listener down. The decoded bytes are pooled, since
     /// only the string made from them outlives the call.
     /// </summary>
-    public static string Decode(ReadOnlySpan<byte> value)
+    public static string Decode(ByteSpan value)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(Base64.GetMaxDecodedFromUtf8Length(value.Length));
         try
@@ -121,7 +121,7 @@ static class ProtocolLines
     /// would be decoded from UTF-8 only for the serializer to encode it back. Empty where the value
     /// is not base64, as <see cref="Decode"/> is.
     /// </summary>
-    public static ReadOnlyMemory<byte> DecodeBytes(ReadOnlySpan<byte> value)
+    public static ReadOnlyMemory<byte> DecodeBytes(ByteSpan value)
     {
         var bytes = new byte[Base64.GetMaxDecodedFromUtf8Length(value.Length)];
         if (Base64.DecodeFromUtf8(value, bytes, out _, out var written) != OperationStatus.Done)

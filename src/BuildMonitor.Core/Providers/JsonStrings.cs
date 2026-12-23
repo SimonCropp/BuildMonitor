@@ -11,7 +11,7 @@ static class JsonStrings
     /// The first top level member called <paramref name="name"/> whose value is a string, or null
     /// where there is none, the text is not a JSON object, or it breaks off before one is found.
     /// </summary>
-    public static string? Find(ReadOnlySpan<byte> json, string name, StringComparison comparison)
+    public static string? Find(ByteSpan json, string name, StringComparison comparison)
     {
         var reader = new Utf8JsonReader(json);
         try

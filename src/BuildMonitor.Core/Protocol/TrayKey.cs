@@ -15,8 +15,8 @@ static class TrayKey
 {
     const int keyLength = 32;
     const int nonceLength = 16;
-    static ReadOnlySpan<byte> RequestPurpose => "BuildMonitor request\n"u8;
-    static ReadOnlySpan<byte> AnswerPurpose => "BuildMonitor answer\n"u8;
+    static ByteSpan RequestPurpose => "BuildMonitor request\n"u8;
+    static ByteSpan AnswerPurpose => "BuildMonitor answer\n"u8;
 
     /// <summary>
     /// Per port, so a second profile on its own port, which BuildMonitor_Port is for, keeps a key of
@@ -93,13 +93,13 @@ static class TrayKey
         }
     }
 
-    public static byte[] SignRequest(byte[] key, ReadOnlySpan<byte> nonce) =>
+    public static byte[] SignRequest(byte[] key, ByteSpan nonce) =>
         Sign(key, RequestPurpose, nonce);
 
-    public static byte[] SignAnswer(byte[] key, ReadOnlySpan<byte> nonce) =>
+    public static byte[] SignAnswer(byte[] key, ByteSpan nonce) =>
         Sign(key, AnswerPurpose, nonce);
 
-    static byte[] Sign(byte[] key, ReadOnlySpan<byte> purpose, ReadOnlySpan<byte> nonce)
+    static byte[] Sign(byte[] key, ByteSpan purpose, ByteSpan nonce)
     {
         Span<byte> data = stackalloc byte[purpose.Length + nonce.Length];
         purpose.CopyTo(data);
@@ -148,7 +148,7 @@ static class TrayKey
     /// The nonce of a request whose signature is this key's, or null: no nonce, no signature, or one
     /// made with another key, which is another user's, a stale file's, or a caller with none.
     /// </summary>
-    public static byte[]? VerifiedNonce(ReadOnlySpan<byte> text, byte[] key)
+    public static byte[]? VerifiedNonce(ByteSpan text, byte[] key)
     {
         var nonce = Field(text, "nonce"u8);
         var signature = Field(text, "auth"u8);
@@ -166,7 +166,7 @@ static class TrayKey
     /// Whether an answer was signed for this nonce with this key: whether it came from the tray this
     /// user's key belongs to.
     /// </summary>
-    public static bool IsProven(ReadOnlySpan<byte> text, byte[]? key, byte[] nonce)
+    public static bool IsProven(ByteSpan text, byte[]? key, byte[] nonce)
     {
         if (key is null ||
             Field(text, "proof"u8) is not { } proof)
@@ -177,7 +177,7 @@ static class TrayKey
         return CryptographicOperations.FixedTimeEquals(proof, SignAnswer(key, nonce));
     }
 
-    static byte[]? Field(ReadOnlySpan<byte> text, ReadOnlySpan<byte> wanted)
+    static byte[]? Field(ByteSpan text, ByteSpan wanted)
     {
         while (ProtocolLines.TryReadField(ref text, out var name, out var value))
         {

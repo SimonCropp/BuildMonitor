@@ -65,7 +65,7 @@ sealed record Response
         return bytes;
     }
 
-    public static bool TryParse(ReadOnlySpan<byte> text, [NotNullWhen(true)] out Response? response)
+    public static bool TryParse(ByteSpan text, [NotNullWhen(true)] out Response? response)
     {
         response = null;
         bool? ok = null;
