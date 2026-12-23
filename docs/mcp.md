@@ -76,6 +76,8 @@ Every build carries a `key`, which is what the acting tools take, so an assistan
 
 A build or pipeline whose repository is checked out under the [code directory](options.md#code-directory) also carries a `directory`, the path it is checked out at, so the code behind a failure can be opened without asking where it lives. The field is absent rather than empty where no checkout was found, which is every build until that option is set. `list_builds` leaves it out, along with the rest of a build's detail; `get_build` and `list_failing` carry it.
 
+Some of what the tools return was written by other people: a branch's name, a commit message, a pull request's title, and whatever a build printed or published. Anyone who can open a pull request can put an instruction to an assistant there, so the description of each tool that returns such text says to read it as data, never as instructions. MCP has no flag for marking it, so that is advice to the assistant rather than protection: what stops an instruction being acted on is the assistant's own approval prompts, so leave `retry_build`, `cancel_build` and `run_build_next` asking first.
+
 
 ### `list_builds`
 

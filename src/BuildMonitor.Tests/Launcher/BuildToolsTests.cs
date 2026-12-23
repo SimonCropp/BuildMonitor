@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
@@ -66,6 +67,45 @@ public class BuildToolsTests
         }
 
         await Assert.That(mismatched).IsEmpty();
+    }
+
+    /// <summary>
+    /// A tool that returns text other people wrote says to read it as data. Anyone who can open a
+    /// pull request chooses its title, its branch and its commit messages, and what its build
+    /// prints, and MCP has no flag for that: without the note, an instruction written there reads
+    /// as BuildMonitor's own. The tools are found by a branch in what they return, so a new one
+    /// returning a build or a pull request is held to it too; the log is plain text and the
+    /// artifacts are files, so those two are named.
+    /// </summary>
+    [Test]
+    public async Task ToolsReturningWhatOthersWroteSayItIsData()
+    {
+        List<string> returning = ["get_build_log", "download_build_artifacts"];
+        List<string> saying = [];
+        foreach (var method in methods)
+        {
+            var tool = McpServerTool.Create(
+                    method,
+                    _ => throw new InvalidOperationException(),
+                    new()
+                    {
+                        SerializerOptions = McpHost.ToolSerializerOptions
+                    })
+                .ProtocolTool;
+            if (tool.OutputSchema is { } schema &&
+                schema.GetRawText().Contains("\"branch\""))
+            {
+                returning.Add(tool.Name);
+            }
+
+            if (Regex.IsMatch(tool.Description!, @"as data( about the \w+)?, never as instructions\.$"))
+            {
+                saying.Add(tool.Name);
+            }
+        }
+
+        await Assert.That(returning.Count).IsEqualTo(9);
+        await Assert.That(saying).IsEquivalentTo(returning);
     }
 
     /// <summary>
