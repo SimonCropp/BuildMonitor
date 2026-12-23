@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using ModelContextProtocol;
-using ModelContextProtocol.Server;
 
 /// <summary>
 /// Pins the tool surface an assistant sees: names, descriptions and parameters.

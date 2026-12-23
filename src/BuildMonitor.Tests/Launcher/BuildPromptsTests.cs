@@ -1,5 +1,3 @@
-using ModelContextProtocol.Server;
-
 /// <summary>
 /// Pins the prompt surface a client shows the user: names, descriptions and arguments. The tool
 /// surface test reflects over <see cref="BuildTools"/> alone, so without this a prompt is pinned by

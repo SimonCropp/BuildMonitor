@@ -150,14 +150,14 @@ public class ChannelFeedTests
         // Past the malformed answer, then one look that dates the watch's start.
         while (Volatile.Read(ref malformed) < 3)
         {
-            await Task.Delay(10);
+            await Task.Delay(10, stop.Token);
         }
 
         Finish(host, diffEngine, "1234", BuildStatus.Failed);
         var sent = await Next(events);
         await Assert.That(sent.Meta["key"]).IsEqualTo(diffEngine);
         await stop.CancelAsync();
-        await Assert.That(async () => await watching).Throws<OperationCanceledException>();
+        await Assert.That(() => watching).Throws<OperationCanceledException>();
     }
 
     [Test]

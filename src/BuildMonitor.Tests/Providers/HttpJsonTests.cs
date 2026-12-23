@@ -501,8 +501,8 @@ public class HttpJsonTests
     public async Task ASendWhoseDeadlinePassesIsATimeout()
     {
         using var client = new HttpJson(new StalledHttpHandler(), new("https://ci.example.com/"), AuthScheme.BasicUserToken, "secret", "simon", timeout: TimeSpan.FromMilliseconds(100));
-        await Assert.That(async () => await client.Send(HttpMethod.Post, "job/x/build", new StringContent(""), Cancel.None)).Throws<TimeoutException>();
-        await Assert.That(async () => await client.TrySend(HttpMethod.Post, "job/x/build", new StringContent(""), Cancel.None)).Throws<TimeoutException>();
+        await Assert.That(() => client.Send(HttpMethod.Post, "job/x/build", new StringContent(""), Cancel.None)).Throws<TimeoutException>();
+        await Assert.That(() => client.TrySend(HttpMethod.Post, "job/x/build", new StringContent(""), Cancel.None)).Throws<TimeoutException>();
     }
 
     /// <summary>
@@ -514,7 +514,7 @@ public class HttpJsonTests
     {
         using var client = new HttpJson(new StalledHttpHandler(midBody: true), new("https://api.github.com/"), AuthScheme.Bearer, "secret", null, timeout: TimeSpan.FromMilliseconds(100));
         using var destination = new MemoryStream();
-        await Assert.That(async () => await client.Download("artifact", destination, 1024, Cancel.None)).Throws<TimeoutException>();
+        await Assert.That(() => client.Download("artifact", destination, 1024, Cancel.None)).Throws<TimeoutException>();
         await Assert.That(destination.Length).IsEqualTo(1);
     }
 

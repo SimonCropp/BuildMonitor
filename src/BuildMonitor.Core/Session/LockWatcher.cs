@@ -10,7 +10,11 @@
 /// Waking normally goes through the lock screen, but not where locking on sleep is turned off.
 /// </para>
 /// </summary>
-sealed class LockWatcher
+sealed class LockWatcher(
+    SessionHost host,
+    ISessionLock sessionLock,
+    Action refresh,
+    Func<DateTimeOffset>? clock = null)
 {
     /// <summary>
     /// How often the lock is asked about. An unlock waits this long at most for its refresh.
@@ -23,10 +27,7 @@ sealed class LockWatcher
     /// </summary>
     public static readonly TimeSpan SleptAfter = TimeSpan.FromMinutes(1);
 
-    SessionHost host;
-    ISessionLock sessionLock;
-    Action refresh;
-    Func<DateTimeOffset> clock;
+    Func<DateTimeOffset> clock = clock ?? (() => DateTimeOffset.UtcNow);
     DateTimeOffset? looked;
     // Asks in a row that failed, so a desktop that cannot answer logs it once rather than every few
     // seconds.
@@ -40,14 +41,6 @@ sealed class LockWatcher
     /// <see cref="Every"/>, as a gap between looks is how a sleep is noticed.
     /// </summary>
     DateTimeOffset askAfter = DateTimeOffset.MinValue;
-
-    public LockWatcher(SessionHost host, ISessionLock sessionLock, Action refresh, Func<DateTimeOffset>? clock = null)
-    {
-        this.host = host;
-        this.sessionLock = sessionLock;
-        this.refresh = refresh;
-        this.clock = clock ?? (() => DateTimeOffset.UtcNow);
-    }
 
     public Task Run(Cancel cancel) =>
         Task.Run(

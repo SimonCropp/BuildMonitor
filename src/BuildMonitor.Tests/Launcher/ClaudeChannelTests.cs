@@ -2,7 +2,6 @@ using System.IO.Pipelines;
 using System.Text.Json.Nodes;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using ModelContextProtocol.Server;
 
 /// <summary>
 /// The channel as Claude Code sees it, over a real server and client: the capability that makes it

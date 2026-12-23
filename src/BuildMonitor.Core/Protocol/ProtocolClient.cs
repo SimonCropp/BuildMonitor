@@ -3,10 +3,9 @@
 /// with this user's tray key and trusted only when its answer is signed back, see
 /// <see cref="TrayKey"/>.
 /// </summary>
-sealed class ProtocolClient : IProtocolClient
+sealed class ProtocolClient(int port, Func<byte[]?> key) :
+    IProtocolClient
 {
-    Func<byte[]?> key;
-
     /// <summary>
     /// The key is read from the file the tray wrote as each message is sent rather than once, since
     /// a launcher asks before the tray it starts has bound the port and written it.
@@ -16,13 +15,7 @@ sealed class ProtocolClient : IProtocolClient
     {
     }
 
-    public ProtocolClient(int port, Func<byte[]?> key)
-    {
-        Port = port;
-        this.key = key;
-    }
-
-    int Port { get; }
+    int Port { get; } = port;
 
     /// <summary>
     /// How long the verb may take. A read is answered from the state at once, but a retry, a cancel

@@ -1,5 +1,3 @@
-using ModelContextProtocol.Server;
-
 /// <summary>
 /// Every structured tool's result against the output schema it advertises. A client validates the
 /// one against the other and rejects the whole call on a mismatch, so a member the schema requires

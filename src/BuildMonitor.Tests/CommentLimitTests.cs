@@ -59,7 +59,7 @@ public class CommentLimitTests
     [Test]
     public async Task PastTheTotalTheNewestAreKept()
     {
-        string Text(char letter) =>
+        static string Text(char letter) =>
             new(letter, CommentLimit.CommentLength);
 
         var old = new PullRequestThread([Said(Text('o'), -10), Said(Text('p'), -9)], "src/Old.cs", 1, Resolved: false);

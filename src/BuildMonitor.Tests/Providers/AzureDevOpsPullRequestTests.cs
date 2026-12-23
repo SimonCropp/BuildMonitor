@@ -268,9 +268,9 @@ public class AzureDevOpsPullRequestTests
     /// Another's pull request in a watched repository, with its head and its reviewers as given.
     /// </summary>
     static string Others(string head = "a30", string reviewers = """{"id":"other","vote":0}""") =>
-        $$$"""
+        $$"""
         {"count":1,"value":[
-          {"pullRequestId":30,"status":"active","title":"Faster startup","isDraft":false,"mergeStatus":"succeeded","sourceRefName":"refs/heads/startup","targetRefName":"refs/heads/main","creationDate":"2026-01-01T08:00:00Z","createdBy":{"id":"ana","displayName":"Ana"},"repository":{{{webRepository}}},"reviewers":[{{{reviewers}}}],"lastMergeSourceCommit":{"commitId":"{{{head}}}"} }
+          {"pullRequestId":30,"status":"active","title":"Faster startup","isDraft":false,"mergeStatus":"succeeded","sourceRefName":"refs/heads/startup","targetRefName":"refs/heads/main","creationDate":"2026-01-01T08:00:00Z","createdBy":{"id":"ana","displayName":"Ana"},"repository":{{webRepository}},"reviewers":[{{reviewers}}],"lastMergeSourceCommit":{"commitId":"{{head}}"} }
         ]}
         """;
 

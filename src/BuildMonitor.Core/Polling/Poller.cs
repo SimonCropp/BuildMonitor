@@ -153,10 +153,12 @@ sealed class Poller(
         {
             return await work(provider, Context(connection));
         }
-        catch (AuthException exception) when (exception.Status == HttpStatusCode.Unauthorized &&
-                                              refresher is { } signIn)
+        catch (AuthException exception)
+            when
+                (exception.Status == HttpStatusCode.Unauthorized &&
+                 refresher != null)
         {
-            if (!await TryRefresh(signIn, connection, cancel))
+            if (!await TryRefresh(refresher, connection, cancel))
             {
                 throw;
             }

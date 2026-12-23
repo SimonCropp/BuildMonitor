@@ -2,7 +2,6 @@ using System.IO.Pipelines;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using ModelContextProtocol.Server;
 
 /// <summary>
 /// The tools' and prompts' own failures reach the client as they read. The SDK puts a generic line

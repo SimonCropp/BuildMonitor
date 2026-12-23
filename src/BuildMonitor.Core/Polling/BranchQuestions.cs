@@ -69,7 +69,7 @@ static class BranchQuestions
         return verdict?.Fate switch
         {
             null or BranchFate.Unknown => true,
-            BranchFate.Open or BranchFate.Tag => now - verdict!.At >= OpenFor,
+            BranchFate.Open or BranchFate.Tag => now - verdict.At >= OpenFor,
             _ => false
         };
     }

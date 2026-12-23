@@ -1,5 +1,4 @@
 ﻿using System.Text.RegularExpressions;
-using ModelContextProtocol.Server;
 
 /// <summary>
 /// What an assistant is told when it connects. It names tools and a prompt, so a rename would

@@ -130,9 +130,8 @@ static class TrayKey
 
     static byte[] AddLines(byte[] text, params (byte[] Name, byte[] Value)[] lines)
     {
-        var builder = new List<byte>(text.Length + 128);
         // Every message ends in the empty line: its own fields, then one '\n'.
-        builder.AddRange(text.AsSpan(0, text.Length - 1));
+        List<byte> builder = [with(text.Length + 128), .. text.AsSpan(0, text.Length - 1)];
         foreach (var (name, value) in lines)
         {
             builder.AddRange(name);

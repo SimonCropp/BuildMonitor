@@ -69,7 +69,7 @@ public class HeadLauncherTests
                 await LocalServer.ReadMessage(stream, cancel.Token);
                 await stream.WriteAsync(Response.Success("TheVersion").Build(), cancel.Token);
             }
-        });
+        }, cancel.Token);
         var watch = Stopwatch.StartNew();
         var exit = await HeadLauncher.StartOrShow(port, show: false, Cancel.None);
         await Assert.That(exit).IsEqualTo(2);

@@ -1,6 +1,3 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Configuration.Memory;
-
 public class McpHostTests
 {
     /// <summary>
@@ -33,6 +30,6 @@ public class McpHostTests
     {
         var builder = McpHost.Builder();
         // The one source left is the host's own settings, held in memory.
-        await Assert.That(((IConfigurationBuilder) builder.Configuration).Sources.All(_ => _ is MemoryConfigurationSource)).IsTrue();
+        await Assert.That(builder.Configuration.Sources.All(_ => _ is MemoryConfigurationSource)).IsTrue();
     }
 }

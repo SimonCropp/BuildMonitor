@@ -260,7 +260,7 @@ public class PullRequestStateTests
         var state = MonitorSession.ApplyPullRequests(
             PullRequestFixtures.Watching(),
             "gh",
-            [PullRequestFixtures.Make(1, PullRequestRole.Review), PullRequestFixtures.Make(2, PullRequestRole.Authored)]);
+            [PullRequestFixtures.Make(1), PullRequestFixtures.Make(2, PullRequestRole.Authored)]);
         // Against the record rather than PullRequestList's own last answer, or BranchChecks', which
         // any test running alongside replaces. Moving the selection and reordering leave the pull
         // requests as they are, so the one array stands for all three states.
