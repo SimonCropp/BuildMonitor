@@ -623,12 +623,25 @@ public class GitHubProviderTests
                 """);
     }
 
+    const string noSuchOrganization = "https://api.github.com/orgs/SimonCropp/repos?per_page=100&sort=pushed&type=all&page=1";
+
+    const string usersRepositories = "https://api.github.com/users/SimonCropp/repos?per_page=100&sort=pushed&page=1";
+
+    const string ownRepositories = "https://api.github.com/user/repos?per_page=100&sort=pushed&affiliation=owner&page=1";
+
+    /// <summary>
+    /// An owner that is no organization, signed in as <paramref name="login"/>.
+    /// </summary>
+    static FakeHttpHandler OwnedByAUser(string login) =>
+        new FakeHttpHandler()
+            .Map("GET", noSuchOrganization, "{}", HttpStatusCode.NotFound)
+            .Get("https://api.github.com/user", $$"""{"login":"{{login}}"}""");
+
     [Test]
     public async Task OwnerFallsBackToAUser()
     {
-        var handler = new FakeHttpHandler()
-            .Map("GET", "https://api.github.com/orgs/SimonCropp/repos?per_page=100&sort=pushed&type=all&page=1", "{}", HttpStatusCode.NotFound)
-            .Get("https://api.github.com/users/SimonCropp/repos?per_page=100&sort=pushed&page=1", "[]");
+        var handler = OwnedByAUser("someone")
+            .Get(usersRepositories, "[]");
         var context = ProviderTestHelpers.Context("github", handler, scope: ("owner", "SimonCropp"));
         await ProviderTestHelpers.Provider("github").DiscoverPipelines(context, Cancel.None);
         await Verify(handler.Requests)
@@ -636,9 +649,43 @@ public class GitHubProviderTests
                 """
                 [
                   GET https://api.github.com/orgs/SimonCropp/repos?per_page=100&sort=pushed&type=all&page=1,
+                  GET https://api.github.com/user,
                   GET https://api.github.com/users/SimonCropp/repos?per_page=100&sort=pushed&page=1
                 ]
                 """);
+    }
+
+    /// <summary>
+    /// A user's listing holds their public repositories only, so a connection naming the signed in
+    /// user watched none of their private ones. Theirs come from their own listing, which holds
+    /// both, and the name is matched without case, as GitHub matches it.
+    /// </summary>
+    [Test]
+    public async Task AnOwnerThatIsTheSignedInUserListsTheirPrivateRepositoriesToo()
+    {
+        var handler = OwnedByAUser("simoncropp")
+            .Get(ownRepositories, """[{"full_name":"SimonCropp/Private","html_url":"https://github.com/SimonCropp/Private","private":true,"archived":false,"disabled":false,"pushed_at":"2099-01-01T00:00:00Z","default_branch":"main"}]""")
+            .Get("https://api.github.com/repos/SimonCropp/Private/actions/workflows?per_page=100", """{"total_count":1,"workflows":[{"id":10,"name":"Test","path":".github/workflows/test.yml","state":"active"}]}""");
+        var context = ProviderTestHelpers.Context("github", handler, scope: ("owner", "SimonCropp"));
+        var pipelines = await ProviderTestHelpers.Provider("github").DiscoverPipelines(context, Cancel.None);
+        await Assert.That(pipelines.Single().RepoName).IsEqualTo("SimonCropp/Private");
+        await Assert.That(handler.Requests).DoesNotContain($"GET {usersRepositories}");
+    }
+
+    /// <summary>
+    /// A token that may not read its user, as an installation's may not, lists the owner's public
+    /// repositories as before rather than failing discovery over a question about itself.
+    /// </summary>
+    [Test]
+    public async Task AnOwnerIsListedPubliclyWhenTheTokenMayNotReadItsUser()
+    {
+        var handler = new FakeHttpHandler()
+            .Map("GET", noSuchOrganization, "{}", HttpStatusCode.NotFound)
+            .Map("GET", "https://api.github.com/user", """{"message":"Resource not accessible by integration"}""", HttpStatusCode.Forbidden)
+            .Get(usersRepositories, "[]");
+        var context = ProviderTestHelpers.Context("github", handler, scope: ("owner", "SimonCropp"));
+        await ProviderTestHelpers.Provider("github").DiscoverPipelines(context, Cancel.None);
+        await Assert.That(handler.Requests[^1]).IsEqualTo($"GET {usersRepositories}");
     }
 
     [Test]
@@ -906,18 +953,23 @@ public class GitHubProviderTests
         await Assert.That(handler.Requests[^1]).IsEqualTo($"GET {listing}\n  If-None-Match: \"repos\"");
     }
 
+    /// <summary>
+    /// The probe reads whichever of a named owner's listings discovery settled on: another user's
+    /// public one, or the signed in user's own.
+    /// </summary>
     [Test]
-    public async Task RecentActivityUsesTheUserListingOnceDiscoveryFoundIt()
+    [Arguments("someone", usersRepositories)]
+    [Arguments("SimonCropp", ownRepositories)]
+    public async Task RecentActivityUsesTheUserListingOnceDiscoveryFoundIt(string login, string listing)
     {
-        var handler = new FakeHttpHandler()
-            .Map("GET", "https://api.github.com/orgs/SimonCropp/repos?per_page=100&sort=pushed&type=all&page=1", "{}", HttpStatusCode.NotFound)
-            .Map("GET", "https://api.github.com/users/SimonCropp/repos?per_page=100&sort=pushed&page=1", "[]", HttpStatusCode.OK, ("ETag", "\"user\""));
+        var handler = OwnedByAUser(login)
+            .Map("GET", listing, "[]", HttpStatusCode.OK, ("ETag", "\"user\""));
         var context = ProviderTestHelpers.Context("github", handler, scope: ("owner", "SimonCropp"));
         var provider = ProviderTestHelpers.Provider("github");
         await provider.DiscoverPipelines(context, Cancel.None);
         handler.Requests.Clear();
         await provider.RecentActivity(context, [], ImmutableDictionary<string, string>.Empty, Cancel.None);
-        await Assert.That(handler.Requests.Single()).StartsWith("GET https://api.github.com/users/SimonCropp/repos");
+        await Assert.That(handler.Requests.Single()).StartsWith($"GET {listing}");
     }
 
     [Test]

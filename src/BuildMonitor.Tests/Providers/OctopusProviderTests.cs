@@ -72,6 +72,46 @@ public class OctopusProviderTests
         await Assert.That(builds.Single(_ => _.Branch == "Production").Estimate!.Remaining).IsEqualTo(TimeSpan.FromSeconds(135));
     }
 
+    static string Deployed(int environment, int deployment, string state, string queued) =>
+        $$"""{"ProjectId":"Projects-1","EnvironmentId":"Environments-{{environment}}","DeploymentId":"Deployments-{{deployment}}","TaskId":"ServerTasks-{{deployment}}","ReleaseVersion":"1.{{deployment}}","State":"{{state}}","QueueTime":"{{queued}}"}""";
+
+    /// <summary>
+    /// A project deployed often to its first environments fills its five with their current and
+    /// previous deployments, and production's failed one, older than all of those, is a build all
+    /// the same. Counted to five alone it had none, and no row said production was broken. The
+    /// previous deployments past the five are still left out.
+    /// </summary>
+    [Test]
+    public async Task AnEnvironmentsNewestDeploymentIsKeptPastTheProjectsFive()
+    {
+        var handler = Discovery()
+            .Get(
+                $"{server}/api/Spaces-1/dashboard/dynamic",
+                $$"""
+                  {"Items":[
+                    {{Deployed(4, 11, "Success", "2026-01-01T05:00:00Z")}},
+                    {{Deployed(4, 12, "Failed", "2026-01-01T06:00:00Z")}},
+                    {{Deployed(3, 13, "Success", "2026-01-01T07:00:00Z")}},
+                    {{Deployed(3, 14, "Success", "2026-01-01T08:00:00Z")}},
+                    {{Deployed(2, 15, "Success", "2026-01-01T09:00:00Z")}},
+                    {{Deployed(2, 16, "Success", "2026-01-01T10:00:00Z")}},
+                    {{Deployed(1, 17, "Success", "2026-01-01T11:00:00Z")}},
+                    {{Deployed(1, 18, "Success", "2026-01-01T12:00:00Z")}}
+                  ],"Environments":[{"Id":"Environments-1","Name":"Development"},{"Id":"Environments-2","Name":"Test"},{"Id":"Environments-3","Name":"Staging"},{"Id":"Environments-4","Name":"Production"}]}
+                  """);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("octopus", ProviderTestHelpers.Context("octopus", handler, server));
+        await Assert.That(builds.Select(_ => $"{_.Branch} {_.RunNumber} {_.Status}"))
+            .IsEquivalentTo(
+            [
+                "Development 1.18 Succeeded",
+                "Development 1.17 Succeeded",
+                "Test 1.16 Succeeded",
+                "Test 1.15 Succeeded",
+                "Staging 1.14 Succeeded",
+                "Production 1.12 Failed"
+            ]);
+    }
+
     const string requestedFor = "d1a80549-4d1f-642e-b5d5-9eca49ca5e24";
 
     /// <summary>
@@ -518,6 +558,22 @@ public class OctopusProviderTests
         var builds = await ProviderTestHelpers.DiscoverAndFetch("octopus", ProviderTestHelpers.Context("octopus", handler, server));
         await Assert.That(builds.Count).IsEqualTo(10);
         await Assert.That(handler.Requests.Count(_ => _.Contains("/deployments?"))).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A project's five newest deployments are all to one environment, and the next on the page is
+    /// its newest to another, which is kept as it is from the dashboard.
+    /// </summary>
+    [Test]
+    public async Task TheSeparateListingsKeepAnEnvironmentsNewestPastTheProjectsShare()
+    {
+        const string staging = """{"Id":"Deployments-7","ProjectId":"Projects-1","EnvironmentId":"Environments-2","TaskId":"ServerTasks-7","Created":"2026-01-01T10:00:00Z"}""";
+        var handler = Busy()
+            .Get($"{server}/api/Spaces-1/environments/all", """[{"Id":"Environments-1","Name":"Production"},{"Id":"Environments-2","Name":"Staging"}]""")
+            .Get($"{server}/api/Spaces-1/deployments?take=10", Page(Deployments("Projects-1", 1, 6), staging, Deployments("Projects-2", 8, 3)));
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("octopus", ProviderTestHelpers.Context("octopus", handler, server));
+        await Assert.That(builds.Where(_ => _.PipelineId == "Projects-1").Select(_ => $"{_.Branch}"))
+            .IsEquivalentTo(["Production", "Production", "Production", "Production", "Production", "Staging"]);
     }
 
     /// <summary>

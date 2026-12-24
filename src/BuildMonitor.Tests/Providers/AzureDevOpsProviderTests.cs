@@ -143,6 +143,34 @@
         ProviderTestHelpers.Context("azure-devops", handler, scope: [("organization", "contoso"), ("project", "Portal")]);
 
     /// <summary>
+    /// A build of a tag pushed, whose source branch is the tag's whole ref.
+    /// </summary>
+    static string Tagged(int id, string result, string queued, string tag) =>
+        Push(id, result, queued, tag).Replace($"refs/heads/{tag}", $"refs/tags/{tag}");
+
+    /// <summary>
+    /// A tag's build is named by the tag, as a branch's is by the branch, and links to the tag,
+    /// which Azure Repos opens as version GT. Named by its whole ref, what became of it was asked for
+    /// as heads/refs/tags/v1.0 and tags/refs/tags/v1.0, neither of which is there, and a tag's
+    /// failed build lost its row as a deleted branch's.
+    /// </summary>
+    [Test]
+    public async Task ATagsBuildIsNamedByTheTagAndAskedForAsOne()
+    {
+        const string refs = $"{portal}/_apis/git/repositories/PortalUI/refs";
+        var handler = Portal([Tagged(5371, "failed", "2026-12-20T04:10:00Z", "v1.0"), ..PushesOnly()])
+            .Get($"{refs}?filter=heads/v1.0&api-version=7.1", """{"value":[],"count":0}""")
+            .Get($"{refs}?filter=tags/v1.0&api-version=7.1", """{"value":[{"name":"refs/tags/v1.0"}],"count":1}""");
+        var context = InPortal(handler);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("azure-devops", context);
+        var build = builds.Single(_ => _.RunNumber == "1.0.5371");
+        await Assert.That(build.Branch).IsEqualTo("v1.0");
+        await Assert.That(build.BranchUrl).IsEqualTo($"{portal}/_git/PortalUI?version=GTv1.0");
+        var fate = await ProviderTestHelpers.Provider("azure-devops").FateOf(context, new(build.RepoUrl!, build.Branch!, build.PullRequestNumber), Cancel.None);
+        await Assert.That(fate).IsEqualTo(BranchFate.Tag);
+    }
+
+    /// <summary>
     /// With no pull request build to say which branch is its own, a definition on an Azure Repos
     /// repository takes the repository's default branch. Its row is master's newest run, and the
     /// failing feature branch is a lane of its own rather than the pipeline failing.

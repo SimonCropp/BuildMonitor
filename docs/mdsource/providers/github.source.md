@@ -1,6 +1,6 @@
 # GitHub Actions
 
-Watches the workflows of every repository the token can see, or of one organization or user when the connection names one. Repositories with no push in ninety days, archived ones and disabled ones are skipped.
+Watches the workflows of every repository the token can see, or of one organization or user when the connection names one. A user named there is watched by their public repositories, unless it is the signed in user, whose private ones are watched too. Repositories with no push in ninety days, archived ones and disabled ones are skipped.
 
 
 ## Credential
@@ -115,7 +115,7 @@ Researched 2026-09-14. [live] means checked with requests against api.github.com
 ### Change detection
 
  * `user/repos`, `orgs/{org}/repos` and `users/{user}/repos` accept `sort=pushed` and return `pushed_at`, so page 1 holds the most recently pushed repositories and answers 304 while nothing changed [docs, live].
- * `users/{user}/repos` lists public repositories only.
+ * `users/{user}/repos` lists public repositories only, whoever asks [docs]. So a named owner that is no organization is checked against `GET user`, and the signed in user's own are read from `user/repos?affiliation=owner`, which holds their private ones too [docs]. Not checked live.
  * `pushed_at` does not move for scheduled runs, manually dispatched runs, re-runs, or pull requests from forks.
 
 

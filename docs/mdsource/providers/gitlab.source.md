@@ -120,6 +120,7 @@ A page holds at most 100 nodes, a query at most 10,000 characters, and a request
 
  * The pipelines list has no `started_at`, `finished_at`, `duration` or `user`; only a single pipeline does [live, docs].
  * `membership=true` includes projects where the user is only a Guest. Their pipelines need `read_pipeline` and answer 403; `min_access_level=20`, Reporter, leaves them out [docs, source].
+ * A project with CI/CD turned off is listed all the same, and its pipelines answer 403 whatever the role [source]. Not checked live. A project that refuses has no builds and the rest are fetched; only when every project refuses, and GraphQL answered for none, is the refusal taken as the token's.
 
 
 ### Branches and merge requests

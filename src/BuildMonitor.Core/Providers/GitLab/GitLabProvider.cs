@@ -159,32 +159,83 @@ sealed class GitLabProvider : ProviderBase
     /// </summary>
     const string mergeRequests = "gitlab.merge-requests";
 
+    /// <summary>
+    /// A project that refuses its pipelines, a 403, has no builds, and the rest are fetched. The
+    /// project listing names every project the user is a Reporter of, one with CI/CD turned off
+    /// among them, whose pipelines are refused whatever the role, and the whole connection is one
+    /// group: thrown, that one refusal failed every project's fetch and put the connection into
+    /// sign in required, which no sign in changes. Only when every project asked refused, and
+    /// GraphQL covered none, is the refusal thrown, as it is then the token's rather than a
+    /// project's.
+    /// </summary>
     public override async Task<IReadOnlyList<Build>> FetchBuilds(ProviderContext context, IReadOnlyList<Pipeline> pipelines, int perPipeline, Cancel cancel)
     {
         // Made here, ahead of the requests that fan out, so they all add to the one.
         MergeRequests(context);
         var builds = new List<Build>();
+        var answered = false;
+        var refused = new HashSet<string>();
+        AuthException? refusal = null;
         // In id order rather than discovery's, most recently active first, so a rediscovery that
         // reorders the projects keeps each request's URL, and the ETag cached for it.
         foreach (var chunk in pipelines.OrderBy(_ => long.Parse(_.Id, CultureInfo.InvariantCulture)).Chunk(chunkSize))
         {
             var covered = await Graph(context, chunk, perPipeline, builds, cancel);
+            answered |= covered.Count > 0;
+            var uncovered = chunk.Where(_ => !covered.Contains(_.Id)).ToList();
             // Concurrently, as the whole connection is one group, and a project at a time cost a
             // request per project in turn every ten to thirty seconds while anything ran.
             var perProject = await Concurrently.Map(
-                chunk.Where(_ => !covered.Contains(_.Id)).ToList(),
-                (pipeline, token) => Rest(context, pipeline, perPipeline, token),
+                uncovered,
+                (pipeline, token) => RestOrRefusal(context, pipeline, perPipeline, token),
                 cancel);
-            builds.AddRange(perProject.SelectMany(_ => _));
+            for (var index = 0; index < uncovered.Count; index++)
+            {
+                var (runs, exception) = perProject[index];
+                if (exception is null)
+                {
+                    answered = true;
+                    builds.AddRange(runs);
+                    continue;
+                }
+
+                refused.Add(uncovered[index].Id);
+                refusal ??= exception;
+            }
+
+            // Not a project that has just refused, which would only refuse its default branch too.
             var defaults = await Concurrently.Map(
-                chunk.Where(_ => MissesDefaultRun(context, _, builds)).ToList(),
+                chunk.Where(_ => !refused.Contains(_.Id) && MissesDefaultRun(context, _, builds)).ToList(),
                 (pipeline, token) => DefaultRun(context, pipeline, token),
                 cancel);
             builds.AddRange(defaults.OfType<Build>());
         }
 
+        if (!answered &&
+            refusal is not null)
+        {
+            throw refusal;
+        }
+
         var readOnlyProjects = ReadOnly(context);
         return [..builds.Select(_ => Offered(_, readOnlyProjects))];
+    }
+
+    /// <summary>
+    /// <see cref="Rest"/>, with a project's refusal handed back rather than thrown; see
+    /// <see cref="FetchBuilds"/>.
+    /// </summary>
+    static async Task<(List<Build> Builds, AuthException? Refusal)> RestOrRefusal(ProviderContext context, Pipeline pipeline, int perPipeline, Cancel cancel, string? branch = null)
+    {
+        try
+        {
+            return (await Rest(context, pipeline, perPipeline, cancel, branch), null);
+        }
+        catch (AuthException exception) when (exception.Status == HttpStatusCode.Forbidden)
+        {
+            Log.Debug("{Project} refused {Connection} its pipelines: {Error}", pipeline.RepoName, context.Connection.Name, exception.Message);
+            return ([], exception);
+        }
     }
 
     /// <summary>
@@ -199,12 +250,13 @@ sealed class GitLabProvider : ProviderBase
     /// <summary>
     /// The project's newest pipeline on its default branch, asked for by ref, which leaves out the
     /// merge request pipelines whose ref is the merge request's. One with none since the history
-    /// cutoff is not asked again for an hour.
+    /// cutoff is not asked again for an hour, and nor is one that refuses, as a project GraphQL
+    /// answered for with CI/CD turned off does.
     /// </summary>
     static async Task<Build?> DefaultRun(ProviderContext context, Pipeline pipeline, Cancel cancel)
     {
         var branch = pipeline.DefaultBranch!;
-        var runs = await Rest(context, pipeline, 1, cancel, branch);
+        var (runs, _) = await RestOrRefusal(context, pipeline, 1, cancel, branch);
         var run = runs.FirstOrDefault(_ => _.Branch == branch);
         if (run is null)
         {

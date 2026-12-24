@@ -169,7 +169,8 @@ sealed class OctopusProvider : ProviderBase
     /// whose tasks fell outside the tasks page. A large server can limit the projects its dashboard
     /// returns; then the separate listings are used, so no project goes missing, and the limit is
     /// remembered until the projects are listed again, as the dashboard was otherwise downloaded
-    /// every poll only to be thrown away.
+    /// every poll only to be thrown away. Which of its deployments become builds is
+    /// <see cref="DeploymentWindow"/>'s.
     /// </summary>
     public override async Task<IReadOnlyList<Build>> FetchBuilds(ProviderContext context, IReadOnlyList<Pipeline> pipelines, int perPipeline, Cancel cancel)
     {
@@ -207,22 +208,16 @@ sealed class OctopusProvider : ProviderBase
         var environments = dashboard.Environments.ToDictionary(_ => _.Id, _ => _.Name);
         var grants = CancelGrants(context, spaceId);
         var builds = new List<Build>();
-        var taken = new Dictionary<string, int>();
+        var window = new DeploymentWindow(perPipeline);
         var shown = new List<(Pipeline Pipeline, OctopusDashboardItem Item)>();
         foreach (var item in dashboard.Items.OrderByDescending(_ => _.QueueTime))
         {
-            if (!byProject.TryGetValue(item.ProjectId, out var pipeline))
+            if (!byProject.TryGetValue(item.ProjectId, out var pipeline) ||
+                !window.Take(item.ProjectId, item.EnvironmentId))
             {
                 continue;
             }
 
-            taken.TryGetValue(item.ProjectId, out var soFar);
-            if (soFar >= perPipeline)
-            {
-                continue;
-            }
-
-            taken[item.ProjectId] = soFar + 1;
             shown.Add((pipeline, item));
         }
 
@@ -324,10 +319,11 @@ sealed class OctopusProvider : ProviderBase
 
     /// <summary>
     /// Up to <paramref name="perPipeline"/> of each project's newest deployments, from the space's
-    /// listing, newest first. One page of at most a hundred was all that was read, shared by every
-    /// project, so a space of fifty projects asked for five each got the hundred newest deployments,
-    /// which a project deploying to many environments could fill on its own, and the rest showed
-    /// nothing. Pages are read until every project has its share, the listing runs out, a page
+    /// listing, newest first, and the newest to each other environment among those read; see
+    /// <see cref="DeploymentWindow"/>. One page of at most a hundred was all that was read, shared
+    /// by every project, so a space of fifty projects asked for five each got the hundred newest
+    /// deployments, which a project deploying to many environments could fill on its own, and the
+    /// rest showed nothing. Pages are read until every project has its share, the listing runs out, a page
     /// reaches back past the history cutoff, or <see cref="maxDeploymentPages"/> more have been read.
     /// The first page's address is the one it always was, and the rest ask for a whole page each.
     /// </summary>
@@ -335,7 +331,7 @@ sealed class OctopusProvider : ProviderBase
     {
         var byProject = pipelines.ToDictionary(_ => _.Id);
         var chosen = new List<(Pipeline Pipeline, OctopusDeployment Deployment)>();
-        var taken = new Dictionary<string, int>();
+        var window = new DeploymentWindow(perPipeline);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var read = 0;
         for (var page = 0; page <= maxDeploymentPages; page++)
@@ -353,23 +349,17 @@ sealed class OctopusProvider : ProviderBase
             foreach (var deployment in found.Items)
             {
                 if (!seen.Add(deployment.Id) ||
-                    !byProject.TryGetValue(deployment.ProjectId, out var pipeline))
+                    !byProject.TryGetValue(deployment.ProjectId, out var pipeline) ||
+                    !window.Take(deployment.ProjectId, deployment.EnvironmentId))
                 {
                     continue;
                 }
 
-                taken.TryGetValue(deployment.ProjectId, out var soFar);
-                if (soFar >= perPipeline)
-                {
-                    continue;
-                }
-
-                taken[deployment.ProjectId] = soFar + 1;
                 chosen.Add((pipeline, deployment));
             }
 
             if (Last(found, read, asked) ||
-                byProject.Keys.All(_ => taken.GetValueOrDefault(_) >= perPipeline) ||
+                byProject.Keys.All(window.Full) ||
                 PastCutoff(found.Items, context.Since))
             {
                 return chosen;

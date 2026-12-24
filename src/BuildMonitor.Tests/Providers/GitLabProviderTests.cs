@@ -378,6 +378,67 @@ public class GitLabProviderTests
         await Assert.That(Uri.UnescapeDataString(handler.Requests.Single())).Contains("""ids:["gid://gitlab/Project/2","gid://gitlab/Project/9","gid://gitlab/Project/10"]""");
     }
 
+    const string forbidden = """{"message":"403 Forbidden"}""";
+
+    /// <summary>
+    /// Project 78 beside the listed 77, with CI/CD turned off: the listing names it all the same,
+    /// and its pipelines are refused whatever the user's role.
+    /// </summary>
+    static FakeHttpHandler WithCiTurnedOff(FakeHttpHandler handler) =>
+        handler
+            .Get(
+                readerListing,
+                """[{"id":77,"path_with_namespace":"verify/diffengine","web_url":"https://gitlab.com/verify/diffengine","default_branch":"main"},{"id":78,"path_with_namespace":"verify/docs","web_url":"https://gitlab.com/verify/docs","default_branch":"main"}]""")
+            .Map("GET", "https://gitlab.com/api/v4/projects/78/pipelines", forbidden, HttpStatusCode.Forbidden);
+
+    /// <summary>
+    /// One project refusing its pipelines failed the fetch of every project, as the connection is
+    /// one group, and showed it as needing a sign in. It has no builds, the rest are fetched, and its
+    /// default branch is not asked for only to be refused again.
+    /// </summary>
+    [Test]
+    public async Task AProjectThatRefusesItsPipelinesLeavesTheRestFetched()
+    {
+        var handler = WithCiTurnedOff(Rest(Handler().Get(graph, """{"data":{"projects":{"nodes":[]}}}""")));
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("gitlab", ProviderTestHelpers.Context("gitlab", handler));
+        await Assert.That(builds.Select(_ => $"{_.RepoName} {_.RunNumber}")).IsEquivalentTo(["verify/diffengine 120", "verify/diffengine 119"]);
+        await Assert.That(handler.Requests.Count(_ => _.Contains("/projects/78/pipelines"))).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// GraphQL answers for a project with CI/CD turned off, with no pipelines, and then its default
+    /// branch is asked for over REST and refused. That is none on the branch, not asked again within
+    /// the hour, rather than the poll failing.
+    /// </summary>
+    [Test]
+    public async Task AProjectGraphQLAnsweredForThatRefusesItsDefaultBranchIsAskedOnceAnHour()
+    {
+        var handler = WithCiTurnedOff(Handler())
+            .Get(
+                graph,
+                """{"data":{"projects":{"nodes":[{"id":"gid://gitlab/Project/77","pipelines":{"nodes":[{"id":"gid://gitlab/Ci::Pipeline/5001","iid":"120","status":"SUCCESS","ref":"main","sha":"abc123","createdAt":"2026-01-01T11:55:00Z","updatedAt":"2026-01-01T11:56:00Z","startedAt":"2026-01-01T11:55:30Z","finishedAt":"2026-01-01T11:56:00Z","user":{"name":"Simon"}}]}},{"id":"gid://gitlab/Project/78","pipelines":null}]}}}""");
+        var context = ProviderTestHelpers.Context("gitlab", handler);
+        await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        var builds = await ProviderTestHelpers.DiscoverAndFetch("gitlab", context);
+        await Assert.That(builds.Select(_ => $"{_.RepoName} {_.RunNumber}")).IsEquivalentTo(["verify/diffengine 120"]);
+        await Assert.That(handler.Requests.Count(_ => _ == "GET https://gitlab.com/api/v4/projects/78/pipelines?per_page=1&ref=main")).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// Every project refusing, with none answered for, is the token's refusal rather than a
+    /// project's, and is still thrown, so the connection asks for the sign in that would fix it.
+    /// </summary>
+    [Test]
+    public async Task EveryProjectRefusingIsThrown()
+    {
+        var handler = Handler()
+            .Get(graph, """{"data":{"projects":{"nodes":[]}}}""")
+            .Map("GET", "https://gitlab.com/api/v4/projects/77/pipelines", forbidden, HttpStatusCode.Forbidden);
+        var context = ProviderTestHelpers.Context("gitlab", handler);
+        var exception = await Assert.That(async () => await ProviderTestHelpers.DiscoverAndFetch("gitlab", context)).Throws<AuthException>();
+        await Assert.That(exception!.Status).IsEqualTo(HttpStatusCode.Forbidden);
+    }
+
     [Test]
     public async Task RetryAndCancel()
     {

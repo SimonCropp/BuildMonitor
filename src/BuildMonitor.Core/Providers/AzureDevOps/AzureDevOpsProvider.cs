@@ -448,6 +448,7 @@ sealed class AzureDevOpsProvider : ProviderBase
         string? pullRequest = null;
         // The branch its page is at, which a pull request from a fork has none of here.
         string? linked = null;
+        var tag = false;
         if (build.SourceBranch is { } source)
         {
             if (source.StartsWith("refs/heads/", StringComparison.Ordinal))
@@ -461,6 +462,15 @@ sealed class AzureDevOpsProvider : ProviderBase
                 linked = PullRequestSource(build);
                 branch = linked ?? PullRequestBranches.Unnamed(pullRequest);
             }
+            else if (source.StartsWith("refs/tags/", StringComparison.Ordinal))
+            {
+                // By its name, as a branch is and as every other service names a tag. Left as the
+                // whole ref, FateOf asked for heads/refs/tags/v1.0 and tags/refs/tags/v1.0, found
+                // neither, and a tag's failed build lost its row as a deleted branch's.
+                branch = source["refs/tags/".Length..];
+                linked = branch;
+                tag = true;
+            }
             else
             {
                 branch = source;
@@ -468,7 +478,7 @@ sealed class AzureDevOpsProvider : ProviderBase
             }
         }
 
-        var (repositoryWeb, branchUrl, pullRequestUrl) = RepositoryLinks(context, project, build.Repository, linked, pullRequest);
+        var (repositoryWeb, branchUrl, pullRequestUrl) = RepositoryLinks(context, project, build.Repository, linked, tag, pullRequest);
         return new(
             context.Connection.Id,
             pipeline.Id,
@@ -546,9 +556,10 @@ sealed class AzureDevOpsProvider : ProviderBase
     /// The repository behind the build, and the branch and pull request pages on it. A pipeline may
     /// build a repository the server does not host, and only these two types give an address the
     /// build carries enough of to reach; for the rest the row's name is plain text rather than a
-    /// link to the Azure DevOps project, which is not the repository.
+    /// link to the Azure DevOps project, which is not the repository. Azure Repos opens a tag as
+    /// version GT and a branch as GB, and shows neither under the other's; GitHub's tree takes both.
     /// </summary>
-    static (string? Repository, string? Branch, string? PullRequest) RepositoryLinks(ProviderContext context, string project, AzureDevOpsRepository? repository, string? branch, string? pullRequest)
+    static (string? Repository, string? Branch, string? PullRequest) RepositoryLinks(ProviderContext context, string project, AzureDevOpsRepository? repository, string? branch, bool tag, string? pullRequest)
     {
         if (repository is null)
         {
@@ -564,7 +575,8 @@ sealed class AzureDevOpsProvider : ProviderBase
         if (string.Equals(repository.Type, "TfsGit", StringComparison.OrdinalIgnoreCase))
         {
             var web = $"{context.Http.BaseAddress}{Encode(project)}/_git/{Encode(repository.Name ?? "")}";
-            return (web, branch is null ? null : $"{web}?version=GB{Encode(branch)}", pullRequest is null ? null : $"{web}/pullrequest/{pullRequest}");
+            var version = tag ? "GT" : "GB";
+            return (web, branch is null ? null : $"{web}?version={version}{Encode(branch)}", pullRequest is null ? null : $"{web}/pullrequest/{pullRequest}");
         }
 
         return (null, null, null);

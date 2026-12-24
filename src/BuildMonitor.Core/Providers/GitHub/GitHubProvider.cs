@@ -384,14 +384,20 @@ sealed class GitHubProvider : ProviderBase
     /// The repository listings discovery reads, most recently pushed first: the repositories the
     /// user owns or reaches through an organization, plus those they only collaborate on when
     /// asked for, or with an owner named, an organization, or a user when no organization of
-    /// that name is found.
+    /// that name is found, and for a user the signed in user's own when the name is theirs; see
+    /// <see cref="OfUser"/>.
     /// </summary>
     static string[] Listings(ProviderContext context)
     {
         var owner = context.Scope("owner");
         if (owner.Length > 0)
         {
-            return [$"orgs/{Encode(owner)}/repos?per_page=100&sort=pushed&type=all", $"users/{Encode(owner)}/repos?per_page=100&sort=pushed"];
+            return
+            [
+                $"orgs/{Encode(owner)}/repos?per_page=100&sort=pushed&type=all",
+                $"users/{Encode(owner)}/repos?per_page=100&sort=pushed",
+                "user/repos?per_page=100&sort=pushed&affiliation=owner"
+            ];
         }
 
         if (context.ShowForksAndCollaborations)
@@ -412,8 +418,35 @@ sealed class GitHubProvider : ProviderBase
         catch (HttpRequestException exception) when (listings.Length > 1 &&
                                                      exception.StatusCode == HttpStatusCode.NotFound)
         {
-            return await Pages(context, listings[1], cancel);
+            return await Pages(context, await OfUser(context, listings, cancel), cancel);
         }
+    }
+
+    /// <summary>
+    /// The listing for a named owner that is a user, not an organization. A user's listing holds
+    /// their public repositories only, whoever asks, so a connection naming the signed in user, as
+    /// the field's "Organization or user" invites, watched none of their private ones. Then the
+    /// listing is the signed in user's own, which holds both. Anyone else's stays the public one, and
+    /// so does everyone's for a token that may not read its user, as an installation's may not. Only
+    /// that refusal: a request that merely failed is thrown, so discovery keeps the repositories it
+    /// knows rather than swapping the user's own for their public ones until the next.
+    /// </summary>
+    static async Task<string> OfUser(ProviderContext context, string[] listings, Cancel cancel)
+    {
+        try
+        {
+            var user = await context.Http.Get("user", GitHubContext.Default.GitHubUser, cancel);
+            if (string.Equals(user.Login, context.Scope("owner"), StringComparison.OrdinalIgnoreCase))
+            {
+                return listings[2];
+            }
+        }
+        catch (AuthException exception) when (exception.Status == HttpStatusCode.Forbidden)
+        {
+            Log.Warning(exception, "Asking who {Connection} is signed in as failed; listing the public repositories of {Owner}", context.Connection.Name, context.Scope("owner"));
+        }
+
+        return listings[1];
     }
 
     /// <summary>
