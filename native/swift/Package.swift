@@ -33,8 +33,9 @@ let package = Package(
                 .linkedFramework("ImageIO")
             ]),
         // The only head with tests of its own. Everything above a renderer is managed code and is
-        // tested there; the folder panel is one of the few things this head decides by itself,
-        // because it is AppKit rather than a program the managed side could run and watch.
+        // tested there; the folder panel, and what a key, a click or the wheel reports, are the few
+        // things this head decides by itself, because they are AppKit's events and its panel rather
+        // than anything the managed side could make and watch.
         // Turning AppKit's frames into placements is PlatformHeads', and tested there.
-        .testTarget(name: "BmTests", dependencies: ["Bm"])
+        .testTarget(name: "BmTests", dependencies: ["Bm", "CBm"])
     ])

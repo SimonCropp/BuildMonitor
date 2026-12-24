@@ -43,9 +43,9 @@ jobs:
       linux-runtimes: src/BuildMonitor.Native/runtimes
       swift-package: native/swift
       mac-runtimes: src/BuildMonitor.Native/runtimes
-      # The folder panel, and turning AppKit's frames into the ABI's placements, are what the
-      # macOS head decides by itself rather than drawing from a screen the managed side built, so
-      # they are what has tests there.
+      # The folder panel, and what a key, a click or the wheel reports, are what the macOS head
+      # decides by itself rather than drawing from a screen the managed side built, so they are
+      # what has tests there.
       swift-test: true
       # Also on push, not just manual dispatch. workflow_dispatch does not appear in the Actions
       # UI until the workflow is on the default branch, so on a feature branch a push is the only
