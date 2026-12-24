@@ -83,8 +83,10 @@ public class ConnectionDraftTests
     [Test]
     public async Task FailedTestClearsTestingMessage()
     {
-        var state = MonitorSession.SetFormMessage(Fixtures.ConnectionNew(), "Testing...");
-        state = MonitorSession.SetFormError(state, new("Unauthorized"));
+        var testId = Guid.NewGuid();
+        var state = MonitorSession.BeginTest(Fixtures.ConnectionNew(), testId);
+        await Assert.That(Fixtures.ConnectionForm(state).Message).IsEqualTo("Testing...");
+        state = MonitorSession.TestCompleted(state, testId, false, "Unauthorized");
         await Assert.That(Fixtures.ConnectionForm(state).Message).IsNull();
         await Assert.That(state.Form!.Error).IsEqualTo(new("Unauthorized"));
     }

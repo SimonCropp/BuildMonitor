@@ -965,6 +965,10 @@ sealed class ConnectionPoller
             if (next.Settings.Deferrals != _.Settings.Deferrals)
             {
                 lifted = (_.Settings.Deferrals, next, now);
+                // Queued inside the mutation, which is what orders it among the saves the applier
+                // asks for from inside its own: handed over once this had returned, these settings
+                // could follow a save of newer ones, and put back what the options had just changed.
+                SettingsHelper.Queue(next.Settings);
             }
 
             return next;
@@ -972,7 +976,7 @@ sealed class ConnectionPoller
         if (lifted is { } ended)
         {
             DeferralLog.Changed(ended.Before, ended.After.Settings.Deferrals, ended.After.Builds, ended.After.PullRequests, ended.At);
-            return SaveLifted(ended.After.Settings);
+            return SaveLifted();
         }
 
         return Task.CompletedTask;
@@ -1376,11 +1380,11 @@ sealed class ConnectionPoller
     /// Saves the deferrals a fetch ended. Only in memory, one ended by a fix came back with the next
     /// start and hid that pipeline's next break, which is news.
     /// </summary>
-    static async Task SaveLifted(Settings settings)
+    static async Task SaveLifted()
     {
         try
         {
-            await SettingsHelper.Write(settings);
+            await SettingsHelper.Flush();
         }
         catch (Exception exception)
         {

@@ -84,6 +84,13 @@ record SessionState(
     public ImmutableDictionary<string, BranchVerdict> Verdicts { get; init; } = ImmutableDictionary<string, BranchVerdict>.Empty;
 
     /// <summary>
+    /// The failures <see cref="Notification"/> was made of, for as long as it waits on the loop, so
+    /// a poll that finds more before it is shown announces them all as one rather than in its
+    /// place. Emptied with it, once the loop has shown it.
+    /// </summary>
+    public ImmutableArray<Build> Announcing { get; init; } = [];
+
+    /// <summary>
     /// The open pull requests waiting on the user's review and those they opened, from every
     /// connection that lists them, each once however many connections list it. Apart from
     /// <see cref="Connections"/>, as <see cref="Verdicts"/> is: the connections are part of what the

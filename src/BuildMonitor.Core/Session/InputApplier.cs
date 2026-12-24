@@ -5,8 +5,42 @@
 /// </summary>
 static class InputApplier
 {
-    public static SessionState Apply(SessionState state, MonitorInput input, MonitorActions actions, IMonitorWindow window) =>
-        EndLeftSignIn(state, Applied(state, input, actions, window), actions);
+    public static SessionState Apply(SessionState state, MonitorInput input, MonitorActions actions, IMonitorWindow window)
+    {
+        var after = Applied(state, input, actions, window);
+        DropLeftCredential(state, after, actions);
+        return EndLeftSignIn(state, after, actions);
+    }
+
+    /// <summary>
+    /// Deletes the credential a new connection's sign in stored, once this input has left that
+    /// connection unsaved, or changed what the credential was for. It is stored under the draft's
+    /// id before there is a connection to hold it, and only the editor's own Cancel deleted it: a
+    /// page opened over the editor from the tray's menu, or a quit, left it in the desktop's keyring
+    /// for good, under an id nothing would name again. Checked here, once a frame, as
+    /// <see cref="EndLeftSignIn"/> is, so no way out of the editor has to remember to.
+    /// <para>
+    /// A save is what makes the credential the connection's, and an edited connection's was its
+    /// own all along, so neither is touched.
+    /// </para>
+    /// </summary>
+    static void DropLeftCredential(SessionState before, SessionState after, MonitorActions actions)
+    {
+        if (before.Form is not AddConnectionFormState {SignedIn: true} draft ||
+            after.Settings.Connections.Any(_ => _.Id == draft.ConnectionId))
+        {
+            return;
+        }
+
+        if (after is {Exit: false, Form: AddConnectionFormState {SignedIn: true} kept} &&
+            kept.ConnectionId == draft.ConnectionId)
+        {
+            return;
+        }
+
+        actions.DeleteSecret(SecretKeys.Token(draft.ConnectionId));
+        actions.DeleteSecret(SecretKeys.Refresh(draft.ConnectionId));
+    }
 
     /// <summary>
     /// Ends the sign in this input left behind, wherever it left it: Escape, Cancel, Back, or a page
@@ -858,21 +892,24 @@ static class InputApplier
                 return MonitorSession.ShowPane(state, Pane.PullRequests);
             case CommandKind.NextPane when state.Page == Page.Builds:
                 return MonitorSession.NextPane(state);
-            case CommandKind.ScrollUp:
+            // The keys that move through a list, likewise. Both heads send them from a form page too,
+            // where they moved the selection and the scroll of the builds behind it: an arrow
+            // pressed on the options left another build selected for whenever the form closed.
+            case CommandKind.ScrollUp when state.Page == Page.Builds:
                 return MonitorSession.Scroll(state, -1);
-            case CommandKind.ScrollDown:
+            case CommandKind.ScrollDown when state.Page == Page.Builds:
                 return MonitorSession.Scroll(state, 1);
-            case CommandKind.PageUp:
+            case CommandKind.PageUp when state.Page == Page.Builds:
                 return MonitorSession.PageUp(state);
-            case CommandKind.PageDown:
+            case CommandKind.PageDown when state.Page == Page.Builds:
                 return MonitorSession.PageDown(state);
-            case CommandKind.ScrollHome:
+            case CommandKind.ScrollHome when state.Page == Page.Builds:
                 return MonitorSession.ScrollHome(state);
-            case CommandKind.ScrollEnd:
+            case CommandKind.ScrollEnd when state.Page == Page.Builds:
                 return MonitorSession.ScrollEnd(state);
-            case CommandKind.NextRow:
+            case CommandKind.NextRow when state.Page == Page.Builds:
                 return MonitorSession.NextRow(state);
-            case CommandKind.PreviousRow:
+            case CommandKind.PreviousRow when state.Page == Page.Builds:
                 return MonitorSession.PreviousRow(state);
             case CommandKind.OpenBuild:
             case CommandKind.OpenBranch:
@@ -1253,8 +1290,10 @@ static class InputApplier
                     return state;
                 }
 
-                actions.Test(ConnectionDraft.Build(form), ConnectionDraft.Token(form));
-                return MonitorSession.SetFormMessage(state, "Testing...");
+                // The answer comes back under this id, which only this editor's latest test holds.
+                var testId = Guid.NewGuid();
+                actions.Test(ConnectionDraft.Build(form), ConnectionDraft.Token(form), testId);
+                return MonitorSession.BeginTest(state, testId);
             }
             case CommandKind.Save:
                 return Save(state, actions);
@@ -1267,14 +1306,15 @@ static class InputApplier
                     return MonitorSession.CancelRemoveConnection(state);
                 }
 
-                // A new connection that signed in before being abandoned leaves a token behind. An
-                // edited one's token is the connection's own, and stays.
-                if (state.Form is AddConnectionFormState {SignedIn: true} abandoned)
+                // Escape on the sign in page is that page's Cancel, back to the editor the sign in
+                // was started from. Taken as the editor's, it closed the editor too, and backing out
+                // of a browser tab threw away the connection being added with everything typed in it.
+                if (state.Page == Page.SignIn)
                 {
-                    actions.DeleteSecret(SecretKeys.Token(abandoned.ConnectionId));
-                    actions.DeleteSecret(SecretKeys.Refresh(abandoned.ConnectionId));
+                    return MonitorSession.CancelSignIn(state);
                 }
 
+                // The token a new connection's sign in stored goes with it: see DropLeftCredential.
                 return MonitorSession.CloseForm(state);
             }
             case CommandKind.OpenLogs:

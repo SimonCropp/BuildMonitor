@@ -1012,6 +1012,60 @@ public class ApplyTests
         await Assert.That(ReferenceEquals(next, state)).IsTrue();
     }
 
+    /// <summary>
+    /// Both heads send the arrows, the page keys, Home and End from a form page as well, where
+    /// they moved the selection and the scroll of the builds behind the form.
+    /// </summary>
+    [Test]
+    [Arguments(CommandKind.NextRow)]
+    [Arguments(CommandKind.PreviousRow)]
+    [Arguments(CommandKind.PageUp)]
+    [Arguments(CommandKind.PageDown)]
+    [Arguments(CommandKind.ScrollHome)]
+    [Arguments(CommandKind.ScrollEnd)]
+    [Arguments(CommandKind.ScrollUp)]
+    [Arguments(CommandKind.ScrollDown)]
+    public async Task AListKeyOnAFormLeavesTheBuildsWhereTheyWere(CommandKind key)
+    {
+        // A window short enough to scroll, with the selection and the scroll each a step from the
+        // top, so every one of the keys has somewhere to move them.
+        var builds = MonitorSession.Resize(Fixtures.WithBuilds(), 120, ScreenBuilder.Chrome + 4);
+        await Assert.That(RowProjection.Rows(builds).Length).IsGreaterThanOrEqualTo(6);
+        builds = MonitorSession.Scroll(MonitorSession.SelectRow(builds, 2), 1);
+        await Assert.That(builds.SelectedRow).IsEqualTo(2);
+        await Assert.That(builds.ScrollTop).IsEqualTo(1);
+        await Assert.That(Apply(builds, new(Key: key), new())).IsNotSameReferenceAs(builds);
+
+        var options = MonitorSession.OpenOptions(builds);
+        var next = Apply(options, new(Key: key), new());
+        await Assert.That(next.Page).IsEqualTo(Page.Options);
+        await Assert.That(next.SelectedRow).IsEqualTo(2);
+        await Assert.That(next.ScrollTop).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A head that draws the menu itself still passes on an arrow pressed while it is up, which
+    /// moves the selection and leaves the menu open on its row. The item chosen then acted on the
+    /// selection: Retry from the failed build's menu went to the build below it.
+    /// </summary>
+    [Test]
+    public async Task AMenuItemActsOnTheRowTheMenuWasOpenedOn()
+    {
+        var actions = new RecordingActions();
+        var builds = Fixtures.WithBuilds();
+        var row = FailedRow(builds);
+        var state = Apply(builds, new(RightClickedRow: row), actions);
+        var log = state.Menu!.Items.ToList().FindIndex(_ => _.Command == CommandKind.CopyLog);
+
+        state = Apply(state, new(Key: CommandKind.NextRow), actions);
+        await Assert.That(state.SelectedRow).IsNotEqualTo(row);
+        await Assert.That(state.Menu).IsNotNull();
+
+        state = Apply(state, new(ClickedMenuItem: log), actions);
+        await Assert.That(state.SelectedRow).IsEqualTo(row);
+        await Assert.That(actions.Calls).IsEquivalentTo(["CopyLog gh/Verify/test.yml/feature/inline"]);
+    }
+
     static SessionState Apply(SessionState state, MonitorInput input, RecordingActions actions) =>
         InputApplier.Apply(state, input, actions.Actions, new FakeWindow());
 }

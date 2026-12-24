@@ -10,6 +10,12 @@ class FakeHttpHandler : HttpMessageHandler
     public List<string> Requests { get; } = [];
     public List<HttpRequestHeaders> RequestHeaders { get; } = [];
 
+    /// <summary>
+    /// Run as each request arrives, with its method and address, before it is answered: for a
+    /// test of what happens while one is on the wire.
+    /// </summary>
+    public Action<string>? Arrived { get; set; }
+
     public FakeHttpHandler Map(string method, string url, string body, HttpStatusCode status = HttpStatusCode.OK, params (string Name, string Value)[] headers)
     {
         responses[$"{method} {url}"] = new(status, body, headers);
@@ -78,6 +84,7 @@ class FakeHttpHandler : HttpMessageHandler
         }
 
         var key = $"{request.Method} {url}";
+        Arrived?.Invoke(key);
         var response = byBody.LastOrDefault(_ => string.Equals(_.Key, key, StringComparison.OrdinalIgnoreCase) &&
                                                  sent.Contains(_.Contains, StringComparison.Ordinal)).Response;
         if (response is null &&

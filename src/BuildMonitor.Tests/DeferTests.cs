@@ -150,7 +150,8 @@ public class DeferTests
     public async Task AnotherFailureIsNotAnnounced()
     {
         var builds = Fixtures.WithBuilds();
-        var state = MonitorSession.ClearNotification(MonitorSession.Defer(builds, Failed(builds), 1, Fixtures.Now));
+        var state = MonitorSession.Defer(builds, Failed(builds), 1, Fixtures.Now);
+        await Assert.That(state.Notification).IsNull();
         var again = Failed(builds) with
         {
             RunNumber = "78",

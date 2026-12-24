@@ -65,6 +65,45 @@ public class SettingsHelperTests :
         await Assert.That(File.Exists($"{AppPaths.Settings}.tmp")).IsFalse();
     }
 
+    /// <summary>
+    /// Each save is written by a task of its own, and the pool runs two started a moment apart in
+    /// either order. Each wrote the settings it was started with, so the older could be the one
+    /// left on disk: a window moved, then an option changed, and the option was back as it had
+    /// been at the next start. What is queued last is what is left, whichever write runs last.
+    /// </summary>
+    [Test]
+    public async Task TheLastQueuedIsWhatIsLeftHoweverTheWritesRun()
+    {
+        var intervals = Enumerable.Range(10, 20).ToList();
+        foreach (var interval in intervals)
+        {
+            SettingsHelper.Queue(new()
+            {
+                PollIntervalSeconds = interval
+            });
+        }
+
+        await Task.WhenAll(intervals.Select(_ => Task.Run(SettingsHelper.Flush)));
+
+        await Assert.That(SettingsHelper.Read().PollIntervalSeconds).IsEqualTo(29);
+        await Assert.That(File.Exists($"{AppPaths.Settings}.tmp")).IsFalse();
+    }
+
+    /// <summary>
+    /// A write that finds nothing waiting, another having taken its turn first, leaves what that
+    /// one wrote.
+    /// </summary>
+    [Test]
+    public async Task AWriteWithNothingQueuedLeavesTheFile()
+    {
+        await SettingsHelper.Write(new()
+        {
+            PollIntervalSeconds = 45
+        });
+        await SettingsHelper.Flush();
+        await Assert.That(SettingsHelper.Read().PollIntervalSeconds).IsEqualTo(45);
+    }
+
     [Test]
     public async Task UnknownPropertiesAreIgnored()
     {

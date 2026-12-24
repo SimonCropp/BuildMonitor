@@ -29,8 +29,9 @@ record MonitorActions(
     Func<string, bool> OpenAssistant,
     Action<Connection, AuthMethod, Guid> SignIn,
     Action<Guid> CancelSignIn,
-    // The draft connection and the token typed for it, or null to use the stored one.
-    Action<Connection, string?> Test,
+    // The draft connection, the token typed for it, or null to use the stored one, and the id the
+    // editor waits for the answer under, which MonitorSession.TestCompleted is given back.
+    Action<Connection, string?, Guid> Test,
     // Why the secret store would not take or let go of it, or null when it did. The store is the
     // desktop's keyring or Keychain, which can be locked, refuse, or have no daemon running, and its
     // exception let out of the applier ended the tray with the connection unsaved.
@@ -76,7 +77,7 @@ record MonitorActions(
         _ => throw new InvalidOperationException("OpenAssistant"),
         (_, _, _) => throw new InvalidOperationException("SignIn"),
         _ => throw new InvalidOperationException("CancelSignIn"),
-        (_, _) => throw new InvalidOperationException("Test"),
+        (_, _, _) => throw new InvalidOperationException("Test"),
         (_, _) => throw new InvalidOperationException("StoreSecret"),
         _ => throw new InvalidOperationException("DeleteSecret"),
         _ => throw new InvalidOperationException("BrowseDirectory"),

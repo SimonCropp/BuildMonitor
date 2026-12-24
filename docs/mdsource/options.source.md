@@ -30,7 +30,7 @@ Whether the window opens when the tray starts, or only the icon appears.
 
 ### Notify when a build fails
 
-Pops a desktop notification when a poll finds a build that has failed since the previous poll. The first poll after starting is silent, so a red pipeline that has been red for a week is not announced every login. On Windows this is a balloon from the tray icon, on macOS a Notification Center banner, on Linux whatever `notify-send` reaches.
+Pops a desktop notification when a poll finds a build that has failed since the previous poll. The first poll after starting is silent, so a red pipeline that has been red for a week is not announced every login. Only a failure with a row is announced: not one a [filter](filters.md) excludes, one that was deferred, or, with [other branches](#show-other-branches-that-are-running-or-failing) not shown, one on a branch that is not the pipeline's own. On Windows this is a balloon from the tray icon, on macOS a Notification Center banner, on Linux whatever `notify-send` reaches.
 
 
 ### Theme

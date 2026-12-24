@@ -3,7 +3,8 @@
 /// One flow at a time: starting another cancels the first, and a result that arrives for a flow
 /// the user left is dropped by the transition's flow id check. A flow the user left is cancelled by
 /// the applier, and checked once more before its token is stored, since the token is written
-/// outside the state, where no flow id check reaches.
+/// outside the state, where no flow id check reaches, and taken back out if the editor has gone
+/// by the time it is told.
 /// </summary>
 sealed class SignInCoordinator(SessionHost host, ISecretStore secrets, HttpMessageHandler handler)
 {
@@ -78,22 +79,31 @@ sealed class SignInCoordinator(SessionHost host, ISecretStore secrets, HttpMessa
                 return;
             }
 
-            secrets.Write(SecretKeys.Token(connection.Id), result.AccessToken!);
-            if (result.RefreshToken is not null)
-            {
-                secrets.Write(SecretKeys.Refresh(connection.Id), result.RefreshToken);
-            }
-            else
-            {
-                secrets.Delete(SecretKeys.Refresh(connection.Id));
-            }
-
             // Asked as the flow that got the token, so the token goes on the wire as a sign in's.
+            // Before the token is stored, not after: the server takes as long as it likes to say,
+            // and a Cancel in that time left the token stored by a sign in the page called
+            // cancelled, over the connection's own credential or under a draft's id for good.
             var who = await WhoAmI(connection with
             {
                 Auth = method
             }, result.AccessToken!, cancel);
-            host.Mutate(_ => MonitorSession.SignInCompleted(_, flowId, who));
+            if (!LiveSignIn.Is(host.State, flowId))
+            {
+                return;
+            }
+
+            var token = SecretKeys.Token(connection.Id);
+            var refresh = SecretKeys.Refresh(connection.Id);
+            var held = (Token: secrets.Read(token), Refresh: secrets.Read(refresh));
+            secrets.Write(token, result.AccessToken!);
+            Put(refresh, result.RefreshToken);
+            // Left between that check and the store, which no check outside the state can rule
+            // out: the editor never said signed in, so what was stored goes back as it was.
+            if (!Complete(flowId, who))
+            {
+                Put(token, held.Token);
+                Put(refresh, held.Refresh);
+            }
         }
         // Only the cancel this flow was given is the user leaving: a request's own deadline is a
         // failure, and swallowed with the rest it left the page waiting on a flow that had ended.
@@ -121,13 +131,40 @@ sealed class SignInCoordinator(SessionHost host, ISecretStore secrets, HttpMessa
 
             return null;
         }
-        // The token is stored by now, so a server slow to say who it is for leaves the sign in done
-        // with no name, rather than failed with a credential already in place.
+        // The token is good whether or not the server says whose it is, so one slow or unwilling to
+        // say leaves the sign in done with no name, rather than failed with a token in hand.
         catch (Exception exception) when (exception is HttpRequestException or AuthException or RateLimitException or TimeoutException ||
                                           (exception is OperationCanceledException && !cancel.IsCancellationRequested))
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Whether the editor took the sign in, which it does only while it is still the one waiting
+    /// on this flow.
+    /// </summary>
+    bool Complete(Guid flowId, string? who)
+    {
+        var taken = false;
+        host.Mutate(_ =>
+        {
+            var next = MonitorSession.SignInCompleted(_, flowId, who);
+            taken = !ReferenceEquals(next, _);
+            return next;
+        });
+        return taken;
+    }
+
+    void Put(string key, string? value)
+    {
+        if (value is null)
+        {
+            secrets.Delete(key);
+            return;
+        }
+
+        secrets.Write(key, value);
     }
 
     void Fail(Guid flowId, string error) =>

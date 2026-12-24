@@ -24,14 +24,20 @@ public class LeftSignInTests
         await Assert.That(actions.Calls).IsEquivalentTo([Cancelled(state)]);
     }
 
+    /// <summary>
+    /// Escape is the page's Cancel: back to the editor. It closed the editor as well, so backing
+    /// out of the browser threw away the connection being added and everything typed for it.
+    /// </summary>
     [Test]
-    public async Task EscapeEndsTheFlow()
+    public async Task EscapeEndsTheFlowAndGoesBackToTheEditor()
     {
         var actions = new RecordingActions();
         var state = Fixtures.SignInDevice();
         var next = Apply(state, new(Key: CommandKind.CancelForm), actions);
         await Assert.That(next.SignIn).IsNull();
-        await Assert.That(actions.Calls).Contains(Cancelled(state));
+        await Assert.That(next.Page).IsEqualTo(Page.AddConnection);
+        await Assert.That(Fixtures.ConnectionForm(next).Value(FormFields.Provider)).IsEqualTo("GitHub Actions");
+        await Assert.That(actions.Calls).IsEquivalentTo([Cancelled(state)]);
     }
 
     /// <summary>

@@ -7,6 +7,11 @@ class RecordingActions
     public Settings? SavedSettings { get; private set; }
 
     /// <summary>
+    /// The id the last test was asked under, which its answer is handed back with.
+    /// </summary>
+    public Guid TestId { get; private set; }
+
+    /// <summary>
     /// What the update page is told is running. Nothing by default: listing the machine's real
     /// processes would make a test depend on whatever else happens to be up.
     /// </summary>
@@ -52,7 +57,11 @@ class RecordingActions
             },
             (connection, method, _) => Calls.Add($"SignIn {connection.ProviderId} {method}"),
             _ => Calls.Add($"CancelSignIn {_}"),
-            (connection, token) => Calls.Add($"Test {connection.ProviderId} token={token is not null}"),
+            (connection, token, testId) =>
+            {
+                TestId = testId;
+                Calls.Add($"Test {connection.ProviderId} token={token is not null}");
+            },
             (key, _) =>
             {
                 Calls.Add($"StoreSecret {key}");

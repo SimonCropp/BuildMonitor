@@ -5,6 +5,7 @@ static class SettingsHelper
     // the second failed on a file the first still held, or moved away the temp the first was
     // about to move, and its save was lost with only a warning in the log.
     static SemaphoreSlim writing = new(1, 1);
+    static Settings? queued;
 
     /// <summary>
     /// Sync rather than async, deliberately: this runs once at startup before the icon appears,
@@ -125,11 +126,37 @@ static class SettingsHelper
     /// Written to a temp file beside the target and then moved over it. Deleting and rewriting
     /// left nothing, or a truncated file, when the process was killed between the two.
     /// </summary>
-    public static async Task Write(Settings settings)
+    public static Task Write(Settings settings)
+    {
+        Queue(settings);
+        return Flush();
+    }
+
+    /// <summary>
+    /// Hands over the settings to write next, in place of any still waiting. This is what orders
+    /// the saves, so it is called where the settings were changed, on the thread that changed them,
+    /// and <see cref="Flush"/> wherever the writing can wait. Every save started a task that wrote
+    /// the settings it was started with, and the pool runs two started a moment apart in either
+    /// order: a window moved and then an option changed left the options as they were before on
+    /// disk, to come back at the next start. So did a poll's save of the deferrals it ended, handed
+    /// over after a save of newer settings.
+    /// </summary>
+    public static void Queue(Settings settings) =>
+        Volatile.Write(ref queued, settings);
+
+    /// <summary>
+    /// Writes the settings last queued, unless a write that took its turn first already has.
+    /// </summary>
+    public static async Task Flush()
     {
         await writing.WaitAsync();
         try
         {
+            if (Interlocked.Exchange(ref queued, null) is not { } settings)
+            {
+                return;
+            }
+
             var path = AppPaths.Settings;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = $"{path}.tmp";

@@ -1021,7 +1021,34 @@ static class MonitorSession
         }
 
         var item = state.Menu.Items[index];
-        return (CloseMenu(state), item.Command, item.Target);
+        return (CloseMenu(Aimed(state, state.Menu)), item.Command, item.Target);
+    }
+
+    /// <summary>
+    /// The selection put back on the row the menu was opened on. An item acts on the selection,
+    /// and an arrow pressed while the menu was up moved it without closing the menu, which a head
+    /// that draws the menu itself still passes on: Retry chosen from one build's menu then retried
+    /// the build the selection had moved to. The rows picked out with it stay picked, as they do
+    /// when the menu opens on one of them.
+    /// </summary>
+    static SessionState Aimed(SessionState state, MenuState menu)
+    {
+        if (menu.Pane == Pane.PullRequests)
+        {
+            if (state.PullRequestPosition.SelectedRow == menu.Row)
+            {
+                return state;
+            }
+
+            return FocusPullRequest(state, menu.Row);
+        }
+
+        if (state.SelectedRow == menu.Row)
+        {
+            return state;
+        }
+
+        return Focus(state, menu.Row);
     }
 
     // Hover
@@ -1860,6 +1887,18 @@ static class MonitorSession
             }
         }
 
+        // Read from the form as it was, since the switch of provider above has moved the server and
+        // the method on already.
+        if (form is AddConnectionFormState {SignedIn: true} signedIn &&
+            Reissues(state.Form, id, value))
+        {
+            form = signedIn with
+            {
+                SignedIn = false,
+                Message = null
+            };
+        }
+
         return state with
         {
             Form = form with
@@ -1869,10 +1908,25 @@ static class MonitorSession
         };
     }
 
+    /// <summary>
+    /// Whether a change to a new connection's editor is to what its sign in was for: the provider,
+    /// the server or the way of signing in. The editor stayed signed in across any of them, so a
+    /// connection to one service was saved with no credential but the token another had issued,
+    /// which was then sent to the server typed since. An existing connection's credential is its
+    /// own and stays, whatever is edited.
+    /// </summary>
+    static bool Reissues(FormState form, string id, string value) =>
+        id switch
+        {
+            FormFields.Provider or FormFields.Auth => form.Value(id) != value,
+            FormFields.Server => ServerAddress.Normalize(form.Value(id)) != ServerAddress.Normalize(value),
+            _ => false
+        };
+
     public static SessionState SetFormError(SessionState state, FormError error) =>
         state.Form switch
         {
-            // Clears the message too, or a failed test leaves "Testing..." above its error.
+            // Clears the message too, or an error leaves the last result above it.
             ConnectionFormState form => state with
             {
                 Form = form with
@@ -1892,10 +1946,11 @@ static class MonitorSession
         };
 
     /// <summary>
-    /// Only a connection editor shows a message, so a test result that arrives once the user has
-    /// left the editor is dropped rather than written onto a form with nowhere to show it.
+    /// A test of the open editor's connection has been asked for. The editor waits on it under
+    /// <paramref name="testId"/>, which a second test replaces, so the first one's answer is
+    /// dropped: see <see cref="ConnectionFormState.TestId"/>.
     /// </summary>
-    public static SessionState SetFormMessage(SessionState state, string message)
+    public static SessionState BeginTest(SessionState state, Guid testId)
     {
         if (state.Form is not ConnectionFormState form)
         {
@@ -1906,11 +1961,57 @@ static class MonitorSession
         {
             Form = form with
             {
-                Message = message,
-                Error = null
+                Message = "Testing...",
+                Error = null,
+                TestId = testId
             }
         };
     }
+
+    /// <summary>
+    /// A test's answer, taken only by the editor waiting on it. One that comes once the user has
+    /// left that editor is dropped: any connection editor took it before, so a test of the
+    /// connection being added reported onto the editor of another opened since, and a failure was
+    /// written onto whatever form was open, the options or the filters included.
+    /// <para>
+    /// The editor behind the page asking about removing its connection still takes it, or a no to
+    /// that page would go back to an editor saying it was testing, for good.
+    /// </para>
+    /// </summary>
+    public static SessionState TestCompleted(SessionState state, Guid testId, bool ok, string message)
+    {
+        switch (state.Form)
+        {
+            case ConnectionFormState form when form.TestId == testId:
+                return state with
+                {
+                    Form = Tested(form, ok, message)
+                };
+            case RemoveConnectionFormState removing when removing.Editor.TestId == testId:
+                return state with
+                {
+                    Form = removing with
+                    {
+                        Editor = Tested(removing.Editor, ok, message)
+                    }
+                };
+            default:
+                return state;
+        }
+    }
+
+    /// <summary>
+    /// A pass is the editor's message and a failure its error, each clearing the other, or a
+    /// failed test left "Testing..." above its error.
+    /// </summary>
+    static TForm Tested<TForm>(TForm form, bool ok, string message)
+        where TForm : ConnectionFormState =>
+        form with
+        {
+            TestId = null,
+            Message = ok ? message : null,
+            Error = ok ? null : new(message)
+        };
 
     // Filters page
 
@@ -2690,28 +2791,21 @@ static class MonitorSession
                 Partial = false
             });
         var previous = state.Builds.Where(_ => _.ConnectionId == connectionId).ToImmutableArray();
-        var notification = state.Notification;
+        var applied = next with
+        {
+            Builds =
+            [
+                .. next.Builds.Where(_ => _.ConnectionId != connectionId),
+                .. builds
+            ]
+        };
         if (state.Settings.NotifyOnFailure &&
             state.Locked is null)
         {
-            var failures = Undeferred(state, FailureDetector.NewFailures(previous, builds));
-            notification = FailureDetector.Describe(failures) ?? notification;
+            applied = Announce(applied, FailureDetector.NewFailures(previous, builds));
         }
 
-        return FollowPolled(
-            state,
-            LiftDeferrals(
-                next with
-                {
-                    Builds =
-                    [
-                        .. next.Builds.Where(_ => _.ConnectionId != connectionId),
-                        .. builds
-                    ],
-                    Notification = notification
-                },
-                now),
-            now);
+        return FollowPolled(state, LiftDeferrals(applied, now), now);
     }
 
     /// <summary>
@@ -2773,33 +2867,27 @@ static class MonitorSession
                 Access = outcome.Access,
                 Partial = outcome.Partial
             });
-        var notification = state.Notification;
+        var applied = next with
+        {
+            Builds =
+            [
+                .. next.Builds.Where(_ => _.ConnectionId != connectionId),
+                .. previous
+                    .Where(_ => discovered.Contains(_.PipelineId) &&
+                                !outcome.Fetched.Contains(_.PipelineId) &&
+                                HistoryCutoff.Keeps(_, cutoff))
+                    .Select(_ => Offered(_, outcome.Access)),
+                .. arrived
+            ]
+        };
         if (state.Settings.NotifyOnFailure &&
             state.Locked is null)
         {
-            var news = arrived.Where(_ => !outcome.FirstFetch.Contains(_.PipelineId)).ToImmutableArray();
-            notification = FailureDetector.Describe(Undeferred(state, FailureDetector.NewFailures(previous, news))) ?? notification;
+            var fetched = arrived.Where(_ => !outcome.FirstFetch.Contains(_.PipelineId)).ToImmutableArray();
+            applied = Announce(applied, FailureDetector.NewFailures(previous, fetched));
         }
 
-        return FollowPolled(
-            state,
-            LiftDeferrals(
-                next with
-                {
-                    Builds =
-                    [
-                        .. next.Builds.Where(_ => _.ConnectionId != connectionId),
-                        .. previous
-                            .Where(_ => discovered.Contains(_.PipelineId) &&
-                                        !outcome.Fetched.Contains(_.PipelineId) &&
-                                        HistoryCutoff.Keeps(_, cutoff))
-                            .Select(_ => Offered(_, outcome.Access)),
-                        .. arrived
-                    ],
-                    Notification = notification
-                },
-                now),
-            now);
+        return FollowPolled(state, LiftDeferrals(applied, now), now);
     }
 
     /// <summary>
@@ -3011,16 +3099,57 @@ static class MonitorSession
     }
 
     /// <summary>
-    /// A deferred pipeline failing again is the failure the user put off, not news.
+    /// The failures worth announcing: those with a row to be read on. A deferred pipeline failing
+    /// again is the failure the user put off. A run a filter excludes was announced all the same:
+    /// only the pipeline, repository and organisation filters are applied before a fetch, so a
+    /// branch excluded as noise, such as a bot's, still popped a balloon for each of its failures,
+    /// and the click on it found no row to select. So did another branch's failure while the
+    /// options show a pipeline's own run only.
     /// </summary>
-    static ImmutableArray<Build> Undeferred(SessionState state, ImmutableArray<Build> failures)
+    /// <param name="state">With the builds the failures came in, which say what each pipeline's own
+    /// run now is.</param>
+    static ImmutableArray<Build> News(SessionState state, ImmutableArray<Build> failures)
     {
-        if (state.Settings.Deferrals.Length == 0)
+        var settings = state.Settings;
+        failures = failures.RemoveAll(_ => Deferrals.Hides(settings.Deferrals, _) ||
+                                           Filters.Excludes(settings.Filters, _));
+        if (failures.Length == 0 ||
+            settings.ShowOtherBranches)
         {
             return failures;
         }
 
-        return failures.RemoveAll(_ => Deferrals.Hides(state.Settings.Deferrals, _));
+        var heads = RowProjection.Undeferred(state)
+            .Select(_ => _.Head)
+            .OfType<Build>()
+            .ToList();
+        return failures.RemoveAll(_ => !heads.Any(head => SameRun(head, _)));
+    }
+
+    /// <summary>
+    /// Puts what a poll found newly failed before the loop, as one announcement with whatever an
+    /// earlier poll found that the loop has not shown yet. Each poll's announcement replaced the one
+    /// waiting, so of two connections' polls landing between two frames, the first one's failure
+    /// was never announced.
+    /// </summary>
+    static SessionState Announce(SessionState state, ImmutableArray<Build> failures)
+    {
+        var news = News(state, failures);
+        if (news.Length == 0)
+        {
+            return state;
+        }
+
+        ImmutableArray<Build> waiting =
+        [
+            .. state.Announcing.Where(_ => !news.Any(failure => SameRun(failure, _))),
+            .. news
+        ];
+        return state with
+        {
+            Notification = FailureDetector.Describe(waiting),
+            Announcing = waiting
+        };
     }
 
     /// <summary>
@@ -3133,11 +3262,25 @@ static class MonitorSession
             Notification = notification
         };
 
-    public static SessionState ClearNotification(SessionState state) =>
-        state with
+    /// <summary>
+    /// Clears the notification the loop has handed to the tray, and only that one, as
+    /// <see cref="Copied"/> clears only the copy the loop made. Cleared whatever it held, one a poll
+    /// put there between the frame being built and the loop clearing it went before any frame had
+    /// it, and that failure was never announced.
+    /// </summary>
+    public static SessionState ClearNotification(SessionState state, Notification shown)
+    {
+        if (state.Notification != shown)
         {
-            Notification = null
+            return state;
+        }
+
+        return state with
+        {
+            Notification = null,
+            Announcing = []
         };
+    }
 
     /// <summary>
     /// The desktop session locked. The builds as they are now are what <see cref="Unlock"/> judges
@@ -3187,15 +3330,7 @@ static class MonitorSession
             .GroupBy(_ => _.Key)
             .Select(_ => _.MaxBy(_ => _.Ordering ?? DateTimeOffset.MinValue)!)
             .ToImmutableArray();
-        if (FailureDetector.Describe(Undeferred(state, FailureDetector.NewFailures(locked.Builds, current))) is not { } notification)
-        {
-            return next;
-        }
-
-        return next with
-        {
-            Notification = notification
-        };
+        return Announce(next, FailureDetector.NewFailures(locked.Builds, current));
     }
 
     public static SessionState ApplyMedians(SessionState state, ImmutableDictionary<string, TimeSpan> medians) =>

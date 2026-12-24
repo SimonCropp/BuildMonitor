@@ -17,7 +17,10 @@ static class RealActions
                 DeferralLog.Changed(current.Settings.Deferrals, settings.Deferrals, current.Builds, current.PullRequests, DateTimeOffset.UtcNow);
                 poller.Sync(settings);
                 repos.Sync(settings.CodeDirectory);
-                Background(() => SettingsHelper.Write(settings), host, outcomes, "Saving settings");
+                // Queued here, in the order the changes were made, rather than by the task that
+                // writes, which the pool is free to run after a later save's.
+                SettingsHelper.Queue(settings);
+                Background(SettingsHelper.Flush, host, outcomes, "Saving settings");
             },
             Refresh: poller.Refresh,
             Retry: build => Background(
@@ -110,25 +113,17 @@ static class RealActions
             OpenAssistant: OpenAssistant,
             SignIn: signIn.Start,
             CancelSignIn: signIn.Abandon,
-            Test: (connection, token) => _ = Task.Run(async () =>
+            Test: (connection, token, testId) => _ = Task.Run(async () =>
             {
                 try
                 {
                     var result = await poller.Test(connection, token, Cancel.None);
                     var message = result.Describe(ProviderDescriptors.Get(connection.ProviderId));
-                    host.Mutate(_ =>
-                    {
-                        if (result.Ok)
-                        {
-                            return MonitorSession.SetFormMessage(_, message);
-                        }
-
-                        return MonitorSession.SetFormError(_, new(message));
-                    });
+                    host.Mutate(_ => MonitorSession.TestCompleted(_, testId, result.Ok, message));
                 }
                 catch (Exception exception)
                 {
-                    host.Mutate(_ => MonitorSession.SetFormError(_, new(exception.Message)));
+                    host.Mutate(_ => MonitorSession.TestCompleted(_, testId, false, exception.Message));
                 }
             }),
             StoreSecret: (key, secret) => Secret(() => secrets.Write(key, secret), "Storing", key),

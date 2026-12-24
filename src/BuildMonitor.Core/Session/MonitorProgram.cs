@@ -287,7 +287,8 @@ static class MonitorProgram
             if (screen.Notification is { } notification)
             {
                 // Cleared before the tray is asked, so a tray that throws does not pop it every frame.
-                host.Mutate(MonitorSession.ClearNotification);
+                // Only this one: a later one a poll has put in its place since waits for its frame.
+                host.Mutate(_ => MonitorSession.ClearNotification(_, notification));
                 try
                 {
                     tray?.Notify(notification);

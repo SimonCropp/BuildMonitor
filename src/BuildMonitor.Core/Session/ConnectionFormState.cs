@@ -23,6 +23,15 @@ abstract record ConnectionFormState : FormState
     public string? Message { get; init; }
 
     /// <summary>
+    /// The test this editor is waiting on, or null where it waits on none. Its result is taken
+    /// under this id and no other: taken by whichever form was open when it came, a test of one
+    /// connection wrote who it had signed in as onto another connection's editor opened since, or
+    /// its failure onto the options, and the slower of two tests of one editor replaced the answer
+    /// to the later one.
+    /// </summary>
+    public Guid? TestId { get; init; }
+
+    /// <summary>
     /// The connections page this editor was opened from, which closing the editor goes back to.
     /// Null where it was opened from anywhere else, such as a row's menu or the footer, which go
     /// back to the builds page. Every way out used to go to the builds page, so adding a second
