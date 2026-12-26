@@ -165,31 +165,12 @@ static class SettingsHelper
                 await JsonSerializer.SerializeAsync(stream, settings, SettingsContext.Default.Settings);
             }
 
-            await Swap(temp, path);
+            // Off this thread, since the wait for a file something else holds blocks.
+            await Task.Run(() => FileSwap.Move(temp, path));
         }
         finally
         {
             writing.Release();
-        }
-    }
-
-    /// <summary>
-    /// A file that was just written can still be held by an indexer or a virus scanner for a
-    /// moment, so the move is retried rather than trusted.
-    /// </summary>
-    static async Task Swap(string temp, string path)
-    {
-        for (var attempt = 1;; attempt++)
-        {
-            try
-            {
-                File.Move(temp, path, true);
-                return;
-            }
-            catch (IOException) when (attempt < 10)
-            {
-                await Task.Delay(20);
-            }
         }
     }
 }

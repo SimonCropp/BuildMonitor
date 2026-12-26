@@ -55,7 +55,7 @@ static class TrayKey
             stream.Write(Encoding.ASCII.GetBytes(Convert.ToBase64String(key)));
         }
 
-        File.Move(temp, path, overwrite: true);
+        FileSwap.Move(temp, path);
     }
 
     /// <summary>

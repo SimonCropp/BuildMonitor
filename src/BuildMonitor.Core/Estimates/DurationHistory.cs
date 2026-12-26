@@ -236,6 +236,6 @@ sealed class DurationHistory
 
         var temp = $"{path}.tmp";
         File.WriteAllBytes(temp, json);
-        File.Move(temp, path, true);
+        FileSwap.Move(temp, path);
     }
 }

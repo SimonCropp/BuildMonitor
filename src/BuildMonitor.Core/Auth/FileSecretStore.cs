@@ -48,7 +48,7 @@ class FileSecretStore(string directory) : ISecretStore
                 UnixFileMode.UserWrite);
         }
 
-        File.Move(temp, path, true);
+        FileSwap.Move(temp, path);
     }
 
     public void Delete(string key)
