@@ -13,11 +13,7 @@ sealed class ConnectionPoller
     HttpMessageHandler handler;
     TokenRefresher? refresher;
     Func<DateTimeOffset> clock;
-    Channel<bool> wake = Channel.CreateBounded<bool>(
-        new BoundedChannelOptions(1)
-        {
-            FullMode = BoundedChannelFullMode.DropWrite
-        });
+    PollWake wake = new();
     CancelSource stop = new();
     // The pipelines already asked for their recent passes, by pipeline key.
     HashSet<string> seeded = [];
@@ -180,29 +176,31 @@ sealed class ConnectionPoller
     /// <summary>
     /// Every group is due on the next cycle. A rate limit pause still has to end first.
     /// </summary>
-    public void Refresh()
-    {
-        Interlocked.Exchange(ref refreshRequested, 1);
-        Interlocked.Increment(ref requests);
-        Wake();
-    }
+    public void Refresh() =>
+        wake.Ask(
+            () =>
+            {
+                Interlocked.Exchange(ref refreshRequested, 1);
+                Interlocked.Increment(ref requests);
+            });
 
     /// <summary>
     /// The pipeline's group is due on the next cycle, and stays on the poll interval for a while,
     /// as after a retry, a cancel, or a push.
     /// </summary>
-    public void Nudge(string pipelineId)
-    {
-        nudges[pipelineId] = 0;
-        Interlocked.Increment(ref requests);
-        Wake();
-    }
+    public void Nudge(string pipelineId) =>
+        wake.Ask(
+            () =>
+            {
+                nudges[pipelineId] = 0;
+                Interlocked.Increment(ref requests);
+            });
 
     /// <summary>
     /// Plans again without making anything due, as after a settings change.
     /// </summary>
     public void Wake() =>
-        wake.Writer.TryWrite(true);
+        wake.Set();
 
     public void Stop() =>
         stop.Cancel();
@@ -322,16 +320,14 @@ sealed class ConnectionPoller
     /// </summary>
     async Task WaitFor(Cancel cancel)
     {
-        while (wake.Reader.TryRead(out _))
-        {
-        }
+        wake.Drain();
 
         // Refresh and Nudge set their flag before they wake, so one arriving after the drain is
-        // either seen here or left in the channel to end the sleep.
+        // either seen here or left waiting to end the sleep.
         var delay = Delay();
         if (delay is null)
         {
-            await wake.Reader.ReadAsync(cancel);
+            await wake.Wait(cancel);
             return;
         }
 
@@ -357,7 +353,7 @@ sealed class ConnectionPoller
         timeout.CancelAfter(delay.Value);
         try
         {
-            await wake.Reader.ReadAsync(timeout.Token);
+            await wake.Wait(timeout.Token);
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
