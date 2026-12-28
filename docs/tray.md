@@ -97,9 +97,9 @@ Closing the window hides it; the tray keeps running. Exit is in the tray menu.
 
 <img src="../src/BuildMonitor.Windows.Tests/MonitorFormTests.PullRequests.verified.png">
 
-The open pull requests waiting on the signed in account, from every GitHub and Azure DevOps connection: those it was asked to review and those it opened, and below them others' in the repositories the builds list watches. GitHub counts a review asked of a team it is on as well as one asked by name; Azure DevOps only the one asked by name, and only until the account votes or declines (see [Azure DevOps](providers/azure-devops.md#pull-requests)). They are on by default and turned off in [Options](options.md#pull-requests). Without a connection that lists them the window is the builds alone, as above, with no tab.
+The open pull requests waiting on the signed in account, from every GitHub and Azure DevOps connection: those it was asked to review and those it opened, and below them others' in the repositories the builds list watches. GitHub counts a review asked of a team it is on as well as one asked by name; Azure DevOps only the one asked by name, and only until the account votes or declines (see [Azure DevOps](providers/azure-devops.md#pull-requests)). They are on by default and turned off in [Options](options.md#pull-requests-and-code-scanning). Without a connection that lists them, or an alert from [code scanning](#code-scanning), the window is the builds alone, as above, with no tab.
 
-A narrow window shows one list at a time behind two tabs, Builds and Pull requests, each counting what its list holds. A dot on a tab says its list has something waiting on the user: a failed build, or a pull request to review or of their own that needs them. Click a tab, or press Ctrl+1 or Ctrl+2, to show its list, and Ctrl+Tab to swap. Each list keeps its own selection and scroll.
+A narrow window shows one list at a time behind two tabs, `Builds` and `Waiting on you`, each counting what its list holds. A dot on a tab says its list has something waiting on the user: a failed build, or a pull request to review or of their own that needs them, or a severe alert. Click a tab, or press Ctrl+1 or Ctrl+2, to show its list, and Ctrl+Tab to swap. Each list keeps its own selection and scroll.
 
 <img src="../src/BuildMonitor.Windows.Tests/MonitorFormTests.Split.verified.png">
 
@@ -136,14 +136,33 @@ Pull requests are picked out as [builds are](#several-builds-at-once), with Ctrl
 The Filter box filters both lists, a pull request by its repository, number, title, author or branch. The tray icon is not changed by a pull request, and its tooltip counts the reviews waiting on the user.
 
 
+## Code scanning
+
+<img src="../src/BuildMonitor.Windows.Tests/MonitorFormTests.CodeAlerts.verified.png">
+
+The open alerts [code scanning](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning), such as CodeQL, has raised on the default branch of the GitHub repositories the builds list watches, in a section at the foot of the pull requests. A scan's own run passes whatever it finds, so nothing in the builds says there is one. The section is there only while it has something in it, is opened and closed as the others are, and is counted last on the tab, as `4 alerts`. It is turned off in [Options](options.md#show-code-scanning-alerts-in-watched-repos). Only GitHub connections have them, and only those of repositories the user can write to, which is all GitHub shows them of.
+
+The most severe come first, and of those equally severe the newest. Each row carries:
+
+ * a square, red for an alert that is an error or worse and grey for the rest. It opens the alert. Only a red one lights the tab's dot, so a first scan that finds dozens of warnings does not leave it lit
+ * the repository, which opens it
+ * the severity and what the rule looks for, which open the alert. The severity is the security one, Critical to Low, where the rule has one, and otherwise Error, Warning or Note
+ * how long ago a scan first found it
+ * an open folder button where the repository is checked out under the [code directory](options.md#code-directory), and a clone button where it is not and GitHub Desktop is installed
+
+Hover the row for the file and line it is on and the rule's name. Right click it to open the alert or the repository, copy its URL, open its folder or clone it, close the section, or exclude its repository or organization. The Filter box finds an alert by its repository, number, severity, title, rule or file.
+
+An alert goes once a scan finds it fixed, or it is dismissed on GitHub. It cannot be picked out with others, deferred or triaged here. No notification, tray icon or tooltip speaks of one.
+
+
 ## Keyboard
 
 On macOS, Cmd stands in for Ctrl, except for Retry and Ctrl+Tab. The keys act on the list that has the keyboard: a build's keys do nothing on a pull request, other than Ctrl+T.
 
 | Key | Does |
 |---|---|
-| Ctrl+1, Ctrl+2 | Show the builds, or the [pull requests](#pull-requests) |
-| Ctrl+Tab | Swap between the builds and the pull requests |
+| Ctrl+1, Ctrl+2 | Show the builds, or what is [waiting on the user](#pull-requests) |
+| Ctrl+Tab | Swap between the two lists |
 | Up, Down | Move the selection |
 | Shift+Up, Shift+Down | Pick out [several builds](#several-builds-at-once) or pull requests, from where the picking started |
 | Ctrl+A | Pick out every row of the list with the keyboard |
@@ -165,4 +184,4 @@ Retry and Cancel change what runs on a CI service, so both take a modifier: a ke
 
 ## Command line
 
-The `buildmonitor` command starts the tray, or shows the window of the one already running. It also takes `show`, `hide`, `quit`, `refresh`, `status` (prints the connections and builds, and the [pull requests](options.md#pull-requests) waiting on the user where they are watched) and `mcp` (see [MCP](mcp.md)).
+The `buildmonitor` command starts the tray, or shows the window of the one already running. It also takes `show`, `hide`, `quit`, `refresh`, `status` (prints the connections and builds, and the [pull requests](options.md#pull-requests-and-code-scanning) waiting on the user where they are watched) and `mcp` (see [MCP](mcp.md)).

@@ -89,6 +89,7 @@ sealed class GitHubProvider : ProviderBase
                         !Filters.ExcludesRepo(context.Filters, _.FullName))
             .ToList();
         context.Memory.Set(readOnly, ReadOnly(context, active));
+        GitHubAlerts.Watch(context, active);
         var everything = !context.Memory.TryGet<DateTimeOffset>(listedEverything, out var listedAt) ||
                          now - listedAt >= listEverything;
         var known = ImmutableDictionary<string, (string Pushed, List<Pipeline> Pipelines)>.Empty;
@@ -1315,6 +1316,9 @@ sealed class GitHubProvider : ProviderBase
 
         return answered;
     }
+
+    public override Task<IReadOnlyList<CodeAlert>> FetchCodeAlerts(ProviderContext context, Cancel cancel) =>
+        GitHubAlerts.Fetch(context, cancel);
 
     static bool Plain(string part) =>
         part.All(_ => char.IsAsciiLetterOrDigit(_) || _ is '-' or '_' or '.');

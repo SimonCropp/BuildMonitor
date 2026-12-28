@@ -1,9 +1,10 @@
 /// <summary>
 /// The rows of the pull request list: <see cref="PullRequestList.Shown"/>, narrowed by the filter
 /// box, under a header for each section that has any, and others' under one for each repository,
-/// beside the sections rather than inside one, since no head draws a header inside another. The
-/// one rule every reader of <see cref="SessionState.PullRequestPosition"/> goes through, as
-/// <see cref="RowProjection"/> is for the builds.
+/// beside the sections rather than inside one, since no head draws a header inside another. Last,
+/// under one header, <see cref="AlertList.Shown"/>. The one rule every reader of
+/// <see cref="SessionState.PullRequestPosition"/> goes through, as <see cref="RowProjection"/> is
+/// for the builds.
 /// <para>
 /// Handed back while the state holds the same instances of what it read, for the reason the
 /// builds' rows are: the clock rebuilds the screen every second the window is open, and every
@@ -23,7 +24,7 @@ static class PullRequestProjection
         }
 
         var rows = Project(state);
-        last = new(BranchChecks.Of(state), state.Settings, state.Search, state.ClosedSections, state.OpenedOtherRepos, state.ClosedWhileFiltering, rows);
+        last = new(BranchChecks.Of(state), state.CodeAlerts, state.Settings, state.Search, state.ClosedSections, state.OpenedOtherRepos, state.ClosedWhileFiltering, rows);
         return rows;
     }
 
@@ -56,7 +57,32 @@ static class PullRequestProjection
             Add(rows, PullRequestSection.Others, OthersName(repo.Key, shortNames), [.. repo], expanded, repo.Key);
         }
 
+        AddAlerts(state, search, rows);
         return rows.ToImmutable();
+    }
+
+    /// <summary>
+    /// The alerts under their header, below every pull request: one is seldom as pressing as someone
+    /// waiting, and a repository's first scan can find dozens.
+    /// </summary>
+    static void AddAlerts(SessionState state, string search, ImmutableArray<PullRequestRow>.Builder rows)
+    {
+        const PullRequestSection section = PullRequestSection.Alerts;
+        var alerts = AlertList.Shown(state)
+            .Where(_ => Matches(_, search))
+            .ToList();
+        if (alerts.Count == 0)
+        {
+            return;
+        }
+
+        var name = MonitorSession.SectionName(section);
+        var expanded = Expanded(state, search, section, null, !state.ClosedSections.Contains(section));
+        rows.Add(new(RowKind.Group, section, null, name, Expanded: expanded, Alerts: alerts.Count));
+        if (expanded)
+        {
+            rows.AddRange(alerts.Select(_ => new PullRequestRow(RowKind.Member, section, null, name, Alert: _)));
+        }
     }
 
     /// <summary>
@@ -137,23 +163,42 @@ static class PullRequestProjection
                Contains(pullRequest.BaseBranch, search);
     }
 
+    /// <summary>
+    /// Whether what was typed is in what an alert's row or its hover says: the repository, the
+    /// number, the severity and title, the rule or the file.
+    /// </summary>
+    static bool Matches(CodeAlert alert, string search)
+    {
+        if (search.Length == 0)
+        {
+            return true;
+        }
+
+        return Contains(alert.RepoName, search) ||
+               Contains($"#{alert.Number}", search) ||
+               Contains(AlertRows.DetailText(alert), search) ||
+               Contains(alert.Rule, search) ||
+               Contains(alert.Path, search);
+    }
+
     static bool Contains(string? text, string search) =>
         text is not null &&
         text.Contains(search, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The pull request a row of the list stands for, by its index, or null for a header and an
-    /// index past the end.
+    /// The row of a pull request or an alert, by its index, or null for a header and an index past
+    /// the end.
     /// </summary>
-    public static PullRequest? At(SessionState state, int row)
+    public static PullRequestRow? At(SessionState state, int row)
     {
         var rows = Rows(state);
         if (row < 0 ||
-            row >= rows.Length)
+            row >= rows.Length ||
+            rows[row].IsHeader)
         {
             return null;
         }
 
-        return rows[row].PullRequest;
+        return rows[row];
     }
 }

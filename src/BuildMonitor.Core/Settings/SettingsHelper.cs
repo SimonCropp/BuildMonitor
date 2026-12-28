@@ -67,6 +67,15 @@ static class SettingsHelper
             };
         }
 
+        // And for the code scanning alerts.
+        if (!Names(json, nameof(Settings.ShowCodeAlerts)))
+        {
+            settings = settings with
+            {
+                ShowCodeAlerts = new Settings().ShowCodeAlerts
+            };
+        }
+
         // Same reason, and a string's type default is null rather than the empty its initializer
         // says: a file written before CodeDirectory existed would put a null through the options
         // page and into the form, where everything downstream takes it for a string. The property

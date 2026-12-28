@@ -916,7 +916,7 @@ public class ScreenTests
     [Test]
     public Task OptionsError()
     {
-        var state = MonitorSession.FieldChanged(Fixtures.Options(), FormFields.PollInterval, "1");
+        var state = MonitorSession.FieldChanged(MonitorSession.Resize(Fixtures.Options(), 120, 31), FormFields.PollInterval, "1");
         return Verify(Fixtures.Render(InputApplier.Execute(state, CommandKind.Save, null, MonitorActions.None, null)));
     }
 

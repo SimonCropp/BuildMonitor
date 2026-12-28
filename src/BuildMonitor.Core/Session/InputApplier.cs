@@ -285,7 +285,7 @@ static class InputApplier
             state = MonitorSession.SelectPullRequestRow(state, clicked);
             // A section's header opens or closes once it is selected, as a group of builds does.
             if (state.PullRequestPosition.SelectedRow == clicked &&
-                MonitorSession.SelectedPullRequestRow(state) is {PullRequest: null} header)
+                MonitorSession.SelectedPullRequestRow(state) is {IsHeader: true} header)
             {
                 return MonitorSession.ToggleSection(state, header);
             }
@@ -345,8 +345,8 @@ static class InputApplier
     }
 
     /// <summary>
-    /// The same, on a row of the pull requests. A chip or a link acts on the pull request, whose row
-    /// is selected first.
+    /// The same, on a row of the pull requests. A chip or a link acts on the pull request or the
+    /// alert, whose row is selected first.
     /// </summary>
     static SessionState PullRequestRows(SessionState state, MonitorInput input, int top, MonitorActions actions, IMonitorWindow window)
     {
@@ -390,6 +390,14 @@ static class InputApplier
     static SessionState? PullRequestCommand(SessionState state, CommandKind command, string? target, MonitorActions actions, IMonitorWindow? window)
     {
         var row = MonitorSession.SelectedPullRequestRow(state);
+        if (row?.Alert is { } alert &&
+            AlertCommand(state, alert, command, actions, window) is { } done)
+        {
+            return done;
+        }
+
+        // Null on an alert's row too, so what it leaves to the switch below, deferring it or handing
+        // it to an assistant, does nothing there, as on a header.
         var pullRequest = row?.PullRequest;
         // A header's menu is its pull requests', so what it offers acts on each of them, as on
         // several picked out. Enter and its Collapse still open or close it.
@@ -403,7 +411,7 @@ static class InputApplier
         switch (command)
         {
             case CommandKind.ToggleGroup:
-            case CommandKind.OpenBuild when row is {PullRequest: null}:
+            case CommandKind.OpenBuild when row is {IsHeader: true}:
                 if (row is null)
                 {
                     return state;
@@ -510,6 +518,58 @@ static class InputApplier
             case CommandKind.RemoveGroupPrefix:
             case CommandKind.ToggleGroupByOrg:
                 return state;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// What a command does to the code scanning alert selected, or null for one an alert has no
+    /// answer to of its own, which <see cref="PullRequestCommand"/> then has.
+    /// </summary>
+    static SessionState? AlertCommand(SessionState state, CodeAlert alert, CommandKind command, MonitorActions actions, IMonitorWindow? window)
+    {
+        switch (command)
+        {
+            case CommandKind.OpenBuild:
+            case CommandKind.OpenPullRequest:
+                actions.OpenUrl(alert.Url);
+                return state;
+            case CommandKind.OpenRepo:
+                actions.OpenUrl(alert.RepoUrl);
+                return state;
+            case CommandKind.CopyBuildUrl:
+                if (window is not null &&
+                    !window.SetClipboard(alert.Url))
+                {
+                    return MonitorSession.SetStatus(state, MonitorSession.ClipboardBusy);
+                }
+
+                return MonitorSession.SetStatus(state, "Copied alert URL");
+            case CommandKind.OpenRepoDirectory:
+            {
+                if (AlertChips.Directory(state, alert) is not { } directory)
+                {
+                    return state;
+                }
+
+                actions.OpenDirectory(directory);
+                return MonitorSession.SetStatus(state, $"Opened {directory}");
+            }
+            case CommandKind.CloneRepo:
+            {
+                if (GitHubDesktop.CloneLink(state, alert) is not { } link)
+                {
+                    return state;
+                }
+
+                actions.OpenUrl(link);
+                return MonitorSession.SetStatus(state, $"Opened GitHub Desktop to clone {alert.RepoName}");
+            }
+            case CommandKind.ExcludeRepo:
+                return Excluded(state, MonitorSession.ExcludeAlertRepo(state, alert), actions);
+            case CommandKind.ExcludeOrg:
+                return Excluded(state, MonitorSession.ExcludeAlertOrg(state, alert), actions);
             default:
                 return null;
         }

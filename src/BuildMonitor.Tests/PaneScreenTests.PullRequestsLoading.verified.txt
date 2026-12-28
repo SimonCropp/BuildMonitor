@@ -1,5 +1,5 @@
 ﻿+----------------------------------------------------------------------------------------------------------------------+
-| [Builds: 6 pipelines, 1 failing, 4 running] [*Pull requests: loading*]                    Filter: [                ] |
+| [Builds: 6 pipelines, 1 failing, 4 running] [*Waiting on you: loading*]                   Filter: [                ] |
 +----------------------------------------------------------------------------------------------------------------------+
 | Loading pull requests...                                                                                             |
 |                                                                                                                      |
@@ -30,7 +30,7 @@
 +----------------------------------------------------------------------------------------------------------------------+
 tray: Failed "BuildMonitor: Verify failing, 4 running"
   Open
-  Pull requests
+  Waiting on you
   Refresh
   Connections
   Options

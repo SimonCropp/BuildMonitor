@@ -83,7 +83,7 @@ Prefixes are added from here or from the [row's own menu](tray.md#the-window), w
 How many of the most recent passing builds keep a row of their own rather than joining their group, 5 unless changed, from 0 to 50. Without it a build that has gone green folds into its group at once, and nothing on the screen says what has passed since. The newest are those queued most recently, which is the order the passing rows already sit in, so these are the first green rows. Older passes group as before, and a group left with one member is a plain row. A push whose every run passed counts as one, and its runs share [one row](tray.md#the-window) that opens its pull request, so a pull request with a workflow per check does not take every one of them. With a filter typed, the count is taken from the builds that match. 0 groups every pass.
 
 
-## Pull requests
+## Pull requests and code scanning
 
 
 ### Show pull requests
@@ -103,6 +103,13 @@ On GitHub they are one GraphQL request, each repository asking for its newest 20
 ### Order pull requests by
 
 Created, the default, or Modified. By Created, the pull requests to review come the longest waiting first, and the user's own the most recently updated first, by GitHub's own time for that, which a label, an assignee or a review request moves as surely as a push. By Modified, every section comes the most recently modified first: when the pull request's branch last got a commit, or anyone last commented on it or submitted a review of it, whichever is latest, and never before it was opened. Of the user's own, those waiting on them come first either way, and a row's age counts from the time its section is ordered by.
+
+
+### Show code scanning alerts in watched repos
+
+On by default. Each GitHub connection is also asked for the open alerts [code scanning](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning), such as CodeQL, has raised on the default branch of the repositories it watches. The window lists them in a section under the pull requests (see [Code scanning](tray.md#code-scanning)), and the MCP server's [`list_code_scanning_alerts`](mcp.md#list_code_scanning_alerts) lists them too. It is apart from Show pull requests: with that off, the list and its tab are there only while there is an alert in it. The [exclude filters](filters.md) leave out those of a repository they exclude.
+
+They are asked for every half hour, and at once on a refresh, since a scan takes minutes and an alert waits days. What that costs is in [GitHub's polling](providers/github.md#polling). Off, none of it is asked for.
 
 
 ## Polling

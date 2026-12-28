@@ -13,10 +13,11 @@
 | Group passing builds by prefix: [                                        ] (Comma separated, eg TheProject)          |
 | [ ] Group passing builds by organisation                                                                             |
 | Recent passes kept out of groups: [0     ] (0 groups every pass.)                                                    |
-| Pull requests                                                                                                        |
+| Pull requests and code scanning                                                                                      |
 | [ ] Show pull requests                                                                                               |
 | [x] Show others' pull requests in watched repos                                                                      |
 | Order pull requests by: <Created>                                                                                    |
+| [x] Show code scanning alerts in watched repos                                                                       |
 | Polling                                                                                                              |
 | Poll interval (seconds): [30    ]                                                                                    |
 | Poll interval while a build is running (seconds): [10    ]                                                           |
@@ -24,7 +25,6 @@
 | Code directory: [                                        ] [ Browse ] (Where your checkouts live)                    |
 | Triage prompt: <First AI app found>                                                                                  |
 | Local port: [3796  ] (Used by the launcher and the MCP server. Takes effect after a restart.)                        |
-|                                                                                                                      |
 +----------------------------------------------------------------------------------------------------------------------+
 | [Save] [Cancel] [About]                                                                                Polled 5s ago |
 +----------------------------------------------------------------------------------------------------------------------+

@@ -7,5 +7,6 @@
 [JsonSerializable(typeof(SummaryDto))]
 [JsonSerializable(typeof(PullRequestListDto))]
 [JsonSerializable(typeof(PullRequestCommentsDto))]
+[JsonSerializable(typeof(CodeAlertListDto))]
 [JsonSerializable(typeof(BuildListDto))]
 partial class DtoContext : JsonSerializerContext;

@@ -10,4 +10,5 @@
     public string? DefaultBranch { get; set; }
     // The authenticated user's rights on the repository. Absent from a listing that does not say.
     public GitHubPermissions? Permissions { get; set; }
+    public GitHubOwner? Owner { get; set; }
 }

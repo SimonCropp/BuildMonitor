@@ -24,8 +24,10 @@
         {
             Connections = [Fixtures.GitHub],
             // The builds' requests alone, which these tests count and order: the pull request search
-            // a GitHub connection also makes is PullRequestPollerTests'.
-            ShowPullRequests = false
+            // a GitHub connection also makes is PullRequestPollerTests', and what it asks of code
+            // scanning CodeAlertPollerTests'.
+            ShowPullRequests = false,
+            ShowCodeAlerts = false
         };
         var host = new SessionHost(SessionState.Start(settings));
         var secrets = new MemorySecretStore();
@@ -1096,7 +1098,8 @@
         var host = new SessionHost(SessionState.Start(new()
         {
             Connections = [refreshable],
-            ShowPullRequests = false
+            ShowPullRequests = false,
+            ShowCodeAlerts = false
         }));
         var secrets = new MemorySecretStore();
         secrets.Write(SecretKeys.Token(refreshable.Id), "token");

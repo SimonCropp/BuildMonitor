@@ -1,0 +1,41 @@
+﻿+----------------------------------------------------------------------------------------------------------------------+
+| [Builds: 6 pipelines, 1 failing, 4 running] [*Waiting on you: 4 alerts*]                  Filter: [                ] |
++----------------------------------------------------------------------------------------------------------------------+
+| >   [-] Code scanning 4 alerts                                                                                       |
+|   x     BuildMonitor  High: SQL query built from user-controlled sources                    2h                       |
+|         DiffEngine    Medium: Workflow does not contain permissions                         4d                       |
+|         Verify        Warning: Useless assignment to local variable                         1d                       |
+|         Polyfill      Unpinned base image                                                   5m                       |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+| [Refresh] [Connections] [Options] [Filters] [Hide]                                                     Polled 5s ago |
++----------------------------------------------------------------------------------------------------------------------+
+tray: Failed "BuildMonitor: Verify failing, 4 running"
+  Open
+  Waiting on you
+  Refresh
+  Connections
+  Options
+  Filters
+  Open logs
+  Raise issue
+  Update
+  Exit

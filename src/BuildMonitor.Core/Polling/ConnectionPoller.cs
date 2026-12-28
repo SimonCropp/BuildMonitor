@@ -81,6 +81,17 @@ sealed class ConnectionPoller
     // own rather than the connection's: a pull request search that fails leaves the builds right.
     DateTimeOffset pullRequestsDue = DateTimeOffset.MinValue;
     int pullRequestFailures;
+    // The same for the code scanning alerts.
+    DateTimeOffset codeAlertsDue = DateTimeOffset.MinValue;
+    int codeAlertFailures;
+
+    /// <summary>
+    /// The time between two polls for code scanning alerts, whether or not anyone can see the
+    /// window. A scan runs on a push and otherwise about once a week, taking minutes, so asked as
+    /// often as the builds are, nearly every answer would be the last one again, and a user account
+    /// costs a request a repository each time.
+    /// </summary>
+    public static readonly TimeSpan CodeAlertInterval = TimeSpan.FromMinutes(30);
 
     /// <summary>
     /// The least time between two pull request polls, however short the poll interval. A review
@@ -615,6 +626,7 @@ sealed class ConnectionPoller
         {
             await AskBranches(provider, quiet, connection, cancel);
             await PollPullRequests(provider, quiet, connection, everything, cancel);
+            await PollCodeAlerts(provider, quiet, connection, everything, cancel);
         }
 
         Spend(descriptor);
@@ -625,7 +637,7 @@ sealed class ConnectionPoller
             ConnectionHealth.NeedsAuth => null,
             ConnectionHealth.RateLimited => retryAfter,
             _ when unauthorized is not null => after,
-            _ => Earliest(Earliest(Earliest(RediscoverAt(), next), NextProbe(descriptor)), NextPullRequests(descriptor))
+            _ => Earliest(Earliest(Earliest(Earliest(RediscoverAt(), next), NextProbe(descriptor)), NextPullRequests(descriptor)), NextCodeAlerts(descriptor))
         };
 
         if (plan.Fetch.Length > 0)
@@ -951,6 +963,62 @@ sealed class ConnectionPoller
     }
 
     /// <summary>
+    /// Polls the open code scanning alerts, where the service lists them and the option is on: every
+    /// <see cref="CodeAlertInterval"/>, or at once on a refresh. A failure backs them off alone and
+    /// keeps those the last poll found, and a quota in debt is waited out, both for the reasons
+    /// <see cref="PollPullRequests"/> does. A failure is tried again sooner than the interval, or one
+    /// dropped request at the start would leave the list empty for half an hour.
+    /// </summary>
+    async Task PollCodeAlerts(IProvider provider, ProviderContext context, Connection connection, bool everything, Cancel cancel)
+    {
+        var now = clock();
+        if (!provider.Descriptor.ListsCodeAlerts ||
+            !host.State.Settings.ShowCodeAlerts)
+        {
+            // So turning the option on polls them at once.
+            codeAlertsDue = DateTimeOffset.MinValue;
+            return;
+        }
+
+        if (!everything &&
+            now < codeAlertsDue)
+        {
+            return;
+        }
+
+        if (bucket is {Tokens: < 0})
+        {
+            // Put off rather than left due, as the pull requests are.
+            codeAlertsDue = now + PullRequestFloor;
+            return;
+        }
+
+        IReadOnlyList<CodeAlert> alerts;
+        try
+        {
+            alerts = await provider.FetchCodeAlerts(context, cancel);
+        }
+        catch (Exception exception) when (!cancel.IsCancellationRequested)
+        {
+            codeAlertFailures++;
+            var wait = Backoff.Next(PullRequestFloor, codeAlertFailures);
+            if (exception is RateLimitException {RetryAfter: { } retryAfter})
+            {
+                wait = Max(wait, retryAfter);
+            }
+
+            codeAlertsDue = now + wait;
+            Log.Warning(exception, "Polling {Connection} for code scanning alerts failed", connection.Name);
+            host.Mutate(_ => MonitorSession.CodeAlertsFailed(_, connectionId, exception.Message));
+            return;
+        }
+
+        codeAlertFailures = 0;
+        codeAlertsDue = now + CodeAlertInterval;
+        host.Mutate(_ => MonitorSession.ApplyCodeAlerts(_, connectionId, alerts));
+    }
+
+    /// <summary>
     /// Applies a poll and, where it ended deferrals, logs why and saves the settings without them.
     /// Nothing else would save them: the poll changed them, not the user, so a restart would bring
     /// back what had ended.
@@ -1005,6 +1073,20 @@ sealed class ConnectionPoller
         }
 
         return pullRequestsDue;
+    }
+
+    /// <summary>
+    /// When the code scanning alerts are next polled, or null where they are not polled at all.
+    /// </summary>
+    DateTimeOffset? NextCodeAlerts(ProviderDescriptor descriptor)
+    {
+        if (!descriptor.ListsCodeAlerts ||
+            !host.State.Settings.ShowCodeAlerts)
+        {
+            return null;
+        }
+
+        return codeAlertsDue;
     }
 
     /// <summary>

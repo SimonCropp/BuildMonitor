@@ -6,8 +6,8 @@
 /// </para>
 /// </summary>
 record PullRequestListDto(
-    // Whether the tray polls pull requests at all, which the user turns on in its options under
-    // Pull requests. False, the list is empty for that reason alone.
+    // Whether the tray polls pull requests at all, which the user can turn off in its options.
+    // False, the list is empty for that reason alone.
     bool Watching,
     // Those waiting on the user's review first, then their own, those waiting on them first. Within
     // each, in the order the user chose in the tray's options: by Created, the review requests

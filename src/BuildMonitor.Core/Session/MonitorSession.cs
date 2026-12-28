@@ -1258,7 +1258,7 @@ static class MonitorSession
 
     /// <summary>
     /// Where the row at <paramref name="index"/> of <paramref name="previous"/> is in
-    /// <paramref name="rows"/>, by its pull request or its section, or -1 where it is gone.
+    /// <paramref name="rows"/>, by its pull request or alert or its section, or -1 where it is gone.
     /// </summary>
     static int IndexOf(ImmutableArray<PullRequestRow> rows, ImmutableArray<PullRequestRow> previous, int index)
     {
@@ -1272,9 +1272,9 @@ static class MonitorSession
         for (var candidate = 0; candidate < rows.Length; candidate++)
         {
             var other = rows[candidate];
-            if (row.PullRequest is { } pullRequest)
+            if (!row.IsHeader)
             {
-                if (string.Equals(other.PullRequest?.Url, pullRequest.Url, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(other.Url, row.Url, StringComparison.OrdinalIgnoreCase))
                 {
                     return candidate;
                 }
@@ -1282,7 +1282,7 @@ static class MonitorSession
                 continue;
             }
 
-            if (other is {PullRequest: null} &&
+            if (other.IsHeader &&
                 other.SameHeader(row))
             {
                 return candidate;
@@ -1343,8 +1343,8 @@ static class MonitorSession
         var rows = PullRequestProjection.Rows(next);
         for (var index = 0; index < rows.Length; index++)
         {
-            if (rows[index] is {PullRequest: null} header &&
-                header.SameHeader(row))
+            if (rows[index].IsHeader &&
+                rows[index].SameHeader(row))
             {
                 return SelectPullRequestRow(next, index);
             }
@@ -1383,7 +1383,11 @@ static class MonitorSession
         }
 
         var items = ImmutableArray.CreateBuilder<MenuItem>();
-        if (target.PullRequest is not { } pullRequest)
+        if (target.Alert is { } alert)
+        {
+            AddAlertItems(state, alert, target.Name, items);
+        }
+        else if (target.PullRequest is not { } pullRequest)
         {
             MenuItem toggle = new(target.Expanded ? "Collapse" : "Expand", CommandKind.ToggleGroup);
             // A header stands for its pull requests, open or closed, so its menu is theirs, as it
@@ -1436,6 +1440,34 @@ static class MonitorSession
     }
 
     /// <summary>
+    /// The context menu of a code scanning alert's row: what a pull request's offers, less what an
+    /// alert has no answer to. It cannot be deferred, since a deferral ends when someone moves what
+    /// was put off, and an alert only ever goes by being fixed or dismissed on GitHub.
+    /// </summary>
+    static void AddAlertItems(SessionState state, CodeAlert alert, string section, ImmutableArray<MenuItem>.Builder items)
+    {
+        items.Add(new("Open alert", CommandKind.OpenPullRequest));
+        items.Add(new("Open repo", CommandKind.OpenRepo));
+        items.Add(new("Copy alert URL", CommandKind.CopyBuildUrl));
+        if (AlertChips.Directory(state, alert) is not null)
+        {
+            items.Add(new("Open directory", CommandKind.OpenRepoDirectory));
+        }
+        else if (GitHubDesktop.CloneLink(state, alert) is not null)
+        {
+            items.Add(new("Clone in GitHub Desktop", CommandKind.CloneRepo));
+        }
+
+        items.Add(new($"Collapse {section}", CommandKind.ToggleGroup));
+        items.Add(new("Refresh", CommandKind.Refresh));
+        items.Add(new($"Exclude repo: {alert.RepoName}", CommandKind.ExcludeRepo));
+        if (RepoOrg(state, alert.ConnectionId, alert.RepoName) is { } org)
+        {
+            items.Add(new($"Exclude {org.Noun}: {org.Name}", CommandKind.ExcludeOrg));
+        }
+    }
+
+    /// <summary>
     /// The context menu of several pull requests picked out together, as <see cref="MarkedItems"/>
     /// is of several builds: each item acts on every one of them and says how many. What makes
     /// sense of one alone is left out: its prompt, which hands one pull request to an assistant,
@@ -1481,17 +1513,18 @@ static class MonitorSession
     }
 
     /// <summary>
-    /// The drop down of the chips a narrow pull request row had no room for, from the pull request
-    /// as it is now, as <see cref="OpenOverflow"/> is for a build's.
+    /// The drop down of the chips a narrow row of the pull request list had no room for, from the
+    /// pull request or alert as it is now, as <see cref="OpenOverflow"/> is for a build's.
     /// </summary>
     public static SessionState OpenPullRequestOverflow(SessionState state, int row, ChipKind from)
     {
-        if (PullRequestProjection.At(state, row) is not { } pullRequest)
+        var chips = PullRequestProjection.At(state, row) switch
         {
-            return state;
-        }
-
-        var items = RowChips.From(PullRequestChips.Of(state, pullRequest), from)
+            {PullRequest: { } pullRequest} => PullRequestChips.Of(state, pullRequest),
+            {Alert: { } alert} => AlertChips.Of(state, alert),
+            _ => []
+        };
+        var items = RowChips.From(chips, from)
             .Select(_ => new MenuItem(_.Label, RowChips.Command(_.Kind)))
             .ToImmutableArray();
         if (items.Length == 0)
@@ -1515,8 +1548,19 @@ static class MonitorSession
             PullRequestSection.Review => "To review",
             PullRequestSection.Yours => "Yours",
             PullRequestSection.Others => "Others",
+            PullRequestSection.Alerts => "Code scanning",
             _ => "Waiting on review"
         };
+
+    /// <summary>
+    /// "Exclude repo" on an alert's row. The one rule for builds, pull requests and alerts alike, so
+    /// all of the repository's go with it.
+    /// </summary>
+    public static SessionState ExcludeAlertRepo(SessionState state, CodeAlert alert) =>
+        Exclude(state, FilterTarget.Repo, alert.RepoName, $"{alert.RepoName} repo");
+
+    public static SessionState ExcludeAlertOrg(SessionState state, CodeAlert alert) =>
+        ExcludeRepoOrg(state, alert.ConnectionId, alert.RepoName);
 
     /// <summary>
     /// The context menu's "Exclude repo" on a pull request's row. The rule is the one a build's row
@@ -1549,9 +1593,12 @@ static class MonitorSession
         return ExcludePullRequestOrg(state, pullRequests[0]);
     }
 
-    public static SessionState ExcludePullRequestOrg(SessionState state, PullRequest pullRequest)
+    public static SessionState ExcludePullRequestOrg(SessionState state, PullRequest pullRequest) =>
+        ExcludeRepoOrg(state, pullRequest.ConnectionId, pullRequest.RepoName);
+
+    static SessionState ExcludeRepoOrg(SessionState state, string connectionId, string repoName)
     {
-        if (PullRequestOrg(state, pullRequest) is not { } org)
+        if (RepoOrg(state, connectionId, repoName) is not { } org)
         {
             return state;
         }
@@ -1559,10 +1606,6 @@ static class MonitorSession
         return Exclude(state, FilterTarget.Org, org.Name, $"{org.Name} {org.Noun}");
     }
 
-    /// <summary>
-    /// The org the pull request's repository sits under, in its service's word, as
-    /// <see cref="Org"/> finds a build's.
-    /// </summary>
     /// <summary>
     /// The org every one of the pull requests sits under, as <see cref="SharedOrg"/> finds the
     /// builds'.
@@ -1578,10 +1621,17 @@ static class MonitorSession
         return (first.Noun, name);
     }
 
-    static (string Noun, string Name)? PullRequestOrg(SessionState state, PullRequest pullRequest)
+    static (string Noun, string Name)? PullRequestOrg(SessionState state, PullRequest pullRequest) =>
+        RepoOrg(state, pullRequest.ConnectionId, pullRequest.RepoName);
+
+    /// <summary>
+    /// The org a pull request's or an alert's repository sits under, in its service's word, as
+    /// <see cref="Org"/> finds a build's.
+    /// </summary>
+    static (string Noun, string Name)? RepoOrg(SessionState state, string connectionId, string repoName)
     {
-        if (ProviderDescriptors.OrgNoun(state.Connection(pullRequest.ConnectionId)?.Connection.ProviderId) is not { } noun ||
-            OrgName.Of(pullRequest.RepoName) is not { } name)
+        if (ProviderDescriptors.OrgNoun(state.Connection(connectionId)?.Connection.ProviderId) is not { } noun ||
+            OrgName.Of(repoName) is not { } name)
         {
             return null;
         }
@@ -1621,6 +1671,7 @@ static class MonitorSession
         values[FormFields.ShowPullRequests] = Flag(settings.ShowPullRequests);
         values[FormFields.ShowOtherPullRequests] = Flag(settings.ShowOtherPullRequests);
         values[FormFields.PullRequestOrder] = settings.PullRequestOrder.ToString();
+        values[FormFields.ShowCodeAlerts] = Flag(settings.ShowCodeAlerts);
         values[FormFields.Theme] = settings.Theme.ToString();
         values[FormFields.PollInterval] = settings.PollIntervalSeconds.ToString();
         values[FormFields.RunningPollInterval] = settings.RunningPollIntervalSeconds.ToString();
@@ -2573,7 +2624,9 @@ static class MonitorSession
             // All of them while the option is off, so turning it on again starts from a poll
             // rather than from what was polled before.
             PullRequests = settings.ShowPullRequests ? [.. state.PullRequests.Where(_ => ids.Contains(_.ConnectionId))] : [],
-            PullRequestPolls = settings.ShowPullRequests ? state.PullRequestPolls.RemoveRange(state.PullRequestPolls.Keys.Where(_ => !ids.Contains(_))) : state.PullRequestPolls.Clear()
+            PullRequestPolls = settings.ShowPullRequests ? state.PullRequestPolls.RemoveRange(state.PullRequestPolls.Keys.Where(_ => !ids.Contains(_))) : state.PullRequestPolls.Clear(),
+            CodeAlerts = settings.ShowCodeAlerts ? [.. state.CodeAlerts.Where(_ => ids.Contains(_.ConnectionId))] : [],
+            CodeAlertPolls = settings.ShowCodeAlerts ? state.CodeAlertPolls.RemoveRange(state.CodeAlertPolls.Keys.Where(_ => !ids.Contains(_))) : state.CodeAlertPolls.Clear()
         });
         // A menu on a list that is no longer shown would hang over the other one.
         if (applied.Menu is {Pane: Pane.PullRequests} &&
@@ -3095,6 +3148,63 @@ static class MonitorSession
         return state with
         {
             PullRequestPolls = state.PullRequestPolls.SetItem(connectionId, new(error))
+        };
+    }
+
+    /// <summary>
+    /// A connection's code scanning alerts as its poll found them, in place of those it found
+    /// before, by the rules <see cref="ApplyPullRequests"/> has: one another connection lists is
+    /// left to it, the same state comes back where nothing changed, and a poll that lands after the
+    /// option was turned off is dropped.
+    /// </summary>
+    public static SessionState ApplyCodeAlerts(SessionState state, string connectionId, IReadOnlyList<CodeAlert> alerts)
+    {
+        if (!state.Settings.ShowCodeAlerts ||
+            state.Connection(connectionId) is null)
+        {
+            return state;
+        }
+
+        var others = state.CodeAlerts
+            .Where(_ => _.ConnectionId != connectionId)
+            .ToList();
+        var listed = others
+            .Select(_ => _.Url)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var own = alerts
+            .Where(_ => listed.Add(_.Url))
+            .ToList();
+        if (state.CodeAlertPolls.GetValueOrDefault(connectionId) is {Error: null} &&
+            own.SequenceEqual(state.CodeAlerts.Where(_ => _.ConnectionId == connectionId)))
+        {
+            return state;
+        }
+
+        return FollowPullRequests(
+            state,
+            state with
+            {
+                CodeAlerts = [.. others, .. own],
+                CodeAlertPolls = state.CodeAlertPolls.SetItem(connectionId, new(null))
+            });
+    }
+
+    /// <summary>
+    /// A connection's poll for alerts failed. Its alerts stay as the last poll found them, and the
+    /// error says they may be stale.
+    /// </summary>
+    public static SessionState CodeAlertsFailed(SessionState state, string connectionId, string error)
+    {
+        if (!state.Settings.ShowCodeAlerts ||
+            state.Connection(connectionId) is null ||
+            state.CodeAlertPolls.GetValueOrDefault(connectionId)?.Error == error)
+        {
+            return state;
+        }
+
+        return state with
+        {
+            CodeAlertPolls = state.CodeAlertPolls.SetItem(connectionId, new(error))
         };
     }
 

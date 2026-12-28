@@ -113,6 +113,12 @@ public class MonitorFormTests
     public Task PullRequestsLight() =>
         Capture(PullRequestFixtures.OnPullRequests(Fixtures.WithLocalRepos()), Theme.Light);
 
+    // The code scanning section under the pull requests: a severe alert's square red and the rest
+    // grey, the severity in words, and the folder chip on the one checked out.
+    [Test]
+    public Task CodeAlerts() =>
+        Capture(CodeAlertFixtures.OnPullRequests(Fixtures.WithLocalRepos()));
+
     // Wide enough for both lists side by side, each tab over its own.
     [Test]
     public Task Split() =>

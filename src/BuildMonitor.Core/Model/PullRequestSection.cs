@@ -12,5 +12,7 @@ enum PullRequestSection
     // The user's own, waiting only on a review still to come.
     Waiting,
     // Someone else's, in a repository the builds list watches: under a header for each repository.
-    Others
+    Others,
+    // Not a pull request at all but a code scanning alert, which waits on the user as one does.
+    Alerts
 }

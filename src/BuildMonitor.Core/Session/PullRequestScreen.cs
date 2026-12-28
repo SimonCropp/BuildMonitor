@@ -2,7 +2,8 @@
 /// The pull request list as a <see cref="BuildsPage"/>, and the tabs over the two lists. A pull
 /// request's row is composed as a build's is, into a <see cref="BuildRow"/>, so every head draws
 /// the second list with the code that draws the first: its columns, marks, links, chips, hovers,
-/// menu and scroll bar. What each cell holds is decided here, so no head reads a pull request.
+/// menu and scroll bar. What each cell holds is decided here, so no head reads a pull request. The
+/// code scanning alerts under them are composed by <see cref="AlertRows"/>.
 /// </summary>
 static class PullRequestScreen
 {
@@ -11,6 +12,8 @@ static class PullRequestScreen
     /// against both lists, and each list's rows say different things.
     /// </summary>
     const string searchTooltip = "Filter by repository, number, title, author or branch";
+
+    const string alertsSearchTooltip = "Filter by repository, number, title, author or branch, or an alert's rule or file";
 
     /// <summary>
     /// The list, sliced to the visible rows. <paramref name="hidden"/> leaves the rows out, as the
@@ -21,10 +24,12 @@ static class PullRequestScreen
     public static BuildsPage Page(SessionState state, DateTimeOffset now, ImmutableArray<PullRequest> marked, bool hidden)
     {
         var shown = PullRequestList.Shown(state);
-        var header = Header(state, shown);
+        var alerts = AlertList.Shown(state);
+        var header = Header(state, shown, alerts.Length);
+        var filterTooltip = alerts.IsEmpty ? searchTooltip : alertsSearchTooltip;
         if (hidden)
         {
-            return new(header, [], 0, 0, -1, 0, 0, [], [], [], false, state.Search, searchTooltip, "");
+            return new(header, [], 0, 0, -1, 0, 0, [], [], [], false, state.Search, filterTooltip, "");
         }
 
         var rows = PullRequestProjection.Rows(state);
@@ -58,9 +63,12 @@ static class PullRequestScreen
             : -1;
         var loading = Loading(state, rows.Length);
         var names = shown
-            .Select(_ => BuildExtensions.ShortRepoName(_.RepoName))
+            .Select(_ => _.RepoName)
+            .Concat(alerts.Select(_ => _.RepoName))
+            .Select(BuildExtensions.ShortRepoName)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        var headers = rows.Where(_ => _.IsHeader).ToList();
         var marks = shown
             .Select(ReviewMarks.Of)
             .Where(_ => _.Length > 0)
@@ -74,22 +82,24 @@ static class PullRequestScreen
             shown.Count(_ => _.Checks == PullRequestChecks.Failing),
             shown.Count(_ => _.Checks == PullRequestChecks.Pending),
             names,
-            [.. rows.Where(_ => _.PullRequest is null).Select(_ => _.Name)],
+            [.. headers.Select(_ => _.Name)],
             [
                 .. shown
                     .Select(DetailText)
-                    .Concat(rows.Where(_ => _.PullRequest is null).Select(_ => SectionDetail(_.Count)))
+                    .Concat(alerts.Select(AlertRows.DetailText))
+                    .Concat(headers.Select(SectionDetail))
                     .Distinct(StringComparer.Ordinal)
             ],
             loading,
             state.Search,
-            searchTooltip,
-            Empty(state, shown, rows.Length, loading),
+            filterTooltip,
+            Empty(state, shown, !alerts.IsEmpty, rows.Length, loading),
             authors.Values.Distinct().ToList(),
             MemberNames: names,
             MarkedGroupNames: [],
             MarkedDetails: [],
-            NameMarks: shown.Any(_ => RepoHosts.MarkOf(_.RepoUrl).Length > 0),
+            NameMarks: shown.Any(_ => RepoHosts.MarkOf(_.RepoUrl).Length > 0) ||
+                       alerts.Any(_ => RepoHosts.MarkOf(_.RepoUrl).Length > 0),
             DetailMarks: marks.Count > 0,
             Providers: marks.Count > 0);
     }
@@ -100,27 +110,44 @@ static class PullRequestScreen
     /// a reviewer. The last is left out at none, as the builds' header leaves out none failing. All
     /// of them rather than those a filter leaves, as the builds' header counts every pipeline.
     /// Before the first answer it says so, since "0 to review" then claimed a quiet morning the poll
-    /// had not yet looked for. Others' last, and left out at none, as waiting is.
+    /// had not yet looked for. Others' and the alerts last, and left out at none, as those in review
+    /// are. With pull requests turned off it is the alerts alone, since "0 to review" would then be
+    /// of a list nobody asked for.
+    /// <para>
+    /// "In review" rather than "waiting": beside a tab called "Waiting on you", a count of those
+    /// waiting on somebody else read as the opposite of what it was.
+    /// </para>
     /// </summary>
-    static string Header(SessionState state, ImmutableArray<PullRequest> shown)
+    static string Header(SessionState state, ImmutableArray<PullRequest> shown, int alerts)
     {
+        var found = ScreenBuilder.Plural(alerts, "alert");
+        if (!state.Settings.ShowPullRequests)
+        {
+            return found;
+        }
+
         if (Loading(state, shown.Length))
         {
             return "loading";
         }
 
         var review = shown.Count(_ => _.Role == PullRequestRole.Review);
-        var waiting = shown.Count(PullRequestList.WaitsOnReview);
+        var inReview = shown.Count(PullRequestList.WaitsOnReview);
         var others = shown.Count(_ => _.Role == PullRequestRole.Other);
-        var header = $"{review} to review, {shown.Length - review - waiting - others} yours";
-        if (waiting > 0)
+        var header = $"{review} to review, {shown.Length - review - inReview - others} yours";
+        if (inReview > 0)
         {
-            header = $"{header}, {waiting} waiting";
+            header = $"{header}, {inReview} in review";
         }
 
         if (others > 0)
         {
             header = $"{header}, {others} others";
+        }
+
+        if (alerts > 0)
+        {
+            header = $"{header}, {found}";
         }
 
         return header;
@@ -133,6 +160,7 @@ static class PullRequestScreen
     /// </summary>
     static bool Loading(SessionState state, int rows) =>
         rows == 0 &&
+        state.Settings.ShowPullRequests &&
         state.Connections.Any(_ => ProviderDescriptors.Get(_.Connection.ProviderId).ListsPullRequests &&
                                    !state.PullRequestPolls.ContainsKey(_.Connection.Id) &&
                                    _.Health is ConnectionHealth.Unpolled or ConnectionHealth.Polling or ConnectionHealth.Ok);
@@ -142,7 +170,8 @@ static class PullRequestScreen
     /// matching the filter, or nothing waiting. An empty list is the answer this list exists to
     /// give, so it is only said where every connection that lists pull requests has answered.
     /// </summary>
-    static string Empty(SessionState state, ImmutableArray<PullRequest> shown, int rows, bool loading)
+    /// <param name="alerts">Whether there are any alerts, shown or left out by the filter box.</param>
+    static string Empty(SessionState state, ImmutableArray<PullRequest> shown, bool alerts, int rows, bool loading)
     {
         if (rows > 0)
         {
@@ -155,6 +184,12 @@ static class PullRequestScreen
         }
 
         var search = state.Search.Trim();
+        if (search.Length > 0 &&
+            alerts)
+        {
+            return $"Nothing matches \"{search}\"";
+        }
+
         if (search.Length > 0 &&
             shown.Length > 0)
         {
@@ -202,6 +237,11 @@ static class PullRequestScreen
 
     static BuildRow Compose(SessionState state, PullRequestRow row, bool selected, DateTimeOffset now, IReadOnlyDictionary<string, string> authors)
     {
+        if (row.Alert is { } alert)
+        {
+            return AlertRows.Compose(state, alert, selected, now);
+        }
+
         if (row.PullRequest is not { } pullRequest)
         {
             return ComposeSection(row, selected, state.Settings.PullRequestOrder);
@@ -248,7 +288,7 @@ static class PullRequestScreen
             ChipKind.None,
             "",
             ChipKind.None,
-            [new(SectionDetail(row.Count))],
+            [new(SectionDetail(row))],
             "",
             ChipKind.None,
             "",
@@ -277,12 +317,20 @@ static class PullRequestScreen
         {
             PullRequestSection.Review => "Pull requests waiting on your review, the longest waiting first",
             PullRequestSection.Yours => "Your open pull requests where the next move is yours, those sent back, failing or in conflict first",
+            PullRequestSection.Alerts => "Open code scanning alerts on the default branch of the repos you watch, the most severe first",
             _ => "Your open pull requests waiting on a review, with nothing for you to do until it comes"
         };
     }
 
-    static string SectionDetail(int count) =>
-        count == 1 ? "1 pull request" : $"{count} pull requests";
+    static string SectionDetail(PullRequestRow header)
+    {
+        if (header.Section == PullRequestSection.Alerts)
+        {
+            return AlertRows.SectionDetail(header.Count);
+        }
+
+        return ScreenBuilder.Plural(header.Count, "pull request");
+    }
 
     /// <summary>
     /// The number and the title, which is how GitHub's own lists name a pull request, a draft's
@@ -396,24 +444,46 @@ static class PullRequestScreen
     }
 
     /// <summary>
+    /// What the second list is called, on its tab and in the tray's menu: by what puts a row in it
+    /// rather than by what the rows are, since they are not all pull requests.
+    /// </summary>
+    public const string Title = "Waiting on you";
+
+    /// <summary>
     /// The tabs over the two lists, the builds first.
     /// </summary>
     public static PaneLayout Layout(SessionState state, PaneArrangement arrangement, BuildsPage builds, BuildsPage pullRequests)
     {
-        var shown = PullRequestList.Shown(state);
-        var waiting = shown.Any(PullRequestList.WaitsOnUser);
-        var tooltip = "Pull requests waiting on your review, and your own";
-        if (state.Settings.ShowOtherPullRequests)
-        {
-            tooltip = "Pull requests waiting on your review, your own, and others' in the repos you watch";
-        }
-
+        var alerts = AlertList.Shown(state);
+        var waiting = PullRequestList.Shown(state).Any(PullRequestList.WaitsOnUser) ||
+                      alerts.Any(AlertList.Severe);
         return new(
             arrangement,
             state.ActivePane,
             [
                 new(Pane.Builds, "Builds", builds.Header, builds.FailingCount > 0, "The builds of every connection"),
-                new(Pane.PullRequests, "Pull requests", pullRequests.Header, waiting, tooltip)
+                new(Pane.PullRequests, Title, pullRequests.Header, waiting, LayoutTooltip(state.Settings, !alerts.IsEmpty))
             ]);
+    }
+
+    static string LayoutTooltip(Settings settings, bool alerts)
+    {
+        const string found = "code scanning alerts";
+        if (!settings.ShowPullRequests)
+        {
+            return "Open code scanning alerts in the repos you watch";
+        }
+
+        if (settings.ShowOtherPullRequests)
+        {
+            const string others = "others' in the repos you watch";
+            return alerts
+                ? $"Pull requests waiting on your review, your own, {others}, and {found}"
+                : $"Pull requests waiting on your review, your own, and {others}";
+        }
+
+        return alerts
+            ? $"Pull requests waiting on your review, your own, and {found}"
+            : "Pull requests waiting on your review, and your own";
     }
 }

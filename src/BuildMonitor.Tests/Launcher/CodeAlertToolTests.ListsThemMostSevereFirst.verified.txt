@@ -1,0 +1,59 @@
+﻿{
+  Watching: true,
+  Alerts: [
+    {
+      Severity: High,
+      Connection: GitHub,
+      Repo: SimonCropp/BuildMonitor,
+      Number: 7,
+      Rule: cs/sql-injection,
+      Title: SQL query built from user-controlled sources,
+      Tool: CodeQL,
+      Url: https://github.com/SimonCropp/BuildMonitor/security/code-scanning/7,
+      Created: DateTimeOffset_1,
+      Message: This query depends on this ASP.NET Core MVC action method parameter.,
+      File: src/Store/Query.cs,
+      Line: 42
+    },
+    {
+      Severity: Medium,
+      Connection: GitHub,
+      Repo: VerifyTests/DiffEngine,
+      Number: 3,
+      Rule: actions/missing-workflow-permissions,
+      Title: Workflow does not contain permissions,
+      Tool: CodeQL,
+      Url: https://github.com/VerifyTests/DiffEngine/security/code-scanning/3,
+      Created: DateTimeOffset_2,
+      Message: Actions job or workflow does not limit the permissions of the GITHUB_TOKEN.,
+      File: .github/workflows/on-tag-do-release.yml,
+      Line: 8,
+      Directory: /code/DiffEngine
+    },
+    {
+      Severity: Warning,
+      Connection: GitHub,
+      Repo: VerifyTests/Verify,
+      Number: 9,
+      Rule: cs/useless-assignment-to-local,
+      Title: Useless assignment to local variable,
+      Tool: CodeQL,
+      Url: https://github.com/VerifyTests/Verify/security/code-scanning/9,
+      Created: DateTimeOffset_3,
+      Message: This assignment to text is useless, since its value is never read.,
+      File: src/Verify/Scrubber.cs,
+      Line: 117
+    },
+    {
+      Severity: Unrated,
+      Connection: GitHub,
+      Repo: SimonCropp/Polyfill,
+      Number: 12,
+      Rule: ,
+      Title: Unpinned base image,
+      Tool: Scorecard,
+      Url: https://github.com/SimonCropp/Polyfill/security/code-scanning/12,
+      Created: DateTimeOffset_4
+    }
+  ]
+}

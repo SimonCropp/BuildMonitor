@@ -13,6 +13,7 @@ static class FormFields
     public const string ShowPullRequests = "showPullRequests";
     public const string ShowOtherPullRequests = "showOtherPullRequests";
     public const string PullRequestOrder = "pullRequestOrder";
+    public const string ShowCodeAlerts = "showCodeAlerts";
     public const string RunAtStartup = "runAtStartup";
     public const string ShowWindowAtStart = "showWindowAtStart";
     public const string ShowOtherBranches = "showOtherBranches";

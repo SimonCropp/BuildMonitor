@@ -29,6 +29,7 @@
     ProbeInterval: 00:01:00,
     HostsRepositories: false,
     ListsPullRequests: false,
+    ListsCodeAlerts: false,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/appveyor.md
   },
   {
@@ -78,6 +79,7 @@
     SignInNote: Work or school accounts only. Microsoft refuses a personal account's address; use a token.,
     HostsRepositories: true,
     ListsPullRequests: true,
+    ListsCodeAlerts: false,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/azure-devops.md
   },
   {
@@ -120,6 +122,7 @@
     ActionPermission: write:pipeline:bitbucket,
     HostsRepositories: true,
     ListsPullRequests: false,
+    ListsCodeAlerts: false,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/bitbucket.md
   },
   {
@@ -147,7 +150,7 @@
     HasQueuePriority: false,
     OrgNoun: org,
     CustomClientId: false,
-    TokenNote: A fine grained token needs Actions read and write and Metadata read, and Pull requests and Contents read to tell when a failed branch is gone; a classic token needs the repo scope.,
+    TokenNote: A fine grained token needs Actions read and write and Metadata read, Pull requests and Contents read to tell when a failed branch is gone, and Code scanning alerts read to list what code scanning found; a classic token needs the repo scope.,
     FetchUnit: Repository,
     FetchConcurrency: 8,
     Quota: {
@@ -161,6 +164,7 @@
     ActionPermission: Actions read and write, or the repo scope on a classic token,
     HostsRepositories: true,
     ListsPullRequests: true,
+    ListsCodeAlerts: true,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/github.md
   },
   {
@@ -196,6 +200,7 @@
     SignInScheme: Bearer,
     HostsRepositories: true,
     ListsPullRequests: false,
+    ListsCodeAlerts: false,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/gitlab.md
   },
   {
@@ -218,6 +223,7 @@
     IdleCap: 00:30:00,
     HostsRepositories: false,
     ListsPullRequests: false,
+    ListsCodeAlerts: false,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/gocd.md
   },
   {
@@ -243,6 +249,7 @@
     ProbeInterval: 00:01:00,
     HostsRepositories: false,
     ListsPullRequests: false,
+    ListsCodeAlerts: false,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/jenkins.md
   },
   {
@@ -274,6 +281,7 @@
     ActionPermission: the TaskCancel permission in the space,
     HostsRepositories: false,
     ListsPullRequests: false,
+    ListsCodeAlerts: false,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/octopus.md
   },
   {
@@ -305,6 +313,7 @@
     IdleCap: 00:30:00,
     HostsRepositories: false,
     ListsPullRequests: false,
+    ListsCodeAlerts: false,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/teamcity.md
   },
   {
@@ -330,6 +339,7 @@
     ProbeInterval: 00:01:00,
     HostsRepositories: false,
     ListsPullRequests: false,
+    ListsCodeAlerts: false,
     DocsUrl: https://github.com/SimonCropp/BuildMonitor/blob/main/docs/providers/travis.md
   }
 ]

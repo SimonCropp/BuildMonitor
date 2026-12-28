@@ -126,7 +126,7 @@ public class PaneScreenTests
             .Snapshot(
                 """
                 +----------------------------------------------------------------------------------------------------------------------+
-                | [Builds: 6 pipelines, 1 failing, 4 running] [*Pull requests: 2 to review, 3 yours, 2 waiting*] Filter: [           > |
+                | [Builds: 6 pipelines, 1 failing, 4 running] [*Waiting on you: 2 to review, 3 yours, 2 in review*] Filter: [        > |
                 +----------------------------------------------------------------------------------------------------------------------+
                 |   +     DiffEngine        conflict #640 Tray rewrite                                5d                               |
                 |         BuildMonitor      draft    #171 Draft: Pull request pane                    1h                               |
@@ -137,7 +137,7 @@ public class PaneScreenTests
                 +----------------------------------------------------------------------------------------------------------------------+
                 tray: Failed "BuildMonitor: Verify failing, 4 running, 2 reviews requested"
                   Open
-                  Pull requests
+                  Waiting on you
                   Refresh
                   Connections
                   Options

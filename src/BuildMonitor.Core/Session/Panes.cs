@@ -19,12 +19,14 @@ static class Panes
     /// <summary>
     /// The page holds the builds alone unless pull requests are watched and some connection can list
     /// them, so a user of a service that cannot sees the page as it always was, with no tab leading
-    /// to a list that can never fill.
+    /// to a list that can never fill. With pull requests turned off, the list is there only while
+    /// there is an alert in it: someone who turned them off did so to be rid of the tab, and an
+    /// alert is worth it back where an empty list is not.
     /// </summary>
     public static PaneArrangement Arrangement(SessionState state)
     {
-        if (!state.Settings.ShowPullRequests ||
-            !state.Connections.Any(_ => ProviderDescriptors.Get(_.Connection.ProviderId).ListsPullRequests))
+        if (!ListsPullRequests(state) &&
+            AlertList.Shown(state).IsEmpty)
         {
             return PaneArrangement.Single;
         }
@@ -36,6 +38,10 @@ static class Panes
 
         return PaneArrangement.Tabs;
     }
+
+    static bool ListsPullRequests(SessionState state) =>
+        state.Settings.ShowPullRequests &&
+        state.Connections.Any(_ => ProviderDescriptors.Get(_.Connection.ProviderId).ListsPullRequests);
 
     /// <summary>
     /// How many of <paramref name="width"/> columns the builds take in a split window, the rest less

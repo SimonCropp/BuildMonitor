@@ -34,6 +34,8 @@ sealed class MessageHandler(SessionHost host, Poller poller, Action<string> open
                 return Response.Success(Snapshot.Deferred(state, now), context.ListBuildDto);
             case Verb.PullRequests:
                 return Response.Success(Snapshot.PullRequests(state), context.PullRequestListDto);
+            case Verb.CodeAlerts:
+                return Response.Success(Snapshot.CodeAlerts(state), context.CodeAlertListDto);
             case Verb.PullRequestComments:
             {
                 // Said apart from one it does not hold, since only the user can turn them on.

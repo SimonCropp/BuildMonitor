@@ -1,5 +1,5 @@
 ﻿+----------------------------------------------------------------------------------------------------------------------+
-| [Builds: 6 pipelines, 1 failing, 4 running] [*Pull requests: 2 to review, 3 yours, 2 waiting*] Filter: [           > |
+| [Builds: 6 pipelines, 1 failing, 4 running] [*Waiting on you: 2 to review, 3 yours, 2 in review*] Filter: [        > |
 +----------------------------------------------------------------------------------------------------------------------+
 |     [-] To review                  2 pull requests                                                                   |
 |   >     Polyfill          review   #301 Add Lock polyfill                           1d   octocat                     |
@@ -30,7 +30,7 @@
 +----------------------------------------------------------------------------------------------------------------------+
 tray: Failed "BuildMonitor: Verify failing, 4 running, 2 reviews requested"
   Open
-  Pull requests
+  Waiting on you
   Refresh
   Connections
   Options

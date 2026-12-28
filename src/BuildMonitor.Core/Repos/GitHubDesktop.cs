@@ -93,6 +93,12 @@ static class GitHubDesktop
         CloneLink(state.GitHubDesktop, state.ScannedCodeDirectory, CloneUrl(pullRequest), LocalRepos.Find(state.LocalRepos, pullRequest));
 
     /// <summary>
+    /// The same rule for the repository a code scanning alert is in.
+    /// </summary>
+    public static string? CloneLink(SessionState state, CodeAlert alert) =>
+        CloneLink(state.GitHubDesktop, state.ScannedCodeDirectory, alert.RepoUrl, LocalRepos.Find(state.LocalRepos, alert.RepoName));
+
+    /// <summary>
     /// What a clone of <paramref name="pullRequest"/> is of: the fork its branch is in, where it
     /// is from one, and otherwise the repository it merges into. The fork is where the branch is
     /// pushed, so a clone of the repository it merges into has nothing of the branch to check out

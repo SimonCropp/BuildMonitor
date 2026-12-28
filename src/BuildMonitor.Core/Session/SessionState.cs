@@ -107,6 +107,19 @@ record SessionState(
     public ImmutableDictionary<string, PullRequestPoll> PullRequestPolls { get; init; } = ImmutableDictionary<string, PullRequestPoll>.Empty;
 
     /// <summary>
+    /// The open code scanning alerts of the repositories watched, from every connection that lists
+    /// them, each once however many connections list it. Kept as <see cref="PullRequests"/> are, and
+    /// for the same reasons: apart from the connections, only in memory, and with the filters not
+    /// applied, which <see cref="AlertList.Shown"/> does.
+    /// </summary>
+    public ImmutableArray<CodeAlert> CodeAlerts { get; init; } = [];
+
+    /// <summary>
+    /// How each connection's last poll for alerts went, by connection id.
+    /// </summary>
+    public ImmutableDictionary<string, CodeAlertPoll> CodeAlertPolls { get; init; } = ImmutableDictionary<string, CodeAlertPoll>.Empty;
+
+    /// <summary>
     /// The list shown behind the tabs, or the one the keyboard goes to side by side. Kept when the
     /// page holds the builds alone, so widening and narrowing the window, or turning pull requests
     /// off and on, comes back to the list that was being read. What it means this frame is
@@ -123,8 +136,9 @@ record SessionState(
     /// <summary>
     /// The pull request sections closed from their row. Open is the default for the two that hold
     /// what is waiting on the user, which is the reason to look; the user's own that wait only on a
-    /// review start closed, as a group of passing builds does, having nothing for them to do. Only
-    /// ever in memory, as the pull requests are.
+    /// review start closed, as a group of passing builds does, having nothing for them to do. The
+    /// alerts start open, being the user's to see to and there only when there are any. Only ever in
+    /// memory, as the pull requests are.
     /// </summary>
     public ImmutableHashSet<PullRequestSection> ClosedSections { get; init; } = [PullRequestSection.Waiting];
 

@@ -6,6 +6,7 @@
   NotifyOnFailure: true,
   ShowPullRequests: false,
   ShowOtherPullRequests: true,
+  ShowCodeAlerts: true,
   PollIntervalSeconds: 45,
   RunningPollIntervalSeconds: 10,
   HistoryDays: 30,

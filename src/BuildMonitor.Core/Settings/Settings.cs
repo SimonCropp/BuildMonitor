@@ -38,6 +38,15 @@ record Settings
     /// </summary>
     public PullRequestOrder PullRequestOrder { get; init; }
 
+    /// <summary>
+    /// Polls what code scanning, such as CodeQL, found on the default branch of the repositories the
+    /// builds list watches, from every connection whose service lists it, and shows it under the
+    /// pull requests, or alone where those are off. On by default: the scan's own run passes
+    /// whatever it finds, so nothing else here would ever say, and a repository with none adds
+    /// nothing to the window.
+    /// </summary>
+    public bool ShowCodeAlerts { get; init; } = true;
+
     public Theme Theme { get; init; }
     public int PollIntervalSeconds { get; init; } = 30;
     public int RunningPollIntervalSeconds { get; init; } = 10;

@@ -10,4 +10,5 @@
 [JsonSerializable(typeof(GitHubBranch))]
 [JsonSerializable(typeof(List<GitHubRef>))]
 [JsonSerializable(typeof(GitHubSearch))]
+[JsonSerializable(typeof(List<GitHubAlert>))]
 partial class GitHubContext : JsonSerializerContext;

@@ -53,6 +53,7 @@ static class OptionsDraft
             ShowPullRequests = form.Flag(FormFields.ShowPullRequests),
             ShowOtherPullRequests = form.Flag(FormFields.ShowOtherPullRequests),
             PullRequestOrder = Enum.TryParse<PullRequestOrder>(form.Value(FormFields.PullRequestOrder), out var order) ? order : current.PullRequestOrder,
+            ShowCodeAlerts = form.Flag(FormFields.ShowCodeAlerts),
             Theme = Enum.TryParse<Theme>(form.Value(FormFields.Theme), out var theme) ? theme : current.Theme,
             PollIntervalSeconds = poll,
             RunningPollIntervalSeconds = running,

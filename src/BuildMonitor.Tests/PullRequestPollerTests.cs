@@ -38,7 +38,8 @@ public class PullRequestPollerTests
         var settings = new Settings
         {
             Connections = [Fixtures.GitHub],
-            ShowPullRequests = watching
+            ShowPullRequests = watching,
+            ShowCodeAlerts = false
         };
         var host = new SessionHost(SessionState.Start(settings));
         var secrets = new MemorySecretStore();

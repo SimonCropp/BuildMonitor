@@ -110,7 +110,7 @@ static class ProviderDescriptors
         HasPullRequests: true,
         HasArtifacts: true,
         OrgNoun: "org",
-        TokenNote: "A fine grained token needs Actions read and write and Metadata read, and Pull requests and Contents read to tell when a failed branch is gone; a classic token needs the repo scope.",
+        TokenNote: "A fine grained token needs Actions read and write and Metadata read, Pull requests and Contents read to tell when a failed branch is gone, and Code scanning alerts read to list what code scanning found; a classic token needs the repo scope.",
         FetchUnit: FetchUnit.Repository,
         FetchConcurrency: Concurrently.Limit,
         // Half the secondary limit of 900 points a minute, which counts a 304 like any GET.
@@ -121,7 +121,8 @@ static class ProviderDescriptors
         IdleCap: TimeSpan.FromMinutes(30),
         ActionPermission: "Actions read and write, or the repo scope on a classic token",
         HostsRepositories: true,
-        ListsPullRequests: true);
+        ListsPullRequests: true,
+        ListsCodeAlerts: true);
 
     public static readonly ProviderDescriptor AzureDevOps = new(
         Id: "azure-devops",

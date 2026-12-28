@@ -13,10 +13,11 @@
 | Group passing builds by prefix: [                                        ] (Comma separated, eg TheProject)          |
 | [ ] Group passing builds by organisation                                                                             |
 | Recent passes kept out of groups: [0     ] (0 groups every pass.)                                                    |
-| Pull requests                                                                                                        |
+| Pull requests and code scanning                                                                                      |
 | [ ] Show pull requests                                                                                               |
 | [x] Show others' pull requests in watched repos                                                                      |
 | Order pull requests by: <Created>                                                                                    |
+| [x] Show code scanning alerts in watched repos                                                                       |
 | Polling                                                                                                              |
 | Poll interval (seconds): [1     ]                                                                                    |
 | Error: The poll interval must be between 5 and 3600 seconds.                                                         |

@@ -1098,7 +1098,10 @@ static class ScreenBuilder
         // since the list keeps what the last search found.
         .. state.Connections
             .Where(_ => state.PullRequestPolls.GetValueOrDefault(_.Connection.Id)?.Error is not null)
-            .Select(_ => $"{_.Connection.Name} pull requests: {state.PullRequestPolls[_.Connection.Id].Error}")
+            .Select(_ => $"{_.Connection.Name} pull requests: {state.PullRequestPolls[_.Connection.Id].Error}"),
+        .. state.Connections
+            .Where(_ => state.CodeAlertPolls.GetValueOrDefault(_.Connection.Id)?.Error is not null)
+            .Select(_ => $"{_.Connection.Name} code scanning: {state.CodeAlertPolls[_.Connection.Id].Error}")
     ];
 
     /// <summary>
@@ -1588,12 +1591,13 @@ static class ScreenBuilder
             new(FormFields.GroupPrefixes, FieldKind.Text, "Group passing builds by prefix", form.Value(FormFields.GroupPrefixes), Hint: "Comma separated, eg TheProject"),
             new(FormFields.GroupByOrg, FieldKind.Checkbox, "Group passing builds by organisation", form.Value(FormFields.GroupByOrg)),
             new(FormFields.RecentPasses, FieldKind.Number, "Recent passes kept out of groups", form.Value(FormFields.RecentPasses), Note: "0 groups every pass."),
-            Heading(FormFields.PullRequestsHeading, "Pull requests"),
+            Heading(FormFields.PullRequestsHeading, "Pull requests and code scanning"),
             // Which service in the label, since no head draws a checkbox's note: someone watching only
             // another service would otherwise tick it and wait for a tab that never comes.
             new(FormFields.ShowPullRequests, FieldKind.Checkbox, "Show pull requests", form.Value(FormFields.ShowPullRequests)),
             new(FormFields.ShowOtherPullRequests, FieldKind.Checkbox, "Show others' pull requests in watched repos", form.Value(FormFields.ShowOtherPullRequests)),
             new(FormFields.PullRequestOrder, FieldKind.Select, "Order pull requests by", form.Value(FormFields.PullRequestOrder), Options: Enum.GetNames<PullRequestOrder>()),
+            new(FormFields.ShowCodeAlerts, FieldKind.Checkbox, "Show code scanning alerts in watched repos", form.Value(FormFields.ShowCodeAlerts)),
             Heading(FormFields.PollingHeading, "Polling"),
             new(FormFields.PollInterval, FieldKind.Number, "Poll interval (seconds)", form.Value(FormFields.PollInterval)),
             new(FormFields.RunningPollInterval, FieldKind.Number, "Poll interval while a build is running (seconds)", form.Value(FormFields.RunningPollInterval)),
@@ -1865,7 +1869,7 @@ static class ScreenBuilder
         // to open on.
         if (Panes.Arrangement(state) != PaneArrangement.Single)
         {
-            items.Add(new(TrayMenu.PullRequests, "Pull requests", IconName: "pull-request"));
+            items.Add(new(TrayMenu.PullRequests, PullRequestScreen.Title, IconName: "pull-request"));
         }
 
         items.AddRange(

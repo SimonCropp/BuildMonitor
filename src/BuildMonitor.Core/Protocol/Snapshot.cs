@@ -339,18 +339,47 @@ static class Snapshot
             return new(false, pullRequests);
         }
 
-        var problems = new List<string>();
-        foreach (var connection in state.Connections)
-        {
-            if (!ProviderDescriptors.Get(connection.Connection.ProviderId).ListsPullRequests)
-            {
-                continue;
-            }
+        var problems = Problems(
+            state,
+            _ => _.ListsPullRequests,
+            _ => (state.PullRequestPolls.TryGetValue(_, out var poll), poll?.Error));
+        return new(true, pullRequests, problems);
+    }
 
+    /// <summary>
+    /// The alerts in the order the list shows them, and the connections that could not say, as
+    /// <see cref="PullRequests"/> says of its own.
+    /// </summary>
+    public static CodeAlertListDto CodeAlerts(SessionState state)
+    {
+        if (!state.Settings.ShowCodeAlerts)
+        {
+            return new(false, []);
+        }
+
+        var problems = Problems(
+            state,
+            _ => _.ListsCodeAlerts,
+            _ => (state.CodeAlertPolls.TryGetValue(_, out var poll), poll?.Error));
+        return new(true, [.. AlertList.Shown(state).Select(_ => CodeAlert(state, _))], Problems: problems);
+    }
+
+    /// <summary>
+    /// Why what a connection was asked for may not all be here: it has not been polled for it yet,
+    /// or its last poll failed. Null where every connection <paramref name="lists"/> says could
+    /// answer has.
+    /// </summary>
+    /// <param name="pollOf">Whether the connection of an id has been polled, and how that poll
+    /// failed.</param>
+    static List<string>? Problems(SessionState state, Func<ProviderDescriptor, bool> lists, Func<string, (bool Polled, string? Error)> pollOf)
+    {
+        var problems = new List<string>();
+        foreach (var connection in state.Connections.Where(_ => lists(ProviderDescriptors.Get(_.Connection.ProviderId))))
+        {
             var name = connection.Connection.Name;
-            switch (state.PullRequestPolls.GetValueOrDefault(connection.Connection.Id))
+            switch (pollOf(connection.Connection.Id))
             {
-                case null:
+                case {Polled: false}:
                     problems.Add($"{name}: not polled yet");
                     break;
                 case {Error: { } error}:
@@ -359,8 +388,24 @@ static class Snapshot
             }
         }
 
-        return new(true, pullRequests, problems.Count > 0 ? problems : null);
+        return problems.Count > 0 ? problems : null;
     }
+
+    static CodeAlertDto CodeAlert(SessionState state, CodeAlert alert) =>
+        new(
+            alert.Severity.ToString(),
+            state.Connection(alert.ConnectionId)?.Connection.Name ?? "",
+            alert.RepoName,
+            alert.Number,
+            alert.Rule,
+            alert.Title,
+            alert.Tool,
+            alert.Url,
+            alert.Created,
+            alert.Message,
+            alert.Path,
+            alert.Line,
+            AlertChips.Directory(state, alert));
 
     static PullRequestDto PullRequest(SessionState state, PullRequest pullRequest) =>
         new(

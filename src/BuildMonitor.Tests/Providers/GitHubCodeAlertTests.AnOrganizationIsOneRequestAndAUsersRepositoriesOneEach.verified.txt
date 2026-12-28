@@ -1,0 +1,34 @@
+﻿{
+  alerts: [
+    {
+      ConnectionId: github,
+      RepoName: SimonCropp/Polyfill,
+      RepoUrl: https://github.com/SimonCropp/Polyfill,
+      Number: 12,
+      Rule: PinnedDependenciesID,
+      Title: PinnedDependenciesID,
+      Tool: Scorecard,
+      Url: https://github.com/SimonCropp/Polyfill/security/code-scanning/12,
+      Created: DateTimeOffset_1
+    },
+    {
+      ConnectionId: github,
+      RepoName: VerifyTests/Verify,
+      RepoUrl: https://github.com/VerifyTests/Verify,
+      Number: 4,
+      Rule: cs/sql-injection,
+      Title: SQL query built from user-controlled sources,
+      Severity: High,
+      Tool: CodeQL,
+      Message: What was found.,
+      Path: src/File.cs,
+      Line: 4,
+      Url: https://github.com/VerifyTests/Verify/security/code-scanning/4,
+      Created: DateTimeOffset_2
+    }
+  ],
+  requests: [
+    GET https://api.github.com/orgs/VerifyTests/code-scanning/alerts?state=open&per_page=100&page=1,
+    GET https://api.github.com/repos/SimonCropp/Polyfill/code-scanning/alerts?state=open&per_page=100&page=1
+  ]
+}

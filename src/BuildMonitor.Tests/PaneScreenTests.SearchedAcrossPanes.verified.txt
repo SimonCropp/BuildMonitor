@@ -1,5 +1,5 @@
 ﻿+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-| [*Builds: 6 pipelines, 1 failing, 4 running*]                                                    | [Pull requests: 2 to review, 3 yours, 2 waiting]                    Filter: [verify          ][x] |
+| [*Builds: 6 pipelines, 1 failing, 4 running*]                                                    | [Waiting on you: 2 to review, 3 yours, 2 in review]                 Filter: [verify          ][x] |
 +--------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------+
 | > > DiffEngine github   test.yml @main           [####----] 03:00 left    SimonCropp [Cancel]    | >   [-] To review                  1 pull request                                                 |
 |   x Verify     github   test.yml @feature/inline            25m ago       SimonCropp PR 42 [...] |   x     Verify            changes  #1412 Scrub inline guids      3h   jdoe                        |
@@ -30,7 +30,7 @@
 +------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
 tray: Failed "BuildMonitor: Verify failing, 4 running, 2 reviews requested"
   Open
-  Pull requests
+  Waiting on you
   Refresh
   Connections
   Options

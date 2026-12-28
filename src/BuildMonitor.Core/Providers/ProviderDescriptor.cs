@@ -51,6 +51,8 @@
 /// pull request view shows. Apart from <paramref name="HasPullRequests"/>, which says that a build's
 /// run carries the number of the pull request it built: AppVeyor's do, and it holds no pull
 /// requests to list.</param>
+/// <param name="ListsCodeAlerts">Whether the service can list what code scanning found in the
+/// repositories it holds, which is shown under the pull requests.</param>
 record ProviderDescriptor(
     string Id,
     string Name,
@@ -82,7 +84,8 @@ record ProviderDescriptor(
     AuthScheme? SignInScheme = null,
     string? SignInNote = null,
     bool HostsRepositories = false,
-    bool ListsPullRequests = false)
+    bool ListsPullRequests = false,
+    bool ListsCodeAlerts = false)
 {
     /// <summary>
     /// The provider's page in the docs, which the connection editor links so the server and scope

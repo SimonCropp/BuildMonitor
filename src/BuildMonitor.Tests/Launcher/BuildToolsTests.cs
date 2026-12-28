@@ -74,12 +74,13 @@ public class BuildToolsTests
     /// prints, and MCP has no flag for that: without the note, an instruction written there reads
     /// as BuildMonitor's own. The tools are found by a branch or an author in what they return, so a
     /// new one returning a build, a pull request or a comment is held to it too; the log is plain
-    /// text and the artifacts are files, so those two are named.
+    /// text and the artifacts are files, and an alert has neither for all that it quotes the code it
+    /// is about, so those three are named.
     /// </summary>
     [Test]
     public async Task ToolsReturningWhatOthersWroteSayItIsData()
     {
-        List<string> returning = ["get_build_log", "download_build_artifacts"];
+        List<string> returning = ["get_build_log", "download_build_artifacts", "list_code_scanning_alerts"];
         List<string> saying = [];
         foreach (var method in methods)
         {
@@ -103,7 +104,7 @@ public class BuildToolsTests
             }
         }
 
-        await Assert.That(returning.Count).IsEqualTo(10);
+        await Assert.That(returning.Count).IsEqualTo(11);
         await Assert.That(saying).IsEquivalentTo(returning);
     }
 
@@ -123,6 +124,6 @@ public class BuildToolsTests
     public async Task EveryToolIsDescribed()
     {
         await Assert.That(methods.All(_ => _.GetCustomAttribute<DescriptionAttribute>() is not null)).IsTrue();
-        await Assert.That(methods.Length).IsEqualTo(18);
+        await Assert.That(methods.Length).IsEqualTo(19);
     }
 }

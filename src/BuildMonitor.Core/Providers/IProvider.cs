@@ -120,6 +120,15 @@ interface IProvider
     Task<PullRequestComments> FetchComments(ProviderContext context, PullRequest pullRequest, Cancel cancel);
 
     /// <summary>
+    /// The open code scanning alerts on the default branch of each repository the last
+    /// <see cref="DiscoverPipelines"/> watched, so it is only asked after one. A repository with no
+    /// scanning set up, or that the credential may not read the alerts of, adds none. Only for a
+    /// service whose <see cref="ProviderDescriptor.ListsCodeAlerts"/> says it can: nothing asks the
+    /// rest.
+    /// </summary>
+    Task<IReadOnlyList<CodeAlert>> FetchCodeAlerts(ProviderContext context, Cancel cancel);
+
+    /// <summary>
     /// A cheap signal of recent activity: group key to a token that changes when the group has
     /// news, from one call or a few. A quiet group waits minutes between fetches; without a signal a
     /// push to it would too. Null when the provider has no such call. <paramref name="previous"/>

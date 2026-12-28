@@ -21,6 +21,7 @@
     <!-- The canonical states, shared with the text snapshots so both tiers describe one thing. -->
     <Compile Include="..\BuildMonitor.Tests\Fixtures.cs" Link="Fixtures.cs" />
     <Compile Include="..\BuildMonitor.Tests\PullRequestFixtures.cs" Link="PullRequestFixtures.cs" />
+    <Compile Include="..\BuildMonitor.Tests\CodeAlertFixtures.cs" Link="CodeAlertFixtures.cs" />
     <PackageReference Include="TUnit" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
   </ItemGroup>

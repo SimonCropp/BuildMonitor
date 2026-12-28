@@ -185,6 +185,27 @@ public class SettingsHelperTests :
         await Assert.That(read.ShowOtherPullRequests).IsFalse();
     }
 
+    [Test]
+    public async Task AFileWrittenBeforeShowCodeAlertsGetsTheDefault()
+    {
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(AppPaths.Settings, """{"ShowPullRequests": false}""");
+        var read = SettingsHelper.Read();
+        await Assert.That(read.ShowCodeAlerts).IsTrue();
+    }
+
+    /// <summary>
+    /// Turned off on the options page, it stays off.
+    /// </summary>
+    [Test]
+    public async Task ShowCodeAlertsOffIsKept()
+    {
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(AppPaths.Settings, """{"ShowCodeAlerts": false}""");
+        var read = SettingsHelper.Read();
+        await Assert.That(read.ShowCodeAlerts).IsFalse();
+    }
+
     /// <summary>
     /// A string the file does not name reads as null rather than the empty the initializer says,
     /// which is what every scan and every options page would then have to guard against.

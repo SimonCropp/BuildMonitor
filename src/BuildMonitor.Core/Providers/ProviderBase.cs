@@ -102,6 +102,13 @@ abstract class ProviderBase : IProvider
         throw new NotSupportedException($"{Descriptor.Name} cannot list pull requests");
 
     /// <summary>
+    /// Virtual rather than abstract, as <see cref="FetchPullRequests"/> is: only GitHub's descriptor
+    /// says <see cref="ProviderDescriptor.ListsCodeAlerts"/>, and nothing asks the rest.
+    /// </summary>
+    public virtual Task<IReadOnlyList<CodeAlert>> FetchCodeAlerts(ProviderContext context, Cancel cancel) =>
+        throw new NotSupportedException($"{Descriptor.Name} cannot list code scanning alerts");
+
+    /// <summary>
     /// A repository's path under this connection's <see cref="RepositoryRoot"/>, "owner/name" or a
     /// group's longer one, unescaped, or null for an address that is not under it. Unescaped, so each
     /// provider escapes it as its own routes want: GitLab takes the whole path as one segment, Azure

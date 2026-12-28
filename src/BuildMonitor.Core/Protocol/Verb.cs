@@ -46,5 +46,7 @@ enum Verb
     PullRequestComments,
     // What list_builds shows unasked: the builds that are not passing, as rows, and how many
     // passing ones were left out. List answers the same question with every build in full.
-    Rows
+    Rows,
+    // What code scanning found on the default branch of the repositories watched.
+    CodeAlerts
 }

@@ -103,6 +103,17 @@ The open pull requests waiting on the user, as the window's [pull requests](tray
  * "Check out the oldest review request and review it."
 
 
+### `list_code_scanning_alerts`
+
+The open alerts [code scanning](tray.md#code-scanning), such as CodeQL, has raised on the default branch of the GitHub repositories watched, while [Show code scanning alerts](options.md#show-code-scanning-alerts-in-watched-repos) is on in Options, as it is by default. The most severe come first, and of those equally severe the newest. Each gives its `severity`, its `rule` and what that looks for, what the scanner said of this one place, the `file` and `line`, its `url`, when it was `created`, and the `directory` of a local checkout of its repository, where there is one.
+
+An optional `filter` keeps those whose repository, rule, title or file contains it, and an optional `severity` those at least that severe, of critical, high, error, medium, warning, low and note, in that order. At most a hundred are listed, and `leftOut` counts the rest. `watching` and `problems` say why the list may be short, as they do for `list_pull_requests`. They are as of the last half hourly ask, which `refresh` brings forward.
+
+ * "Any security alerts in my repositories?"
+ * "What did CodeQL find in Verify? Is it right?"
+ * "Fix the high alerts in the repositories I have checked out."
+
+
 ### `get_pull_request_comments`
 
 What was said on one open pull request, by the `url` that `list_pull_requests` gives it, read from GitHub or Azure DevOps when asked rather than at each poll. The conversation on the pull request's page comes first, with what each review was submitted with and its `verdict`, then each thread on the change, with its `file` and `line`. A thread is `outdated` where the code under it has changed since, which only GitHub says, and its line is then the one it was written on. It is `onBase` where the comment is on a line the change removes, so the line is numbered as it was before the change. Azure DevOps keeps no conversation apart from its threads, so there each comment on the page is a thread of its own, and a vote shows only as where the review stands in `list_pull_requests`.

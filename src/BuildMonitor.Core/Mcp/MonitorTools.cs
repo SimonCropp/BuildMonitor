@@ -233,6 +233,56 @@ sealed class MonitorTools(IProtocolClient client)
                throw new InvalidOperationException("Empty response");
     }
 
+    /// <summary>
+    /// The most alerts one answer lists. A few repositories scanned for the first time can have
+    /// hundreds between them, each a few lines, and the most severe are what the answer is for.
+    /// </summary>
+    public const int CodeAlertLimit = 100;
+
+    /// <summary>
+    /// The open code scanning alerts, the most severe first: with <paramref name="filter"/> only
+    /// those whose repository, rule, title or file contains it, and with
+    /// <paramref name="severity"/> only those at least that severe. At most
+    /// <see cref="CodeAlertLimit"/>, the rest counted.
+    /// </summary>
+    public async Task<CodeAlertListDto> ListCodeAlerts(string? filter, string? severity, Cancel cancel)
+    {
+        var least = AlertSeverity.Unrated;
+        // A number parses as an enum too, so 3 would have been taken for a severity nobody named.
+        if (!string.IsNullOrWhiteSpace(severity) &&
+            (!Enum.TryParse(severity.Trim(), ignoreCase: true, out least) ||
+             !string.Equals(least.ToString(), severity.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException($"Unknown severity {severity}: pass critical, high, error, medium, warning, low or note, or nothing for all of them.");
+        }
+
+        var response = await client.Send(new(Verb.CodeAlerts), cancel);
+        if (!response.Ok)
+        {
+            throw Refused(response, "list code scanning alerts: quit the tray from its menu and start BuildMonitor again");
+        }
+
+        var list = response.Read(DtoContext.Default.CodeAlertListDto) ??
+                   throw new InvalidOperationException("Empty response");
+        var search = filter?.Trim() ?? "";
+        var alerts = list.Alerts
+            .Where(_ => Enum.Parse<AlertSeverity>(_.Severity) >= least &&
+                        (search.Length == 0 ||
+                         new[] {_.Repo, _.Rule, _.Title, _.File}.Any(_ => _?.Contains(search, StringComparison.OrdinalIgnoreCase) == true)))
+            .ToList();
+        int? leftOut = null;
+        if (alerts.Count > CodeAlertLimit)
+        {
+            leftOut = alerts.Count - CodeAlertLimit;
+        }
+
+        return list with
+        {
+            Alerts = [.. alerts.Take(CodeAlertLimit)],
+            LeftOut = leftOut
+        };
+    }
+
     public Task<BuildDto> GetBuild(string key, Cancel cancel) =>
         GetBuild(key, null, cancel);
 

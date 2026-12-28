@@ -14,7 +14,7 @@ Watches the workflows of every repository the token can see, or of one organizat
 
 A fine grained [personal access token](https://github.com/settings/personal-access-tokens/new) with Actions read and write and Metadata read on the repositories to watch, or a classic token with the `repo` scope. Or sign in: the device flow, or the browser flow once an OAuth App is registered. See [Authentication](../auth.md).
 
-A fine grained token also needs Pull requests read and Contents read to say what became of a failed branch, under [Rows](#rows); without them a failed branch goes only once the default branch has built since. [Watching pull requests](../options.md#pull-requests) needs Pull requests read too, and finds only those in repositories the token can see.
+A fine grained token also needs Pull requests read and Contents read to say what became of a failed branch, under [Rows](#rows); without them a failed branch goes only once the default branch has built since. [Watching pull requests](../options.md#pull-requests-and-code-scanning) needs Pull requests read too, and finds only those in repositories the token can see. Listing [what code scanning finds](../tray.md#code-scanning) needs Code scanning alerts read; without it none are listed, and nothing says so, since GitHub answers the same of a repository the user cannot write to.
 
 For GitHub Enterprise Server enter the server URL; the API is reached under `/api/v3`.
 
@@ -51,6 +51,8 @@ A repository's page of runs holds five a workflow, and a batch of pull requests 
 Discovery lists a repository's workflows again only once it has been pushed to since they were last listed, and every repository's once an hour, so a workflow enabled or disabled without a push can take up to an hour to show or go.
 
 After each cycle the connection asks about the failed branches due an answer, one question a branch however many workflows failed on it, up to twenty a cycle and eight at a time. They are conditional requests too, count towards the same 450 a minute, and wait while that is spent. A question that fails is asked again after a minute, doubling, and leaves the connection's health alone.
+
+Every half hour, and on a refresh, the open [code scanning alerts](../tray.md#code-scanning) of the repositories watched are listed. An organization with two or more of them is asked once for all, which GitHub allows only its owners and security managers; anyone else, and a user's own repositories, are asked a repository at a time. These are conditional requests too, so once listed they cost nothing until something changes. A repository with no code scanning, or whose alerts the user may not read, adds none. One that fails keeps the alerts it last had, and only every one failing is reported.
 
 ```mermaid
 ---
@@ -168,6 +170,18 @@ Checked 2026-09-23.
  * A GraphQL error is answered 200 with an `errors` array, sometimes with partial `data` beside it, and a rate limit as an error of type `RATE_LIMITED` [docs].
 
 
+### Code scanning alerts
+
+Checked 2026-12-28.
+
+ * `GET orgs/{org}/code-scanning/alerts` lists every repository's, each alert with its `repository`. It answers 404 to a member who is not an owner or security manager, and for a user account, rather than an empty list [docs, live].
+ * `GET repos/{owner}/{repo}/code-scanning/alerts` answers 404 with `no analysis found` where nothing has been scanned, and 403 for a repository the user cannot write to or a private one whose plan leaves code scanning out [live].
+ * With no `ref` named both answer for the default branch [docs].
+ * The `repo` scope covers both [live], and a fine grained token needs Code scanning alerts read [docs].
+ * A rule carries `severity`, `error`, `warning`, `note` or `none`, and a security rule `security_severity_level` too, `critical` to `low`, which is what GitHub's own page shows [docs, live].
+ * CodeQL's default setup runs as a workflow under `dynamic/`, which is not listed among the repository's builds, and its run passes whatever it finds [live].
+
+
 ### Alternatives considered
 
  * The Events API. `users/{user}/events/orgs/{org}` includes private events, but events arrive 30 seconds to 6 hours late, only 300 events or 30 days are kept, there are no workflow run, check or status events, and a PushEvent carries only `repository_id`, `push_id`, `ref`, `head` and `before` [docs].
@@ -187,3 +201,4 @@ Checked 2026-09-23.
  * [Permissions required for fine-grained personal access tokens](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
  * [Searching issues and pull requests](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests) and the GraphQL [PullRequest](https://docs.github.com/en/graphql/reference/objects#pullrequest) object
  * [Pull requests](https://docs.github.com/en/rest/pulls/pulls), [Branches](https://docs.github.com/en/rest/branches/branches) and [Git references](https://docs.github.com/en/rest/git/refs)
+ * [Code scanning](https://docs.github.com/en/rest/code-scanning/code-scanning)

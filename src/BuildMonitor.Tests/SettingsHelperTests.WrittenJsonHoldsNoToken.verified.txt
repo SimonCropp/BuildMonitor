@@ -7,6 +7,7 @@
   "ShowPullRequests": false,
   "ShowOtherPullRequests": true,
   "PullRequestOrder": "Created",
+  "ShowCodeAlerts": true,
   "Theme": "System",
   "PollIntervalSeconds": 30,
   "RunningPollIntervalSeconds": 10,

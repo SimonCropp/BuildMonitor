@@ -48,8 +48,8 @@ public class PaneTests
     public async Task TheTabsCountAndMark()
     {
         var tabs = ScreenBuilder.Build(PullRequestFixtures.WithPullRequests(), Fixtures.Now).Panes!.Tabs;
-        await Assert.That(tabs.Select(_ => _.Label)).IsEquivalentTo(["Builds", "Pull requests"]);
-        await Assert.That(tabs[1].Count).IsEqualTo("2 to review, 3 yours, 2 waiting");
+        await Assert.That(tabs.Select(_ => _.Label)).IsEquivalentTo(["Builds", "Waiting on you"]);
+        await Assert.That(tabs[1].Count).IsEqualTo("2 to review, 3 yours, 2 in review");
         await Assert.That(tabs[0].Attention).IsTrue();
         await Assert.That(tabs[1].Attention).IsTrue();
     }
