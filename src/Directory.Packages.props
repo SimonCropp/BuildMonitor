@@ -23,7 +23,7 @@
     <PackageVersion Include="ProjectDefaults" Version="1.0.195" />
     <PackageVersion Include="Serilog" Version="4.4.2" />
     <PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
-    <PackageVersion Include="SimpleInfoName" Version="3.2.1" />
+    <PackageVersion Include="SimpleInfoName" Version="3.2.2" />
     <PackageVersion Include="SkiaSharp" Version="4.159.0" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.159.0" />
     <PackageVersion Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />
