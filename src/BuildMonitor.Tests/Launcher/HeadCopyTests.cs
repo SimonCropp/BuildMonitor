@@ -1,10 +1,13 @@
 public class HeadCopyTests
 {
+    static DateTime firstBuild = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    static DateTime secondBuild = firstBuild.AddDays(1);
+
     [Test]
     public async Task CopiesTheInstalledHead()
     {
         using var root = new TempDirectory();
-        var head = await Install(root, "one");
+        var head = await Install(root, "one", firstBuild);
         var target = Path.Combine(root, "copy");
 
         var started = HeadCopy.Prepare(head, target);
@@ -24,12 +27,12 @@ public class HeadCopyTests
     {
         using var root = new TempDirectory();
         var target = Path.Combine(root, "copy");
-        HeadCopy.Prepare(await Install(root, "one"), target);
+        HeadCopy.Prepare(await Install(root, "one", firstBuild), target);
         var log = Path.Combine(target, "logs", "log.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(log)!);
         await File.WriteAllTextAsync(log, "kept");
 
-        var started = HeadCopy.Prepare(await Install(root, "two"), target);
+        var started = HeadCopy.Prepare(await Install(root, "two", secondBuild), target);
 
         await Assert.That(await File.ReadAllTextAsync(started)).IsEqualTo("two");
         await Assert.That(await File.ReadAllTextAsync(log)).IsEqualTo("kept");
@@ -61,8 +64,8 @@ public class HeadCopyTests
     {
         using var root = new TempDirectory();
         var target = Path.Combine(root, "copy");
-        var started = HeadCopy.Prepare(await Install(root, "one"), target);
-        var head = await Install(root, "two");
+        var started = HeadCopy.Prepare(await Install(root, "one", firstBuild), target);
+        var head = await Install(root, "two", secondBuild);
 
         await using (File.Open(started, FileMode.Open, FileAccess.Read, FileShare.None))
         {
@@ -72,9 +75,12 @@ public class HeadCopyTests
 
     /// <summary>
     /// A version laid out as the tool store lays one out, with the head's own log directory and a
-    /// file in a subdirectory, as the head's runtimes are.
+    /// file in a subdirectory, as the head's runtimes are. Its files carry the time they were built,
+    /// as a package's do, which is all that tells two versions of a file the same size apart, and
+    /// most updates have some. Left at the time each test wrote them, two versions written within
+    /// one tick of the file system's clock looked like the same one, and the copy kept the first.
     /// </summary>
-    static async Task<string> Install(string root, string version)
+    static async Task<string> Install(string root, string version, DateTime built)
     {
         var directory = Path.Combine(root, "tools", ".store", "buildmonitor", version, "buildmonitor", version, "tools", "net10.0", "any", "heads", "win-x64");
         Directory.CreateDirectory(Path.Combine(directory, "runtimes"));
@@ -83,6 +89,11 @@ public class HeadCopyTests
         await File.WriteAllTextAsync(head, version);
         await File.WriteAllTextAsync(Path.Combine(directory, "runtimes", "native.dll"), version);
         await File.WriteAllTextAsync(Path.Combine(directory, "logs", "log.txt"), version);
+        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+        {
+            File.SetLastWriteTimeUtc(file, built);
+        }
+
         return head;
     }
 }
