@@ -365,6 +365,13 @@ static class TriagePrompt
         "\nThen stop and ask what to do next, with suggestions. No further changes, commits or repositories without an answer.";
 
     /// <summary>
+    /// What becomes of a change an assistant was asked to make, on every prompt that asks for one,
+    /// <see cref="AlertPrompt"/>'s among them: left in the checkout for the user to look at, since
+    /// a commit or a push is theirs to make.
+    /// </summary>
+    public const string LeaveUncommitted = "Leave changes uncommitted, say where they are, and don't commit, push or open a PR.";
+
+    /// <summary>
     /// The one step that decides whether an assistant edits the user's files, shared by both
     /// prompts so the sentence that authorises a change cannot come to mean two different things
     /// depending on which of them was read.
@@ -373,7 +380,7 @@ static class TriagePrompt
     {
         if (fix)
         {
-            return $"Fix {subject} where you reproduced it and run that project's tests. Leave changes uncommitted, say where they are, and don't commit, push or open a PR.\n";
+            return $"Fix {subject} where you reproduced it and run that project's tests. {LeaveUncommitted}\n";
         }
 
         return $"Report findings{per} and suggested fixes. Change no source files.\n";

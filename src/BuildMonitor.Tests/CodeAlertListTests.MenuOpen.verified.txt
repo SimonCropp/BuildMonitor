@@ -3,11 +3,12 @@
 +----------------------------------------------------------------------------------------------------------------------+
 |     [-] Code scanning 4 alerts                                                                                       |
 |   x     BuildMonitor  High: SQL query built from user-controlled sources                    2h                       |
-| >       DiffEngine    Medium: Workflow does not contain permissions                         4d   [Open dir]          |
+| >       DiffEngine    Medium: Workflow does not contain permissions                         4d   [Fix] [Open dir]    |
 |   +--------------------------------------+ignment to local variable                         1d                       |
 |   | Open alert                           |                                                  5m                       |
 |   | Open repo                            |                                                                           |
 |   | Copy alert URL                       |                                                                           |
+|   | Fix                                  |                                                                           |
 |   |--------------------------------------|                                                                           |
 |   | Open directory                       |                                                                           |
 |   | Collapse Code scanning               |                                                                           |
@@ -16,7 +17,6 @@
 |   | Exclude repo: VerifyTests/DiffEngine |                                                                           |
 |   | Exclude org: VerifyTests             |                                                                           |
 |   +--------------------------------------+                                                                           |
-|                                                                                                                      |
 |                                                                                                                      |
 |                                                                                                                      |
 |                                                                                                                      |

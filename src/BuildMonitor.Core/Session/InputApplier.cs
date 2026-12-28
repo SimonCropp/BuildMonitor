@@ -396,8 +396,8 @@ static class InputApplier
             return done;
         }
 
-        // Null on an alert's row too, so what it leaves to the switch below, deferring it or handing
-        // it to an assistant, does nothing there, as on a header.
+        // Null on an alert's row too, so what it leaves to the switch below, such as deferring it,
+        // does nothing there, as on a header.
         var pullRequest = row?.PullRequest;
         // A header's menu is its pull requests', so what it offers acts on each of them, as on
         // several picked out. Enter and its Collapse still open or close it.
@@ -565,6 +565,16 @@ static class InputApplier
 
                 actions.OpenUrl(link);
                 return MonitorSession.SetStatus(state, $"Opened GitHub Desktop to clone {alert.RepoName}");
+            }
+            case CommandKind.Triage:
+            {
+                // Through the lookup that offered the chip, as a pull request's prompt is.
+                if (AlertChips.Directory(state, alert) is not { } directory)
+                {
+                    return state;
+                }
+
+                return HandPrompt(state, AlertPrompt.Subject(alert), AlertPrompt.Of(alert, directory), directory, actions);
             }
             case CommandKind.ExcludeRepo:
                 return Excluded(state, MonitorSession.ExcludeAlertRepo(state, alert), actions);
@@ -1607,20 +1617,24 @@ static class InputApplier
         return MonitorSession.StartTriage(state, build);
     }
 
-    /// <summary>
-    /// A pull request's prompt, copied and opened in the AI app the options pick, as a build's
-    /// triage is, but at the click: everything it says is already in the state, so there is no
-    /// download to wait for and no busy chip. The apps are those last found rather than looked for
-    /// again, since on Linux looking starts a process for each, and this is the loop's thread.
-    /// </summary>
     static SessionState PromptPullRequest(SessionState state, PullRequest pullRequest, string directory, MonitorActions actions)
     {
         var providerId = state.Connections
             .FirstOrDefault(_ => _.Connection.Id == pullRequest.ConnectionId)?
             .Connection.ProviderId ?? "";
-        var prompt = PullRequestPrompt.Of(pullRequest, directory, providerId);
+        return HandPrompt(state, PullRequestPrompt.Subject(pullRequest), PullRequestPrompt.Of(pullRequest, directory, providerId), directory, actions);
+    }
+
+    /// <summary>
+    /// A pull request's or an alert's prompt, copied and opened in the AI app the options pick, as a
+    /// build's triage is, but at the click: everything it says is already in the state, so there is
+    /// no download to wait for and no busy chip. The apps are those last found rather than looked
+    /// for again, since on Linux looking starts a process for each, and this is the loop's thread.
+    /// </summary>
+    static SessionState HandPrompt(SessionState state, string subject, string prompt, string directory, MonitorActions actions)
+    {
         var assistant = Assistants.Resolve(state.Settings.TriageAssistant, state.InstalledAssistants);
-        var (_, lead) = PromptHandoff.Hand(PullRequestPrompt.Subject(pullRequest), prompt, directory, assistant, actions.OpenAssistant);
+        var (_, lead) = PromptHandoff.Hand(subject, prompt, directory, assistant, actions.OpenAssistant);
         return MonitorSession.Copy(state, prompt, lead);
     }
 

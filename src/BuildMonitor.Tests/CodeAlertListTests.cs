@@ -236,7 +236,6 @@ public class CodeAlertListTests
     /// than reaching whichever of those was selected before.
     /// </summary>
     [Test]
-    [Arguments(CommandKind.Triage)]
     [Arguments(CommandKind.Retry)]
     [Arguments(CommandKind.Cancel)]
     public async Task APullRequestsCommandDoesNothing(CommandKind command)

@@ -141,16 +141,18 @@ The most severe come first, and of those equally severe the newest. Each row car
  * the repository, which opens it
  * the severity and what the rule looks for, which open the alert. The severity is the security one, Critical to Low, where the rule has one, and otherwise Error, Warning or Note
  * how long ago a scan first found it
- * an open folder button where the repository is checked out under the [code directory](options.md#code-directory), and a clone button where it is not and GitHub Desktop is installed
+ * an AI button and an open folder button where the repository is checked out under the [code directory](options.md#code-directory), and a clone button where it is not and GitHub Desktop is installed
 
-Hover the row for the file and line it is on and the rule's name. Right click it to open the alert or the repository, copy its URL, open its folder or clone it, close the section, or exclude its repository or organization. The Filter box finds an alert by its repository, number, severity, title, rule or file.
+The AI button is Fix: a prompt to check out the repository's default branch, where the checkout has no uncommitted work, work out whether the alert is right, and fix what it found. Unlike the other AI buttons' prompts it asks for the change itself, since the alert already says what is wrong and where, but it leaves that uncommitted, and asks for nothing to be changed for a false positive and for the alert not to be dismissed. It is copied, and opened in the AI app the [Triage prompt](options.md#triage-prompt) option picks, at the click.
 
-An alert goes once a scan finds it fixed, or it is dismissed on GitHub. It cannot be picked out with others, deferred or triaged here. No notification, tray icon or tooltip speaks of one.
+Hover the row for the file and line it is on and the rule's name. Right click it to open the alert or the repository, copy its URL, fix it, open its folder or clone it, close the section, or exclude its repository or organization. The Filter box finds an alert by its repository, number, severity, title, rule or file.
+
+An alert goes once a scan finds it fixed, or it is dismissed on GitHub. It cannot be picked out with others or deferred here. No notification, tray icon or tooltip speaks of one.
 
 
 ## Keyboard
 
-On macOS, Cmd stands in for Ctrl, except for Retry and Ctrl+Tab. The keys act on the list that has the keyboard: a build's keys do nothing on a pull request, other than Ctrl+T.
+On macOS, Cmd stands in for Ctrl, except for Retry and Ctrl+Tab. The keys act on the list that has the keyboard: a build's keys do nothing on a pull request or an alert, other than Ctrl+T.
 
 | Key | Does |
 |---|---|
@@ -164,7 +166,7 @@ On macOS, Cmd stands in for Ctrl, except for Retry and Ctrl+Tab. The keys act on
 | Ctrl+R (Shift+Cmd+R on macOS) | Retry the selected build, or the failed ones picked |
 | Ctrl+. | Cancel the selected build, or the running ones picked |
 | Ctrl+L | Copy the selected failed build's log |
-| Ctrl+T | Triage the selected failed build, or review or triage the selected pull request |
+| Ctrl+T | Triage the selected failed build, review or triage the selected pull request, or fix the selected code scanning alert |
 | Ctrl+C | Copy the selected build's URL, or those of every one picked |
 | Shift+F10, or the Menu key | Open the selected row's menu |
 | Ctrl+F | Move to the Filter box. Up, Down, PageUp, PageDown and Enter still work from there, and Escape empties the box before it hides the window |

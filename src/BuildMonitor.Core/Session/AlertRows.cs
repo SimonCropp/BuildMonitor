@@ -47,7 +47,7 @@ static class AlertRows
     /// <summary>
     /// The file and line an alert is on, or null for one on no file.
     /// </summary>
-    static string? Place(CodeAlert alert)
+    public static string? Place(CodeAlert alert)
     {
         if (alert is {Path: not null, Line: { } line})
         {
@@ -55,6 +55,20 @@ static class AlertRows
         }
 
         return alert.Path;
+    }
+
+    /// <summary>
+    /// The scanner and the rule of its that found an alert, or the scanner alone where it named no
+    /// rule.
+    /// </summary>
+    public static string FoundBy(CodeAlert alert)
+    {
+        if (alert.Rule.Length == 0)
+        {
+            return alert.Tool;
+        }
+
+        return $"{alert.Tool} rule {alert.Rule}";
     }
 
     static IReadOnlyList<RowTooltip> TooltipsOf(CodeAlert alert, DateTimeOffset now)
@@ -66,7 +80,7 @@ static class AlertRows
             lines.Add(place);
         }
 
-        lines.Add(alert.Rule.Length == 0 ? alert.Tool : $"{alert.Tool} rule {alert.Rule}");
+        lines.Add(FoundBy(alert));
         lines.Add(found);
         return
         [

@@ -1451,6 +1451,7 @@ static class MonitorSession
         items.Add(new("Copy alert URL", CommandKind.CopyBuildUrl));
         if (AlertChips.Directory(state, alert) is not null)
         {
+            items.Add(new(AlertPrompt.Label, CommandKind.Triage));
             items.Add(new("Open directory", CommandKind.OpenRepoDirectory));
         }
         else if (GitHubDesktop.CloneLink(state, alert) is not null)
