@@ -28,7 +28,7 @@ public class GitHubBlockedByTests
             .Get(repository, Repository(push));
 
     static string Repository(string push) =>
-        $$$$"""{"full_name":"WebScry/Scry","html_url":"https://github.com/WebScry/Scry","pushed_at":"2099-01-01T00:00:00Z","default_branch":"main","owner":{"login":"WebScry","type":"Organization"},"permissions":{"pull":true,"push":{{{{push}}}}}}""";
+        $$$"""{"full_name":"WebScry/Scry","html_url":"https://github.com/WebScry/Scry","pushed_at":"2099-01-01T00:00:00Z","default_branch":"main","owner":{"login":"WebScry","type":"Organization"},"permissions":{"pull":true,"push":{{{push}}}}}""";
 
     static ProviderContext Context(FakeHttpHandler handler, AuthMethod auth = AuthMethod.Device, BuildAccess access = BuildAccess.Change) =>
         ProviderTestHelpers.Context("github", handler, auth: auth) with

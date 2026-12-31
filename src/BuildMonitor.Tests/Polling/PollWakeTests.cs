@@ -30,7 +30,7 @@ public class PollWakeTests
         var sleep = wake.Wait(cancel.Token);
         await Assert.That(sleep.IsCompleted).IsFalse();
         await cancel.CancelAsync();
-        await Assert.That(async () => await sleep).Throws<OperationCanceledException>();
+        await Assert.That(() => sleep).Throws<OperationCanceledException>();
     }
 
     [Test]

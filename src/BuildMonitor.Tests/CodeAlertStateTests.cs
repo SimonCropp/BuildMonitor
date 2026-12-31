@@ -23,7 +23,7 @@ public class CodeAlertStateTests
             CodeAlertFixtures.Make(5, AlertSeverity.Critical),
             CodeAlertFixtures.Make(4, AlertSeverity.Error),
             CodeAlertFixtures.Make(3, AlertSeverity.High),
-            CodeAlertFixtures.Make(2, AlertSeverity.Medium),
+            CodeAlertFixtures.Make(2),
             CodeAlertFixtures.Make(1, AlertSeverity.Warning),
             CodeAlertFixtures.Make(9, AlertSeverity.Low));
 
