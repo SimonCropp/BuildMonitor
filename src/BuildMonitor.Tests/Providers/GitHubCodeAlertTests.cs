@@ -16,19 +16,21 @@ public class GitHubCodeAlertTests
     static string AlertsOf(string repo, int page = 1) =>
         $"https://api.github.com/repos/{repo}/code-scanning/alerts?state=open&per_page=100&page={page}";
 
+    [return: Json]
     static string Repo(string name, string ownerType, bool push = true, string pushed = "2099-01-01T00:00:00Z")
     {
         var owner = name.Split('/')[0];
         return $$$"""{"full_name":"{{{name}}}","html_url":"https://github.com/{{{name}}}","archived":false,"disabled":false,"pushed_at":"{{{pushed}}}","owner":{"login":"{{{owner}}}","type":"{{{ownerType}}}"},"permissions":{"push":{{{(push ? "true" : "false")}}}}}""";
     }
 
-    static string Alert(string repo, int number, string rule = """{"id":"cs/a-rule","description":"A rule","severity":"warning"}""", bool named = false)
+    [return: Json]
+    static string Alert(string repo, int number, [Json] string rule = """{"id":"cs/a-rule","description":"A rule","severity":"warning"}""", bool named = false)
     {
         var repository = named ? $$""","repository":{"full_name":"{{repo}}","html_url":"https://github.com/{{repo}}"}""" : "";
         return $$$"""{"number":{{{number}}},"created_at":"2025-12-29T10:00:00Z","html_url":"https://github.com/{{{repo}}}/security/code-scanning/{{{number}}}","state":"open","rule":{{{rule}}},"tool":{"name":"CodeQL"},"most_recent_instance":{"ref":"refs/heads/main","message":{"text":"What was found."},"location":{"path":"src/File.cs","start_line":{{{number}}}}}{{{repository}}}}""";
     }
 
-    static async Task<(ProviderContext Context, FakeHttpHandler Handler)> Discovered(params string[] repos)
+    static async Task<(ProviderContext Context, FakeHttpHandler Handler)> Discovered([Json] params string[] repos)
     {
         var handler = new FakeHttpHandler().Get(listing, $"[{string.Join(',', repos)}]");
         foreach (var repo in repos)

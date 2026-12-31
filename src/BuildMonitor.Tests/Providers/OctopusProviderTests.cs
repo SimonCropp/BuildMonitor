@@ -72,6 +72,7 @@ public class OctopusProviderTests
         await Assert.That(builds.Single(_ => _.Branch == "Production").Estimate!.Remaining).IsEqualTo(TimeSpan.FromSeconds(135));
     }
 
+    [return: Json]
     static string Deployed(int environment, int deployment, string state, string queued) =>
         $$"""{"ProjectId":"Projects-1","EnvironmentId":"Environments-{{environment}}","DeploymentId":"Deployments-{{deployment}}","TaskId":"ServerTasks-{{deployment}}","ReleaseVersion":"1.{{deployment}}","State":"{{state}}","QueueTime":"{{queued}}"}""";
 
@@ -447,6 +448,7 @@ public class OctopusProviderTests
             .IsEqualTo("Signed in as Simon. The connection can watch builds but not change them. Octopus Deploy needs the TaskCancel permission in the space");
     }
 
+    [return: Json]
     static string Projects(int first, int count, int total)
     {
         var projects = string.Join(',', Enumerable.Range(first, count).Select(_ => $$"""{"Id":"Projects-{{_}}","Name":"P{{_}}"}"""));
@@ -498,6 +500,7 @@ public class OctopusProviderTests
         await Assert.That(pipelines.Single().Group).IsEqualTo("Spaces-101");
     }
 
+    [return: Json]
     static string Page(params string[] items) =>
         $$"""{"Items":[{{string.Join(',', items)}}]}""";
 

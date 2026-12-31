@@ -132,6 +132,7 @@ public class GitHubProviderTests
     /// <summary>
     /// A finished run, numbered after its id so each reads apart, newer for a higher id.
     /// </summary>
+    [return: Json]
     static string Run(long id, long workflow, string branch, string repository = "VerifyTests/DiffEngine") =>
         $$"""
           {"id":{{id}},"workflow_id":{{workflow}},"run_number":{{id + 1000}},"status":"completed","conclusion":"success","head_branch":"{{branch}}","head_sha":"sha{{id}}","html_url":"https://github.com/VerifyTests/DiffEngine/actions/runs/{{id}}","created_at":"2026-01-01T{{id / 60 % 24:00}}:{{id % 60:00}}:00Z","updated_at":"2026-01-01T{{id / 60 % 24:00}}:{{id % 60:00}}:30Z","run_started_at":"2026-01-01T{{id / 60 % 24:00}}:{{id % 60:00}}:00Z","head_repository":{"full_name":"{{repository}}","html_url":"https://github.com/{{repository}}"},"pull_requests":[]}
@@ -299,6 +300,7 @@ public class GitHubProviderTests
         await Assert.That(handler.Requests.Count(_ => _ == asked)).IsEqualTo(2);
     }
 
+    [return: Json]
     static string Search(string updated) =>
         $$"""
           {"total_count":1,"items":[

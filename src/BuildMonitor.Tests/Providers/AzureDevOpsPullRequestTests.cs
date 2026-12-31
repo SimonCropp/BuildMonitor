@@ -27,6 +27,7 @@ public class AzureDevOpsPullRequestTests
     /// The user's own two, with the head of the pane's branch and the vote on the polyfill as
     /// given, so a test can push to one or vote on the other between polls.
     /// </summary>
+    [return: Json]
     static string Authored(string paneHead = "a20", int lockVote = -5) =>
         $$"""
         {"count":2,"value":[
@@ -267,6 +268,7 @@ public class AzureDevOpsPullRequestTests
     /// <summary>
     /// Another's pull request in a watched repository, with its head and its reviewers as given.
     /// </summary>
+    [return: Json]
     static string Others(string head = "a30", string reviewers = """{"id":"other","vote":0}""") =>
         $$"""
         {"count":1,"value":[

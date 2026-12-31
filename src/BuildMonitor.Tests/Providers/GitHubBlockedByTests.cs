@@ -27,6 +27,7 @@ public class GitHubBlockedByTests
             .Map("GET", membership, refusal, HttpStatusCode.Forbidden)
             .Get(repository, Repository(push));
 
+    [return: Json]
     static string Repository(string push) =>
         $$$"""{"full_name":"WebScry/Scry","html_url":"https://github.com/WebScry/Scry","pushed_at":"2099-01-01T00:00:00Z","default_branch":"main","owner":{"login":"WebScry","type":"Organization"},"permissions":{"pull":true,"push":{{{push}}}}}""";
 

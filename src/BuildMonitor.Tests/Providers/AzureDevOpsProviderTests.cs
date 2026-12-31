@@ -110,7 +110,7 @@
     /// A project with one definition, whose window is <paramref name="runs"/>, newest first, and
     /// whose Azure Repos repository's default branch is master.
     /// </summary>
-    static FakeHttpHandler Portal(params string[] runs) =>
+    static FakeHttpHandler Portal([Json] params string[] runs) =>
         new FakeHttpHandler()
             .Get(
                 $"{portal}/_apis/pipelines?api-version=7.1",
@@ -125,6 +125,7 @@
     /// <summary>
     /// A build of a push, as the Individual CI trigger queues one.
     /// </summary>
+    [return: Json]
     static string Push(int id, string result, string queued, string branch, string repository = azureRepos) =>
         $$"""{"id":{{id}},"buildNumber":"1.0.{{id}}","status":"completed","result":"{{result}}","queueTime":"{{queued}}","startTime":"{{queued}}","finishTime":"{{queued}}","sourceBranch":"refs/heads/{{branch}}","reason":"individualCI","definition":{"id":7,"name":"PortalUI"},"repository":{{repository}}}""";
 
@@ -132,6 +133,7 @@
     /// A definition that has only ever built pushes: master built and passed, then two pushes to a
     /// feature branch failed.
     /// </summary>
+    [return: Json]
     static string[] PushesOnly(string repository = azureRepos) =>
     [
         Push(5370, "failed", "2026-12-20T03:10:00Z", "fix/1234-outcome-stage", repository),
@@ -145,6 +147,7 @@
     /// <summary>
     /// A build of a tag pushed, whose source branch is the tag's whole ref.
     /// </summary>
+    [return: Json]
     static string Tagged(int id, string result, string queued, string tag) =>
         Push(id, result, queued, tag).Replace($"refs/heads/{tag}", $"refs/tags/{tag}");
 
@@ -672,6 +675,7 @@
 
     const string projects = $"{organization}/_apis/projects?api-version=7.1&$top=100";
 
+    [return: Json]
     static string Projects(int first, int count)
     {
         var listed = string.Join(',', Enumerable.Range(first, count).Select(_ => $$"""{"id":"p{{_}}","name":"P{{_}}"}"""));

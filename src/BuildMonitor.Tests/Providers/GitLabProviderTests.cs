@@ -708,6 +708,7 @@ public class GitLabProviderTests
         await Assert.That(builds.Any(_ => _.CanRetry || _.CanCancel)).IsFalse();
     }
 
+    [return: Json]
     static string Projects(int first, int count)
     {
         var projects = Enumerable.Range(first, count).Select(_ => $$"""{"id":{{_}},"path_with_namespace":"verify/p{{_}}","web_url":"https://gitlab.com/verify/p{{_}}"}""");

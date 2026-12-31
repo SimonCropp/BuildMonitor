@@ -1,6 +1,10 @@
 /// <summary>
 /// Canned responses keyed by method and URL, and a record of every request, so a provider test
 /// asserts both what it parsed and what it sent.
+/// <para>
+/// A body is [Any]: a test answers with JSON, a log, a word such as "boom" or nothing, and it is sent
+/// back as given.
+/// </para>
 /// </summary>
 class FakeHttpHandler : HttpMessageHandler
 {
@@ -16,7 +20,7 @@ class FakeHttpHandler : HttpMessageHandler
     /// </summary>
     public Action<string>? Arrived { get; set; }
 
-    public FakeHttpHandler Map(string method, string url, string body, HttpStatusCode status = HttpStatusCode.OK, params (string Name, string Value)[] headers)
+    public FakeHttpHandler Map(string method, string url, [Any] string body, HttpStatusCode status = HttpStatusCode.OK, params (string Name, string Value)[] headers)
     {
         responses[$"{method} {url}"] = new(status, body, headers);
         return this;
@@ -27,7 +31,7 @@ class FakeHttpHandler : HttpMessageHandler
     /// ahead of <see cref="Map"/>'s: GraphQL takes every query at one address, and tells them apart
     /// only by what is sent. The last mapped that matches wins.
     /// </summary>
-    public FakeHttpHandler MapWhen(string method, string url, string contains, string body)
+    public FakeHttpHandler MapWhen(string method, string url, string contains, [Any] string body)
     {
         byBody.Add(($"{method} {url}", contains, new(HttpStatusCode.OK, body, [])));
         return this;
@@ -35,7 +39,7 @@ class FakeHttpHandler : HttpMessageHandler
 
     public FakeHttpHandler Get(
         string url,
-        string body) =>
+        [Any] string body) =>
         Map("GET", url, body);
 
     /// <summary>
@@ -130,7 +134,7 @@ class FakeHttpHandler : HttpMessageHandler
 
     record FakeResponse(
         HttpStatusCode Status,
-        string Body,
+        [Any] string Body,
         (string Name, string Value)[] Headers,
         string MediaType = "application/json",
         [Uri] string? LandedOn = null,

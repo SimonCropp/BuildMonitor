@@ -705,6 +705,7 @@
 
     const string newWorkflows = "https://api.github.com/repos/VerifyTests/New/actions/workflows?per_page=100";
 
+    [return: Json]
     static string WithNew(string pushed) =>
         $$"""
           [

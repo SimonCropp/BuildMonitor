@@ -243,6 +243,7 @@ public class TravisProviderTests
 
     const string listing = "https://api.travis-ci.com/repos?repository.active=true&limit=100&sort_by=default_branch.last_build:desc";
 
+    [return: Json]
     static string Repositories(int first, int count, bool last)
     {
         var repositories = string.Join(',', Enumerable.Range(first, count).Select(_ => $$"""{"id":{{_}},"slug":"team/r{{_}}"}"""));
