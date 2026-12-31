@@ -166,7 +166,7 @@ sealed class BuildTools(MonitorTools tools)
         tools.Summary(cancel);
 
     [McpServerTool(Name = "list_connections", ReadOnly = true, UseStructuredContent = true)]
-    [Description("The configured CI connections and whether polling them works. Never returns credentials.")]
+    [Description("The configured CI connections and whether polling them works. blockedBy names the organizations found not to have granted the connection's sign in access: the connection is healthy, but their builds are missing, all but the runs of the user's own open pull requests, until the user grants it from the tray or an owner does. Never returns credentials.")]
     public Task<List<ConnectionDto>> ListConnections(Cancel cancel = default) =>
         tools.ListConnections(cancel);
 

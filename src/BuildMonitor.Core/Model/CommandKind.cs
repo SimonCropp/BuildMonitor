@@ -58,6 +58,8 @@ public enum CommandKind
     EditConnection,
     // Opens the editor of the first connection that needs the user, from the footer's button.
     EditUnhealthyConnection,
+    // Opens the service's page for letting the sign in into an organization, from the footer's button.
+    GrantAccess,
     // Opens the page that says what removing the edited connection takes with it.
     RemoveConnection,
     // That page's own button: the one that actually forgets the connection and its credential.
@@ -77,6 +79,7 @@ public enum CommandKind
     ConfirmUpdate,
     Hide,
     Quit,
+    // A click on the footer's line: copies it, or opens the page it is about where it has one.
     CopyStatus,
     // The device flow's code, which the sign in page cannot let the user select.
     CopyUserCode,

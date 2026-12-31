@@ -13,4 +13,10 @@ record FetchOutcome(
     string? Error,
     DateTimeOffset? RetryAfter,
     BuildAccess Access = BuildAccess.Unknown,
-    bool Partial = false);
+    bool Partial = false)
+{
+    /// <summary>
+    /// What <see cref="IProvider.BlockedBy"/> said after this cycle's discovery.
+    /// </summary>
+    public ImmutableArray<string> BlockedBy { get; init; } = [];
+}

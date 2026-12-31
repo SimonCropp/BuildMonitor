@@ -88,6 +88,13 @@ interface IProvider
     Task<BuildAccess> Access(ProviderContext context, Cancel cancel);
 
     /// <summary>
+    /// The organizations found keeping the sign in out by the last discovery, whose builds are
+    /// missing with nothing failing to say so. Read from what the provider remembers, so it costs no
+    /// request. Empty for a service that has no such rule, or that cannot tell.
+    /// </summary>
+    ImmutableArray<string> BlockedBy(ProviderContext context);
+
+    /// <summary>
     /// The address the repositories this connection can see sit under on the web, as the rows link
     /// them: https://github.com/ for api.github.com. Null for a service that holds none. See
     /// <see cref="BranchHosts"/>.

@@ -9,6 +9,8 @@ A fine grained [personal access token](https://github.com/settings/personal-acce
 
 A fine grained token also needs Pull requests read and Contents read to say what became of a failed branch, under [Rows](#rows); without them a failed branch goes only once the default branch has built since. [Watching pull requests](../options.md#pull-requests-and-code-scanning) needs Pull requests read too, and finds only those in repositories the token can see. Listing [what code scanning finds](../tray.md#code-scanning) needs Code scanning alerts read; without it none are listed, and nothing says so, since GitHub answers the same of a repository the user cannot write to.
 
+A sign in reaches an organization only once the organization has approved BuildMonitor. The window says when one it can detect has not; see [builds missing from an organization](../troubleshooting.md#builds-are-missing-from-a-github-organization).
+
 For GitHub Enterprise Server enter the server URL; the API is reached under `/api/v3`.
 
 
@@ -140,6 +142,18 @@ Checked 2026-09-16.
  * `GET repos/{owner}/{repo}/pulls/{number}` and the pull request list need Pull requests read on a fine grained token; `branches/{branch}` and `git/matching-refs/{ref}` need Contents read [docs].
 
 
+### Organizations that keep an app out
+
+Checked 2026-12-31.
+
+ * An organization can restrict OAuth apps to those an owner has approved, and a new one does by default [docs]. A personal access token is not an OAuth app, so the rule leaves it alone.
+ * To an app not approved, public repositories read and private ones are not there [docs]. A public repository moved to a new organization left `user/repos`, while its pull requests, runs and GraphQL answers still arrived with no error to say why [live].
+ * `GET user/memberships/orgs/{org}` answers 403, naming the organization and its OAuth App access restrictions, and needs only the `repo` scope. It answers the same for an organization the user is not in, so it does not say that the user is missing anything [live].
+ * `permissions` on `GET repos/{owner}/{repo}` stays the user's own: `push` was true for a repository whose organization kept the app out [live]. The two together are what the warning rests on.
+ * `user/orgs` and `user/memberships/orgs` leave out an organization that keeps the app out, so neither names one that is missing [live].
+ * `https://github.com/settings/connections/applications/{client_id}` is where the user grants or requests an organization [docs].
+
+
 ### Branches and pull requests
 
 Checked 2026-09-23.
@@ -191,6 +205,7 @@ Checked 2026-12-28.
  * [Workflow runs](https://docs.github.com/en/rest/actions/workflow-runs)
  * [Repositories](https://docs.github.com/en/rest/repos/repos)
  * [Scopes for OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)
+ * [OAuth app access restrictions](https://docs.github.com/en/organizations/managing-oauth-access-to-your-organizations-data/about-oauth-app-access-restrictions) and [what an app kept out sees](https://developer.github.com/changes/2015-01-19-an-integrators-guide-to-organization-application-policies)
  * [Permissions required for fine-grained personal access tokens](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
  * [Searching issues and pull requests](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests) and the GraphQL [PullRequest](https://docs.github.com/en/graphql/reference/objects#pullrequest) object
  * [Pull requests](https://docs.github.com/en/rest/pulls/pulls), [Branches](https://docs.github.com/en/rest/branches/branches) and [Git references](https://docs.github.com/en/rest/git/refs)

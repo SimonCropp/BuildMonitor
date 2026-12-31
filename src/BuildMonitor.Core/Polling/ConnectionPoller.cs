@@ -479,7 +479,7 @@ sealed class ConnectionPoller
         var now = clock();
         Rotate(descriptor, now);
 
-        var (rediscovered, accessChanged) = await Discover(provider, context, connection, secret, now, cancel);
+        var (rediscovered, accessChanged) = await Discover(provider, context, connection, secret, everything, now, cancel);
         context = context with
         {
             Access = access
@@ -599,7 +599,10 @@ sealed class ConnectionPoller
         await SeedDurations(provider, quiet, builds, cancel);
         failures = 0;
         var (health, error, retryAfter, partial) = await Health(connection, groups, rateLimit, unauthorized, attempted, forbidden, fetched.Count, cancel);
-        var outcome = new FetchOutcome(pipelines, fetched.ToImmutable(), firstFetch.ToImmutable(), [..builds], health, error, retryAfter, access, partial);
+        var outcome = new FetchOutcome(pipelines, fetched.ToImmutable(), firstFetch.ToImmutable(), [..builds], health, error, retryAfter, access, partial)
+        {
+            BlockedBy = provider.BlockedBy(context)
+        };
         var current = host.State;
         // The same instance until a run is recorded, so a reference comparison finds a new median.
         var medians = history.Medians();
@@ -1125,8 +1128,13 @@ sealed class ConnectionPoller
     /// the credential may do, which a provider's discovery can narrow per pipeline. A failure keeps
     /// the list already known and tries again after a backoff; only with nothing known yet does it
     /// fail the cycle. Says whether it discovered, and whether the answer about the credential changed.
+    /// <para>
+    /// A refresh re-reads it too while an organization keeps the sign in out. Granting access is done
+    /// on the service's own page, so nothing here hears of it, and a refresh straight after would leave
+    /// the warning up, and the builds missing, for up to <see cref="RediscoverAfter"/>.
+    /// </para>
     /// </summary>
-    async Task<(bool Rediscovered, bool AccessChanged)> Discover(IProvider provider, ProviderContext context, Connection connection, string secret, DateTimeOffset now, Cancel cancel)
+    async Task<(bool Rediscovered, bool AccessChanged)> Discover(IProvider provider, ProviderContext context, Connection connection, string secret, bool everything, DateTimeOffset now, Cancel cancel)
     {
         // Never discovered, rather than none found: a connection whose account has no pipelines yet
         // found none every time, and so listed its repositories again on every cycle.
@@ -1134,6 +1142,7 @@ sealed class ConnectionPoller
         var under = DiscoveryKey(connection, context);
         var due = !known ||
                   now >= RediscoverAt() ||
+                  (everything && provider.BlockedBy(context).Length > 0) ||
                   discoveredUnder != under ||
                   discoveredWithSecret != secret;
         if (!due)

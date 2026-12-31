@@ -1834,6 +1834,28 @@ static class MonitorSession
         Unhealthy(state).FirstOrDefault(_ => _.Health != ConnectionHealth.RateLimited);
 
     /// <summary>
+    /// Every connection an organization keeps the sign in of out, by name: one order for the footer
+    /// and its button, so both are about the same one.
+    /// </summary>
+    public static IEnumerable<ConnectionState> Blocked(SessionState state) =>
+        state.Connections
+            .Where(_ => _.BlockedBy.Length > 0)
+            .OrderBy(_ => _.Connection.Name, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The page that grants the first of <see cref="Blocked"/> access, or null where none is blocked.
+    /// </summary>
+    public static string? GrantUrl(SessionState state)
+    {
+        if (Blocked(state).FirstOrDefault() is not { } blocked)
+        {
+            return null;
+        }
+
+        return OAuthClients.For(blocked.Connection)?.AccessUrl;
+    }
+
+    /// <summary>
     /// Leaves a form for where it was opened from: a connection editor, or the page asking about
     /// removing its connection, for the connections page it was opened from; the about page for
     /// the options, as they were left; the update page for the about page it was opened from; every
@@ -2919,7 +2941,8 @@ static class MonitorSession
                 Pipelines = outcome.Pipelines,
                 Progress = null,
                 Access = outcome.Access,
-                Partial = outcome.Partial
+                Partial = outcome.Partial,
+                BlockedBy = outcome.BlockedBy
             });
         var applied = next with
         {
@@ -2961,6 +2984,7 @@ static class MonitorSession
             connection.Access != outcome.Access ||
             connection.Partial != outcome.Partial ||
             connection.Progress is not null ||
+            !connection.BlockedBy.SequenceEqual(outcome.BlockedBy) ||
             !connection.Pipelines.SequenceEqual(outcome.Pipelines))
         {
             return true;
