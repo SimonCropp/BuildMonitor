@@ -1,5 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
-
 /// <summary>
 /// A label for text that changes while it is watched. Setting a stock label's text has the native
 /// control redraw itself there and then, outside the buffered paint, and it shows empty until that
