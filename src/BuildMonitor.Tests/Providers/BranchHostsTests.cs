@@ -27,7 +27,7 @@ public class BranchHostsTests
     // A service that only builds holds no repositories to ask about.
     [Arguments("appveyor", null, "https://github.com/VerifyTests/Verify", false)]
     [Arguments("travis", null, "https://github.com/VerifyTests/Verify", false)]
-    public async Task Answers(string provider, string? server, string repository, bool answers)
+    public async Task Answers(string provider, string? server, [Uri] string repository, bool answers)
     {
         var connection = new Connection
         {

@@ -15,7 +15,7 @@ public class OwnOriginTests
     [Arguments("http://localhost:8080", "https://jenkins.example.com/")]
     [Arguments("http://localhost:8080?x=1", "https://jenkins.example.com/?x=1")]
     [Arguments("http://user@localhost:8080/job/app/", "https://jenkins.example.com/job/app/")]
-    public async Task MovesOntoTheConnectionsOrigin(string reported, string expected) =>
+    public async Task MovesOntoTheConnectionsOrigin([Uri] string reported, string expected) =>
         await Assert.That(OwnOrigin.Rebase(connection, reported)).IsEqualTo(expected);
 
     /// <summary>

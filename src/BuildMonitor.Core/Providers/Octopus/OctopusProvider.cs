@@ -68,13 +68,14 @@ sealed class OctopusProvider : ProviderBase
     /// were others. An item is kept once: one created between two requests moves the rest down a
     /// place, and lists the last of a page again at the top of the next.
     /// </summary>
-    static async Task<List<T>> All<T>(ProviderContext context, string listing, JsonTypeInfo<OctopusPage<T>> info, Func<T, string> id, string what, Cancel cancel)
+    static async Task<List<T>> All<T>(ProviderContext context, [Uri] string listing, JsonTypeInfo<OctopusPage<T>> info, Func<T, string> id, string what, Cancel cancel)
     {
         var all = new List<T>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var read = 0;
         for (var page = 0; page < maxPages; page++)
         {
+            //language=uri
             var path = listing;
             if (read > 0)
             {
@@ -337,6 +338,7 @@ sealed class OctopusProvider : ProviderBase
         for (var page = 0; page <= maxDeploymentPages; page++)
         {
             var asked = take;
+            //language=uri
             var path = $"{spaceId}/deployments?take={take}";
             if (read > 0)
             {
@@ -398,7 +400,7 @@ sealed class OctopusProvider : ProviderBase
     /// <summary>
     /// Only the progress is wanted, not the activity log the details carry by default.
     /// </summary>
-    static async Task<ProviderEstimate?> Progress(ProviderContext context, string path, Cancel cancel)
+    static async Task<ProviderEstimate?> Progress(ProviderContext context, [Uri] string path, Cancel cancel)
     {
         // A task deleted with its project since it was listed has no progress to show.
         var detail = await GetOrNone(context, path, OctopusContext.Default.OctopusTaskDetails, cancel);
@@ -419,6 +421,7 @@ sealed class OctopusProvider : ProviderBase
     /// recognise it, which failed every poll while a deployment was executing. The template is cut
     /// off, and the query the caller wants is appended.
     /// </summary>
+    [return: Uri]
     static string Link(string link, string? query = null)
     {
         var template = link.IndexOf('{');

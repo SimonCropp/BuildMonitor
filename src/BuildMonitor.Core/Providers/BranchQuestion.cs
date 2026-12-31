@@ -4,7 +4,7 @@
 /// for, where it names one, and the commit the run built. The commit is not part of the key: it
 /// only lets a service match a pull request the run did not name to the run.
 /// </summary>
-record BranchQuestion(string Repository, string Branch, string? PullRequest, string? Commit = null)
+record BranchQuestion([Uri] string Repository, string Branch, string? PullRequest, string? Commit = null)
 {
     public string Key => BranchVerdicts.KeyOf(Repository, Branch, PullRequest);
 }

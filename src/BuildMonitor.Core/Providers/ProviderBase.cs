@@ -122,7 +122,7 @@ abstract class ProviderBase : IProvider
     /// DevOps a project name with spaces in it. A clone address's .git goes, since GoCD names its
     /// repository by the address its git material clones.
     /// </summary>
-    protected string? RepositoryPath(ProviderContext context, string repository)
+    protected string? RepositoryPath(ProviderContext context, [Uri] string repository)
     {
         if (RepositoryRoot(context.Connection) is not { } root ||
             !Uri.TryCreate(repository, UriKind.Absolute, out var url) ||
@@ -154,7 +154,7 @@ abstract class ProviderBase : IProvider
     /// newest run on a branch nothing has built. Thrown, it would fail the whole fetch it was part
     /// of and back the pipeline off.
     /// </summary>
-    protected static async Task<T?> GetOrNone<T>(ProviderContext context, string path, JsonTypeInfo<T> info, Cancel cancel)
+    protected static async Task<T?> GetOrNone<T>(ProviderContext context, [Uri] string path, JsonTypeInfo<T> info, Cancel cancel)
         where T : class
     {
         try
@@ -171,7 +171,7 @@ abstract class ProviderBase : IProvider
     /// <see cref="GetOrNone{T}"/> for a body cut down by <paramref name="keep"/> before it is cached;
     /// see <see cref="HttpJson.Get{TBody, T}"/>.
     /// </summary>
-    protected static async Task<T?> GetOrNone<TBody, T>(ProviderContext context, string path, JsonTypeInfo<TBody> info, Func<TBody, T> keep, Cancel cancel)
+    protected static async Task<T?> GetOrNone<TBody, T>(ProviderContext context, [Uri] string path, JsonTypeInfo<TBody> info, Func<TBody, T> keep, Cancel cancel)
         where T : class
     {
         try

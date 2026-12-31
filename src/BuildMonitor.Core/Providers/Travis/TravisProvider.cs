@@ -33,11 +33,13 @@ sealed class TravisProvider : ProviderBase
     /// </summary>
     static async Task<List<TravisRepository>> Repositories(ProviderContext context, Cancel cancel)
     {
+        //language=uri
         const string listing = "repos?repository.active=true&limit=100&sort_by=default_branch.last_build:desc";
         var repositories = new List<TravisRepository>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var page = 0; page < maxPages; page++)
         {
+            //language=uri
             var path = listing;
             if (page > 0)
             {

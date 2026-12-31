@@ -18,6 +18,7 @@ sealed class BitbucketProvider : ProviderBase
     {
         var workspace = context.Scope("workspace");
         var pipelines = new List<Pipeline>();
+        //language=uri
         var path = $"repositories/{Encode(workspace)}?role=member&pagelen=100&sort=-updated_on&fields={repositoryFields}";
         for (var page = 0; page < 5 && path is not null; page++)
         {
@@ -226,6 +227,7 @@ sealed class BitbucketProvider : ProviderBase
             return BranchFate.Unknown;
         }
 
+        //language=uri
         var repository = $"repositories/{EncodePath(path)}";
         if (question.PullRequest is { } number)
         {
@@ -335,7 +337,7 @@ sealed class BitbucketProvider : ProviderBase
     /// A step that failed before it ran, or whose log Bitbucket has since let go, answers its log
     /// with a 404. Thrown, it lost the logs of every other failed step, and Copy log copied nothing.
     /// </summary>
-    static async Task<string> StepLog(ProviderContext context, string path, Cancel cancel)
+    static async Task<string> StepLog(ProviderContext context, [Uri] string path, Cancel cancel)
     {
         try
         {
@@ -356,6 +358,7 @@ sealed class BitbucketProvider : ProviderBase
     {
         var pipeline = $"repositories/{Encode(context.Scope("workspace"))}/{build.PipelineId}/pipelines/{Encode(Split(build)[0])}";
         var logs = new List<(string Name, string Log)>();
+        //language=uri
         var path = $"{pipeline}/steps";
         for (var page = 0; page < 10 && path is not null; page++)
         {

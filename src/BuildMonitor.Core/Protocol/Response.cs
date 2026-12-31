@@ -46,7 +46,9 @@ sealed record Response
             return JsonSerializer.Deserialize(bytes.Span, info);
         }
 
-        return JsonSerializer.Deserialize(text!, info);
+        // The text is a message or a log as often as not, and JSON only where it is read as JSON.
+        var json = text!;
+        return JsonSerializer.Deserialize(json, info);
     }
 
     /// <summary>

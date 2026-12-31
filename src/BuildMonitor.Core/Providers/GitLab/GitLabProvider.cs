@@ -70,6 +70,7 @@ sealed class GitLabProvider : ProviderBase
         var seen = new HashSet<long>();
         for (var page = 1; page <= maxPages; page++)
         {
+            //language=uri
             var path = listing;
             if (page > 1)
             {
@@ -87,6 +88,7 @@ sealed class GitLabProvider : ProviderBase
         return (all, false);
     }
 
+    [return: Uri]
     static string Listing(ProviderContext context, string accessLevel)
     {
         var group = context.Scope("group");
@@ -655,6 +657,7 @@ sealed class GitLabProvider : ProviderBase
         }
 
         // The whole path as one segment, which the API takes in place of the numeric id.
+        //language=uri
         var project = $"projects/{Encode(path)}";
         if (question.PullRequest is { } number)
         {

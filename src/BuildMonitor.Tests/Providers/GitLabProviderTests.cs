@@ -817,7 +817,7 @@ public class GitLabProviderTests
         await Assert.That(handler.Requests).DoesNotContain($"GET {developerListing}");
     }
 
-    static Task<BranchFate> FateOf(FakeHttpHandler handler, string branch, string? mergeRequest = null, string repository = "https://gitlab.com/group/sub/project", string? server = null) =>
+    static Task<BranchFate> FateOf(FakeHttpHandler handler, string branch, string? mergeRequest = null, [Uri] string repository = "https://gitlab.com/group/sub/project", string? server = null) =>
         ProviderTestHelpers.Provider("gitlab").FateOf(ProviderTestHelpers.Context("gitlab", handler, server), new(repository, branch, mergeRequest), Cancel.None);
 
     const string project = "https://gitlab.com/api/v4/projects/group%2Fsub%2Fproject";

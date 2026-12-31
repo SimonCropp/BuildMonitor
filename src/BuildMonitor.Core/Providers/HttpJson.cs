@@ -78,7 +78,7 @@ sealed class HttpJson : IDisposable
 
     public Uri BaseAddress => client.BaseAddress!;
 
-    public bool IsCached(string path) =>
+    public bool IsCached([Uri] string path) =>
         cache.Contains(Resolve(path).ToString());
 
     /// <summary>
@@ -86,7 +86,7 @@ sealed class HttpJson : IDisposable
     /// answers JSON but refuses the Accept an API route wants: GoCD serves its artifact listing
     /// from the file routes, which 404 anything but a type they know.
     /// </summary>
-    public Task<T> Get<T>(string path, JsonTypeInfo<T> info, Cancel cancel, string? accept = null) =>
+    public Task<T> Get<T>([Uri] string path, JsonTypeInfo<T> info, Cancel cancel, string? accept = null) =>
         GetParsed(path, json: true, (content, token) => Deserialize(content, info, path, token), cancel, accept);
 
     /// <summary>
@@ -95,10 +95,10 @@ sealed class HttpJson : IDisposable
     /// the service's shape, nested objects and all, and the graph of a page of runs is several times
     /// the few fields a build is made from.
     /// </summary>
-    public Task<T> Get<TBody, T>(string path, JsonTypeInfo<TBody> info, Func<TBody, T> keep, Cancel cancel) =>
+    public Task<T> Get<TBody, T>([Uri] string path, JsonTypeInfo<TBody> info, Func<TBody, T> keep, Cancel cancel) =>
         GetParsed(path, json: true, async (content, token) => keep(await Deserialize(content, info, path, token)), cancel);
 
-    public Task<string> GetText(string path, Cancel cancel) =>
+    public Task<string> GetText([Uri] string path, Cancel cancel) =>
         GetParsed(path, json: false, (content, token) => content.ReadAsStringAsync(token), cancel);
 
     /// <summary>
@@ -106,7 +106,7 @@ sealed class HttpJson : IDisposable
     /// If-None-Match even where an ETag is cached: which headers a 304 repeats is up to the service,
     /// and one left off would read as a header the service never sends.
     /// </summary>
-    public Task<string?> GetHeader(string path, string name, Cancel cancel) =>
+    public Task<string?> GetHeader([Uri] string path, string name, Cancel cancel) =>
         UnderDeadline<string?>(
             path,
             cancel,
@@ -130,7 +130,7 @@ sealed class HttpJson : IDisposable
     /// refuses with a 406. A web page is refused as it is where JSON was expected, because a sign
     /// in page or a web app on the clipboard is no log.
     /// </summary>
-    public Task<string> GetLog(string path, Cancel cancel, string? accept = null) =>
+    public Task<string> GetLog([Uri] string path, Cancel cancel, string? accept = null) =>
         UnderDeadline(
             path,
             cancel,
@@ -162,7 +162,7 @@ sealed class HttpJson : IDisposable
     /// declares none, as Jenkins does, is caught while copying instead. Returns the bytes written.
     /// </para>
     /// </summary>
-    public Task<long> Download(string path, Stream destination, long maxBytes, Cancel cancel, string? accept = null) =>
+    public Task<long> Download([Uri] string path, Stream destination, long maxBytes, Cancel cancel, string? accept = null) =>
         UnderDeadline(
             path,
             cancel,
@@ -238,7 +238,7 @@ sealed class HttpJson : IDisposable
     /// parsing again. A value of another type counts as nothing cached, and a body is kept only once
     /// it has parsed, so a 304 never answers for one that did not.
     /// </summary>
-    Task<T> GetParsed<T>(string path, bool json, Func<HttpContent, Cancel, Task<T>> parse, Cancel cancel, string? accept = null) =>
+    Task<T> GetParsed<T>([Uri] string path, bool json, Func<HttpContent, Cancel, Task<T>> parse, Cancel cancel, string? accept = null) =>
         UnderDeadline(
             path,
             cancel,
@@ -282,7 +282,7 @@ sealed class HttpJson : IDisposable
                 return value;
             });
 
-    public Task<T> Send<T>(HttpMethod method, string path, HttpContent? content, JsonTypeInfo<T> info, Cancel cancel) =>
+    public Task<T> Send<T>(HttpMethod method, [Uri] string path, HttpContent? content, JsonTypeInfo<T> info, Cancel cancel) =>
         UnderDeadline(
             path,
             cancel,
@@ -298,7 +298,7 @@ sealed class HttpJson : IDisposable
                 return await Deserialize(response.Content, info, path, _.Token);
             });
 
-    public Task Send(HttpMethod method, string path, HttpContent? content, Cancel cancel, IEnumerable<KeyValuePair<string, string>>? headers = null) =>
+    public Task Send(HttpMethod method, [Uri] string path, HttpContent? content, Cancel cancel, IEnumerable<KeyValuePair<string, string>>? headers = null) =>
         UnderDeadline(
             path,
             cancel,
@@ -327,7 +327,7 @@ sealed class HttpJson : IDisposable
     /// Sends and reports the status rather than throwing, for the calls whose failure is an
     /// answer: a crumb issuer that does not exist, a build endpoint that wants parameters.
     /// </summary>
-    public Task<HttpStatusCode> TrySend(HttpMethod method, string path, HttpContent? content, Cancel cancel, IEnumerable<KeyValuePair<string, string>>? headers = null) =>
+    public Task<HttpStatusCode> TrySend(HttpMethod method, [Uri] string path, HttpContent? content, Cancel cancel, IEnumerable<KeyValuePair<string, string>>? headers = null) =>
         UnderDeadline(
             path,
             cancel,
@@ -378,7 +378,7 @@ sealed class HttpJson : IDisposable
     /// token timed out stopped without saying so.
     /// </para>
     /// </summary>
-    async Task<T> UnderDeadline<T>(string path, Cancel cancel, Func<CancelSource, Task<T>> call)
+    async Task<T> UnderDeadline<T>([Uri] string path, Cancel cancel, Func<CancelSource, Task<T>> call)
     {
         using var deadline = CancelSource.CreateLinkedTokenSource(cancel);
         deadline.CancelAfter(timeout);
@@ -419,14 +419,14 @@ sealed class HttpJson : IDisposable
         return response;
     }
 
-    Uri Resolve(string path) =>
+    Uri Resolve([Uri] string path) =>
         new(client.BaseAddress!, path);
 
     /// <summary>
     /// Parsed as the body arrives rather than read into an array first, which for a response of a
     /// few hundred kilobytes, as GitHub's runs are, put an array on the large object heap each time.
     /// </summary>
-    static async Task<T> Deserialize<T>(HttpContent content, JsonTypeInfo<T> info, string path, Cancel cancel)
+    static async Task<T> Deserialize<T>(HttpContent content, JsonTypeInfo<T> info, [Uri] string path, Cancel cancel)
     {
         try
         {

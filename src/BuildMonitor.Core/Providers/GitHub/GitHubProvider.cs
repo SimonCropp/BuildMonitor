@@ -178,6 +178,7 @@ sealed class GitHubProvider : ProviderBase
     // the last discovery.
     const string pullRequestsKey = "github.pull-requests";
 
+    [Uri]
     const string openPullRequests = "search/issues?q=is:pr+is:open+author:@me+archived:false&per_page=100";
 
     /// <summary>
@@ -884,7 +885,7 @@ sealed class GitHubProvider : ProviderBase
     /// A page of runs, cached as the summaries builds are made from rather than as parsed; see
     /// <see cref="GitHubRunSummary"/>.
     /// </summary>
-    static Task<GitHubRunSummary[]?> Runs(ProviderContext context, string path, Cancel cancel) =>
+    static Task<GitHubRunSummary[]?> Runs(ProviderContext context, [Uri] string path, Cancel cancel) =>
         GetOrNone(context, path, GitHubContext.Default.GitHubRuns, Summarize, cancel);
 
     static GitHubRunSummary[] Summarize(GitHubRuns runs) =>
@@ -908,6 +909,7 @@ sealed class GitHubProvider : ProviderBase
         var pullRequest = run.PullRequest;
         // The repository's page as its listing gave it, on the host the API names, which is not
         // github.com for GitHub Enterprise. Composed on github.com only for a pipeline without one.
+        //language=uri
         var web = pipeline.RepoUrl ?? $"https://github.com/{repository}";
         // The branch's page is in the repository it lives in, a fork for a pull request from one.
         var headRepository = run.HeadRepository;
@@ -1648,6 +1650,7 @@ sealed class GitHubProvider : ProviderBase
     /// Where GraphQL is served, relative to <see cref="BaseAddress"/>: beside REST on github.com,
     /// and at /api/graphql on an enterprise server, whose REST is under /api/v3.
     /// </summary>
+    [return: Uri]
     string GraphPath(Connection connection)
     {
         if (BaseAddress(connection).AbsolutePath.EndsWith("/v3/", StringComparison.OrdinalIgnoreCase))

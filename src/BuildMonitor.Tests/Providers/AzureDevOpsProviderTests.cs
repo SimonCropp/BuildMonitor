@@ -754,7 +754,7 @@
     /// <summary>
     /// An Azure Repos repository's address as the rows link it, with a space in each name.
     /// </summary>
-    static Task<BranchFate> FateOf(FakeHttpHandler handler, string branch, string? pullRequest = null, string repository = "https://dev.azure.com/contoso/Verify%20Tests/_git/Diff%20Engine") =>
+    static Task<BranchFate> FateOf(FakeHttpHandler handler, string branch, string? pullRequest = null, [Uri] string repository = "https://dev.azure.com/contoso/Verify%20Tests/_git/Diff%20Engine") =>
         ProviderTestHelpers.Provider("azure-devops").FateOf(ProviderTestHelpers.Context("azure-devops", handler, scope: ("organization", "contoso")), new(repository, branch, pullRequest), Cancel.None);
 
     /// <summary>
@@ -813,7 +813,7 @@
     [Test]
     [Arguments("https://dev.azure.com/fabrikam/Verify/_git/DiffEngine")]
     [Arguments("https://github.com/VerifyTests/DiffEngine")]
-    public async Task ARepositoryElsewhereIsNotAsked(string repository)
+    public async Task ARepositoryElsewhereIsNotAsked([Uri] string repository)
     {
         var handler = new FakeHttpHandler();
         await Assert.That(await FateOf(handler, "fix", repository: repository)).IsEqualTo(BranchFate.Unknown);

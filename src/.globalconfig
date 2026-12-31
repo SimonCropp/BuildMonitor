@@ -1,0 +1,6 @@
+is_global = true
+
+# StringSyntaxAttributeAnalyzer skips targets in these namespaces, since nothing here can annotate them.
+# System* and Microsoft* are its default. TUnit is added because Assert.That and IsEqualTo take a string
+# of any syntax. Here rather than in .editorconfig, which ProjectDefaults overwrites on each build.
+stringsyntax.suppressed_target_namespaces = System*,Microsoft*,TUnit*

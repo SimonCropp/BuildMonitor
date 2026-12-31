@@ -399,6 +399,7 @@ sealed class GoCdProvider : ProviderBase
 
             foreach (var job in stage.Jobs.Where(_ => _.Result == "Failed"))
             {
+                //language=uri
                 var path = $"../files/{pipeline}/{parts[1]}/{Encode(stage.Name)}/{stage.Counter}/{Encode(job.Name)}/cruise-output/console.log";
                 logs.Add(($"{stage.Name} / {job.Name}", await context.Http.GetLog(path, cancel, "*/*")));
             }
@@ -436,6 +437,7 @@ sealed class GoCdProvider : ProviderBase
 
             foreach (var job in stage.Jobs.Where(_ => _.Result == "Failed"))
             {
+                //language=uri
                 var path = $"../files/{pipeline}/{parts[1]}/{Encode(stage.Name)}/{stage.Counter}/{Encode(job.Name)}.json";
                 var listed = await context.Http.Get(path, GoCdContext.Default.ListGoCdArtifactEntry, cancel, "*/*");
                 Collect(listed, $"{stage.Name}/{job.Name}", artifacts);
@@ -473,8 +475,12 @@ sealed class GoCdProvider : ProviderBase
     /// connection's address so the token goes where the user pointed it: see
     /// <see cref="OwnOrigin"/>.
     /// </summary>
-    public override Task<long> DownloadArtifact(ProviderContext context, Build build, BuildArtifact artifact, Stream destination, long maxBytes, Cancel cancel) =>
-        context.Http.Download(OwnOrigin.Rebase(context.Http.BaseAddress, artifact.Id), destination, maxBytes, cancel, "*/*");
+    public override Task<long> DownloadArtifact(ProviderContext context, Build build, BuildArtifact artifact, Stream destination, long maxBytes, Cancel cancel)
+    {
+        // An artifact's id is whatever its own service fetches it by, which here is its URL.
+        var url = artifact.Id;
+        return context.Http.Download(OwnOrigin.Rebase(context.Http.BaseAddress, url), destination, maxBytes, cancel, "*/*");
+    }
 
     public override async Task<ConnectionTest> Test(ProviderContext context, Cancel cancel)
     {

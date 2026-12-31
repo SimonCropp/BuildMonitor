@@ -705,7 +705,7 @@ public class GitHubProviderTests
 
     const string verifyRepository = "https://github.com/VerifyTests/Verify";
 
-    static Task<BranchFate> FateOf(FakeHttpHandler handler, string branch, string? pullRequest = null, string repository = verifyRepository, string? server = null, string? commit = null) =>
+    static Task<BranchFate> FateOf(FakeHttpHandler handler, string branch, string? pullRequest = null, [Uri] string repository = verifyRepository, string? server = null, string? commit = null) =>
         ProviderTestHelpers.Provider("github").FateOf(ProviderTestHelpers.Context("github", handler, server), new(repository, branch, pullRequest, commit), Cancel.None);
 
     /// <summary>

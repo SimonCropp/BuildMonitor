@@ -20,6 +20,18 @@
     <Verify_SponsorshipExemptionUntil>2027-08</Verify_SponsorshipExemptionUntil>
     <Papyrine_SponsorshipExemption>OpenSource</Papyrine_SponsorshipExemption>
     <Papyrine_SponsorshipExemptionUntil>2027-08</Papyrine_SponsorshipExemptionUntil>
+    <!--
+    StringSyntaxAttributeAnalyzer's short forms, [Json] for [StringSyntax("Json")]. Only that
+    analyzer reads them, which costs nothing here: nothing consumes these assemblies as libraries,
+    so PublicApi is false and a public member takes the short form too.
+    -->
+    <StringSyntaxAnalyzer_EmitShortcutAttributes>true</StringSyntaxAnalyzer_EmitShortcutAttributes>
+    <StringSyntaxAnalyzer_PublicApi>false</StringSyntaxAnalyzer_PublicApi>
+    <!--
+    The attributes are generated into every assembly as internal types, and these see each other's
+    internals, so without this each use would be ambiguous between two copies (CS0433).
+    -->
+    <StringSyntaxAnalyzer_UseEmbeddedAttribute>true</StringSyntaxAnalyzer_UseEmbeddedAttribute>
   </PropertyGroup>
   <ItemGroup>
     <Using Include="System.Runtime.CompilerServices" />

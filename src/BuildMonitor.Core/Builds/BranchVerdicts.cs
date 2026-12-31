@@ -22,7 +22,7 @@ static class BranchVerdicts
         return KeyOf(repository, branch, build.PullRequestNumber);
     }
 
-    public static string KeyOf(string repository, string branch, string? pullRequest) =>
+    public static string KeyOf([Uri] string repository, string branch, string? pullRequest) =>
         $"{repository}|{branch}|{pullRequest}";
 
     /// <summary>

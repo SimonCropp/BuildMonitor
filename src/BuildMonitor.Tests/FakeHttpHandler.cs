@@ -42,7 +42,7 @@ class FakeHttpHandler : HttpMessageHandler
     /// An HTML page where JSON was expected, optionally arriving from another address, as a
     /// response does once a real handler has followed a redirect to a sign in page.
     /// </summary>
-    public FakeHttpHandler MapHtml(string method, string url, string body, HttpStatusCode status = HttpStatusCode.OK, string? landedOn = null, params (string Name, string Value)[] headers)
+    public FakeHttpHandler MapHtml(string method, string url, string body, HttpStatusCode status = HttpStatusCode.OK, [Uri] string? landedOn = null, params (string Name, string Value)[] headers)
     {
         responses[$"{method} {url}"] = new(status, body, headers, "text/html", landedOn);
         return this;
@@ -133,7 +133,7 @@ class FakeHttpHandler : HttpMessageHandler
         string Body,
         (string Name, string Value)[] Headers,
         string MediaType = "application/json",
-        string? LandedOn = null,
+        [Uri] string? LandedOn = null,
         byte[]? Bytes = null,
         bool DeclareLength = true);
 

@@ -34,6 +34,8 @@
     <Using Include="System.Text.Json.Serialization.Metadata" />
     <Using Include="Serilog" />
     <Using Include="Serilog.Events" />
+    <!-- Without the alias [Json] is ambiguous with System.Text.Json.Serialization's JsonAttribute. -->
+    <Using Include="StringSyntaxAttributeAnalyzer.JsonAttribute" Alias="JsonAttribute" />
     <InternalsVisibleTo Include="BuildMonitor" />
     <InternalsVisibleTo Include="BuildMonitor.Tray" />
     <InternalsVisibleTo Include="BuildMonitor.Tests" />

@@ -18,7 +18,8 @@ static class OwnOrigin
     /// so a job name escaped twice, as a multibranch branch with a slash is, stays escaped twice.
     /// A relative URL, or one already on the connection's origin, comes back as it was.
     /// </summary>
-    public static string Rebase(Uri connection, string reported)
+    [return: Uri]
+    public static string Rebase(Uri connection, [Uri] string reported)
     {
         if (!Uri.TryCreate(reported, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||

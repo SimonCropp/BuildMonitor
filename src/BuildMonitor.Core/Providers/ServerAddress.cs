@@ -7,6 +7,7 @@
 /// </summary>
 static class ServerAddress
 {
+    [return: Uri]
     public static string Normalize(string server)
     {
         server = server.Trim().TrimEnd('/');

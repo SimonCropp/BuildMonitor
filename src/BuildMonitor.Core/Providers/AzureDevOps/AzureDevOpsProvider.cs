@@ -100,11 +100,13 @@ sealed class AzureDevOpsProvider : ProviderBase
     /// </summary>
     static async Task<List<string>> AllProjects(ProviderContext context, Cancel cancel)
     {
+        //language=uri
         const string listing = $"_apis/projects?{apiVersion}&$top=100";
         var names = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var page = 0; page < maxProjectPages; page++)
         {
+            //language=uri
             var path = listing;
             if (page > 0)
             {
@@ -918,7 +920,7 @@ sealed class AzureDevOpsProvider : ProviderBase
     /// The pull request's dates from <paramref name="known"/> while that still holds, and from its
     /// threads, read again, once it does not.
     /// </summary>
-    static async Task<AzureDevOpsActivity> Activity(ProviderContext context, AzureDevOpsPullRequest raw, string threadsPath, AzureDevOpsActivity? known, DateTimeOffset now, Cancel cancel)
+    static async Task<AzureDevOpsActivity> Activity(ProviderContext context, AzureDevOpsPullRequest raw, [Uri] string threadsPath, AzureDevOpsActivity? known, DateTimeOffset now, Cancel cancel)
     {
         var change = ChangeOf(raw);
         if (known is not null &&
@@ -1078,6 +1080,7 @@ sealed class AzureDevOpsProvider : ProviderBase
             throw new InvalidOperationException($"{pullRequest.RepoUrl} is not a repository of {context.Connection.Name}");
         }
 
+        //language=uri
         var path = $"{Encode(project)}/_apis/git/repositories/{Encode(name)}/pullRequests/{Encode(pullRequest.Number)}/threads?{apiVersion}";
         var discussions = await context.Http.Get(path, PullRequestCommentsContext.Default.AzureDevOpsListAzureDevOpsDiscussion, cancel);
         var threads = new List<PullRequestThread>();

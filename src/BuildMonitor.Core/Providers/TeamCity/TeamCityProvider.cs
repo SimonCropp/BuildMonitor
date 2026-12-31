@@ -382,6 +382,7 @@ sealed class TeamCityProvider : ProviderBase
     {
         var parts = Split(build);
         var body = HttpJson.Json(new("Cancelled from BuildMonitor", false), TeamCityContext.Default.TeamCityCancel);
+        //language=uri
         var path = parts[0] == "queued" ? $"buildQueue/id:{parts[1]}" : $"builds/id:{parts[1]}";
         return context.Http.Send(HttpMethod.Post, path, body, cancel);
     }
@@ -450,8 +451,12 @@ sealed class TeamCityProvider : ProviderBase
         }
     }
 
-    public override Task<long> DownloadArtifact(ProviderContext context, Build build, BuildArtifact artifact, Stream destination, long maxBytes, Cancel cancel) =>
-        context.Http.Download(artifact.Id, destination, maxBytes, cancel);
+    public override Task<long> DownloadArtifact(ProviderContext context, Build build, BuildArtifact artifact, Stream destination, long maxBytes, Cancel cancel)
+    {
+        // An artifact's id is whatever its own service fetches it by, which here is its URL.
+        var url = artifact.Id;
+        return context.Http.Download(url, destination, maxBytes, cancel);
+    }
 
     public override async Task<ConnectionTest> Test(ProviderContext context, Cancel cancel)
     {

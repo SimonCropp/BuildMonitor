@@ -1,5 +1,6 @@
 public class StringPoolTests
 {
+    [Json]
     const string runs =
         """
         {

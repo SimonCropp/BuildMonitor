@@ -35,4 +35,7 @@
     <PackageVersion Include="Verify.TUnit" Version="33.9.4" />
     <PackageVersion Include="Verify.WinForms" Version="6.1.1" />
   </ItemGroup>
+  <ItemGroup>
+    <GlobalPackageReference Include="StringSyntaxAttributeAnalyzer" Version="1.7.2" />
+  </ItemGroup>
 </Project>

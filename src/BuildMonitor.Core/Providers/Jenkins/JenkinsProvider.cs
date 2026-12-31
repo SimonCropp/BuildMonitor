@@ -354,6 +354,7 @@ sealed class JenkinsProvider : ProviderBase
     {
         var parts = Split(build);
         var crumb = await Crumb(context, cancel);
+        //language=uri
         var path = parts[1].StartsWith("queue:", StringComparison.Ordinal)
             ? $"queue/cancelItem?id={parts[1][6..]}"
             : $"{Own(context, parts[0])}{parts[1]}/stop";
@@ -408,10 +409,11 @@ sealed class JenkinsProvider : ProviderBase
     /// them from its configured root URL: see <see cref="OwnOrigin"/>. Only what is requested is
     /// moved. A job's id is the URL as reported, and it keys everything kept about the job.
     /// </summary>
-    static string Own(ProviderContext context, string reported) =>
+    [return: Uri]
+    static string Own(ProviderContext context, [Uri] string reported) =>
         OwnOrigin.Rebase(context.Http.BaseAddress, reported);
 
-    static Task<HttpStatusCode> Post(ProviderContext context, string path, JenkinsCrumb? crumb, Cancel cancel)
+    static Task<HttpStatusCode> Post(ProviderContext context, [Uri] string path, JenkinsCrumb? crumb, Cancel cancel)
     {
         List<KeyValuePair<string, string>> headers = [];
         if (crumb is not null)

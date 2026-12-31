@@ -13,9 +13,9 @@ static class OctopusStarter
     public static async Task Deploy(LiveConnection live, ProviderContext context, Pipeline sandbox, Cancel cancel)
     {
         var space = sandbox.Group ?? throw new InvalidOperationException("octopus: the sandbox project has no space");
-        var releases = await context.Http.GetText($"{space}/projects/{Uri.EscapeDataString(sandbox.Id)}/releases?take=1", cancel);
+        var json = await context.Http.GetText($"{space}/projects/{Uri.EscapeDataString(sandbox.Id)}/releases?take=1", cancel);
         string? release;
-        using (var document = JsonDocument.Parse(releases))
+        using (var document = JsonDocument.Parse(json))
         {
             release = document.RootElement
                 .GetProperty("Items")

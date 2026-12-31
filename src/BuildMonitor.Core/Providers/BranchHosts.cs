@@ -19,7 +19,7 @@ static class BranchHosts
     /// <paramref name="repository"/>: its service holds repositories, and the repository is under
     /// its <see cref="IProvider.RepositoryRoot"/>.
     /// </summary>
-    public static bool Answers(Connection connection, string repository) =>
+    public static bool Answers(Connection connection, [Uri] string repository) =>
         ProviderDescriptors.Find(connection.ProviderId) is { HostsRepositories: true } &&
         Providers.Get(connection.ProviderId).RepositoryRoot(connection) is { } root &&
         Uri.TryCreate(repository, UriKind.Absolute, out var url) &&
