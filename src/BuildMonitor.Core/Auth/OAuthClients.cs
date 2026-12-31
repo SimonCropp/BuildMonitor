@@ -49,7 +49,8 @@ static class OAuthClients
                     hosted && connection.ClientId is null && gitHubClientSecret.Length > 0 ? gitHubClientSecret : null,
                     ["repo"],
                     "http://127.0.0.1:{port}/callback",
-                    Pkce: true);
+                    Pkce: true,
+                    AccessUrl: $"{web}/settings/connections/applications/{clientId}");
             }
             case "gitlab":
             {

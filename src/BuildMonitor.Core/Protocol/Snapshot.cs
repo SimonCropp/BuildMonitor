@@ -437,7 +437,8 @@ static class Snapshot
                 _.Health.ToString(),
                 _.Error,
                 _.LastPolled,
-                _.Pipelines.Length))
+                _.Pipelines.Length,
+                _.BlockedBy.Length > 0 ? _.BlockedBy : null))
             .ToList();
 
     /// <summary>

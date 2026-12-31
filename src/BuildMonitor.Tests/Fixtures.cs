@@ -935,6 +935,43 @@ static class Fixtures
             GitHub.Id,
             new(15, 20));
 
+    /// <summary>
+    /// GitHub signed in to through the browser and polling as it should, but kept out by an
+    /// organization that has not approved the app.
+    /// </summary>
+    public static SessionState NoAccess()
+    {
+        var state = WithBuilds();
+        return MonitorSession.ApplyFetch(
+            state with
+            {
+                Connections =
+                [
+                    .. state.Connections.Select(_ =>
+                    {
+                        if (_.Connection.Id != GitHub.Id)
+                        {
+                            return _;
+                        }
+
+                        return _ with
+                        {
+                            Connection = _.Connection with
+                            {
+                                Auth = AuthMethod.Browser
+                            }
+                        };
+                    })
+                ]
+            },
+            GitHub.Id,
+            new(GitHubPipelines, [], [], [], ConnectionHealth.Ok, null, null, BuildAccess.Change)
+            {
+                BlockedBy = ["WebScry"]
+            },
+            Now);
+    }
+
     public static SessionState NeedsAuth() =>
         MonitorSession.SetHealth(WithBuilds(), GitHub.Id, ConnectionHealth.NeedsAuth, "401 Unauthorized");
 

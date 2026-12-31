@@ -5,6 +5,8 @@
 /// GitHub CLI embeds its own, a secret in name only. Null disables the browser flow and leaves
 /// the device flow, which needs none.</param>
 /// <param name="RedirectTemplate">With a {port} placeholder for the loopback listener.</param>
+/// <param name="AccessUrl">Where the user sees which organizations the application may reach, and
+/// grants it one or asks its owner to. Null where the service has no such page.</param>
 record OAuthClient(
     string ProviderId,
     string AuthorizeUrl,
@@ -15,7 +17,8 @@ record OAuthClient(
     IReadOnlyList<string> Scopes,
     string RedirectTemplate,
     bool Pkce,
-    IReadOnlyDictionary<string, string>? ExtraAuthorizeParameters = null)
+    IReadOnlyDictionary<string, string>? ExtraAuthorizeParameters = null,
+    string? AccessUrl = null)
 {
     public string Scope => string.Join(' ', Scopes);
 

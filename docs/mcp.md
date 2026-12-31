@@ -192,7 +192,7 @@ Counts of pipelines, of those whose own build is failing, and of builds running 
 
 ### `list_connections`
 
-The connections and whether polling them works. Never returns credentials.
+The connections and whether polling them works. Never returns credentials. `blockedBy` names the GitHub organizations found [not to have granted a connection access](troubleshooting.md#builds-are-missing-from-a-github-organization), whose builds are missing while the connection itself is healthy.
 
  * "Are all my CI connections working?"
  * "Why are no GitLab builds showing?"

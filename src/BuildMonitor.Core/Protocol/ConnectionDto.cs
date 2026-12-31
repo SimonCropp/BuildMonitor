@@ -1,3 +1,5 @@
+/// <param name="BlockedBy">The organizations that have not granted the sign in access, or null where
+/// none is known to be.</param>
 record ConnectionDto(
     string Id,
     string Name,
@@ -5,4 +7,6 @@ record ConnectionDto(
     string Health,
     string? Error,
     DateTimeOffset? LastPolled,
-    int Pipelines);
+    int Pipelines,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? BlockedBy = null);

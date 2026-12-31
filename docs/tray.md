@@ -90,6 +90,8 @@ The buttons along the bottom are Refresh, [Connections](connections.md), [Option
 
 A connection that needs signing in again, is rate limited or failing to poll says so at the bottom right of the window, and the tray icon turns amber. One that needs signing in, or is failing, also gets a Sign in or Check connection button beside the others, which opens its editor.
 
+A GitHub organization that has not approved BuildMonitor is named there too, with a Grant access button that opens the page to approve it on, as clicking the text does. The rest of the connection works, so the tray icon is left alone, and how long ago the last poll was, or how far a refresh has got, follows on the same line. See [builds missing from an organization](troubleshooting.md#builds-are-missing-from-a-github-organization).
+
 Closing the window hides it; the tray keeps running. Exit is in the tray menu.
 
 

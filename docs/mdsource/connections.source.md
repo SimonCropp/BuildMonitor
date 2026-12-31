@@ -16,4 +16,6 @@ Test checks the credential without saving. Sign in starts a browser or device si
 
 Where the provider reports what a credential may do, Test says so, and a connection whose credential can only watch shows as watch only in the list. Its rows offer no Retry, Cancel or Run next. Each provider's page says what it checks.
 
+A GitHub connection that an organization has not granted access says so in the list, naming the organization. See [builds missing from an organization](troubleshooting.md#builds-are-missing-from-a-github-organization).
+
 Remove, on a connection already saved, first opens a page naming it and saying what removing it deletes. Only that page's Remove deletes anything.

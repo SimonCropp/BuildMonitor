@@ -17,6 +17,13 @@ record ConnectionState(
     // failing build on the tray icon.
     bool Partial = false)
 {
+    /// <summary>
+    /// The organizations that have not granted the sign in access, so whose builds are missing. Beside
+    /// the health rather than one of its states: everything else on the connection polls as it should,
+    /// and an amber icon until someone else's owner answers a request would be read past.
+    /// </summary>
+    public ImmutableArray<string> BlockedBy { get; init; } = [];
+
     public static ConnectionState Start(Connection connection) =>
         new(connection, ConnectionHealth.Unpolled, null, null, [], null);
 

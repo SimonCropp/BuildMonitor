@@ -48,6 +48,19 @@ The credential was refused, or it was accepted but may not read what the connect
 Hover the footer to see what the service answered, which tells the two apart. The [`list_connections`](mcp.md#list_connections) MCP tool returns the same answer as the connection's `error`.
 
 
+## Builds are missing from a GitHub organization
+
+An organization can keep out OAuth apps its owners have not approved, and every new one does. A connection signed in to through the browser or a device code is an OAuth app, so none of that organization's builds show, though the connection is ok and `gh` or the website shows them. Moving a repository to a new organization has the same effect.
+
+ 1. Click Grant access at the bottom of the window, or the text beside it naming the organization, or open [BuildMonitor's authorization](https://github.com/settings/connections/applications/Ov23lidsjnhnW0pniEFX) on GitHub.
+ 2. Under Organization access, click Grant beside the organization. Someone who does not own it gets Request instead, which asks an owner.
+ 3. Refresh. There is no need to sign in again.
+
+GitHub leaves such an organization out of what it lists without naming it, so BuildMonitor can only ask about one it already knows of: one where the user has an open pull request whose branch is in the organization's own public repository rather than in a fork. With none open, nothing warns that the organization is missing: check the authorization page.
+
+Until access is granted, only the runs of open pull requests the user made to its public repositories show, and those can be up to half an hour late. If an owner will not approve it, [exclude](filters.md) the organization to be rid of the warning, or use a [personal access token](auth.md#tokens), which this rule does not cover.
+
+
 ## A connection says "rate limited"
 
 The provider asked for a pause. The row says when polling resumes, and Refresh waits for it, because retrying while limited risks the provider blocking the token. When the provider names no time, the pause starts at a minute and doubles while it keeps refusing, up to ten minutes.

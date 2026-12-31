@@ -1045,6 +1045,12 @@ static class InputApplier
             case CommandKind.CopyUserCode:
                 return MonitorSession.CopyUserCode(state);
             case CommandKind.CopyStatus:
+                if (ScreenBuilder.StatusUrl(state, DateTimeOffset.UtcNow) is { } statusUrl)
+                {
+                    actions.OpenUrl(statusUrl);
+                    return state;
+                }
+
                 // The footer as shown, and left as it is: a status saying it was copied would replace
                 // the error being copied, often before it was read in full.
                 if (ScreenBuilder.Status(state, DateTimeOffset.UtcNow) is {Length: > 0} status)
@@ -1285,6 +1291,13 @@ static class InputApplier
                 }
 
                 return MonitorSession.OpenEditConnection(state, unhealthy.Connection.Id);
+            case CommandKind.GrantAccess:
+                if (MonitorSession.GrantUrl(state) is { } grantUrl)
+                {
+                    actions.OpenUrl(grantUrl);
+                }
+
+                return state;
             case CommandKind.RemoveConnection:
                 return MonitorSession.OpenRemoveConnection(state);
             case CommandKind.ConfirmRemoveConnection:

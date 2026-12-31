@@ -205,6 +205,7 @@ sealed class GitHubProvider : ProviderBase
     {
         if (context.Scope("owner").Length > 0)
         {
+            context.Memory.Remove(blockedByKey);
             return [];
         }
 
@@ -221,6 +222,7 @@ sealed class GitHubProvider : ProviderBase
         }
 
         context.Memory.Set(pullRequestsKey, byRepository);
+        await FindBlocking(context, listed, byRepository, cancel);
         var root = RepositoryRoot(context.Connection);
         var repositories = byRepository.Keys.Order(StringComparer.OrdinalIgnoreCase).ToList();
         var perRepository = await Concurrently.Map(
@@ -323,6 +325,127 @@ sealed class GitHubProvider : ProviderBase
 
         return byRepository.ToImmutable();
     }
+
+    // The organizations keeping the sign in out, as of the last discovery.
+    const string blockedByKey = "github.blocked-by";
+
+    public override ImmutableArray<string> BlockedBy(ProviderContext context)
+    {
+        if (context.Memory.TryGet<ImmutableArray<string>>(blockedByKey, out var blockedBy))
+        {
+            return blockedBy;
+        }
+
+        return [];
+    }
+
+    /// <summary>
+    /// Works out which organizations keep the sign in out. A new organization lets no OAuth app in
+    /// until an owner approves it, and nothing the connection polls says so: the organization's
+    /// repositories leave the listing, the public ones still read, and the connection is healthy with
+    /// their builds missing.
+    /// <para>
+    /// Only an organization worth asking about is asked: one with a repository the listing leaves out
+    /// that the user has a pull request open in from a branch of its own, which took write access to
+    /// push. A pull request from a fork is how anyone contributes, so its organization is not. One with
+    /// no such pull request open is not found, as the listing of the user's organizations leaves out
+    /// those that keep the app out rather than naming them.
+    /// </para>
+    /// <para>
+    /// Only for a sign in with the repo scope, which asking takes. A pasted token is not an OAuth app,
+    /// so has no approval to wait for.
+    /// </para>
+    /// </summary>
+    static async Task FindBlocking(ProviderContext context, List<GitHubRepository> listed, ImmutableDictionary<string, ImmutableArray<GitHubOpenPullRequest>> pullRequests, Cancel cancel)
+    {
+        if (context.Connection.Auth == AuthMethod.Token ||
+            context.Access != BuildAccess.Change)
+        {
+            context.Memory.Remove(blockedByKey);
+            return;
+        }
+
+        context.Memory.TryGet<ImmutableArray<string>>(blockedByKey, out var previous);
+        if (previous.IsDefault)
+        {
+            previous = [];
+        }
+
+        var known = listed
+            .Select(_ => _.FullName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // The rule is the whole organization's, so one repository stands for each.
+        var repositories = pullRequests
+            .Where(_ => !known.Contains(_.Key) &&
+                        !Filters.ExcludesRepo(context.Filters, _.Key) &&
+                        FromItself(_.Key, _.Value))
+            .Select(_ => _.Key)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .DistinctBy(OrgName.Of, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var organizations = await Concurrently.Map(
+            repositories,
+            async Task<string?> (repository, token) =>
+            {
+                var organization = OrgName.Of(repository)!;
+                try
+                {
+                    if (await Blocks(context, organization, repository, token))
+                    {
+                        return organization;
+                    }
+
+                    return null;
+                }
+                // The warning is not worth failing discovery over, nor taking down for one request.
+                catch (HttpRequestException exception)
+                {
+                    Log.Warning(exception, "Asking whether {Organization} keeps {Connection} out failed", organization, context.Connection.Name);
+                    return previous.FirstOrDefault(_ => string.Equals(_, organization, StringComparison.OrdinalIgnoreCase));
+                }
+            },
+            cancel);
+        ImmutableArray<string> blockedBy = [.. organizations.OfType<string>()];
+        if (!blockedBy.SequenceEqual(previous))
+        {
+            Log.Information("{Connection}: organizations that have not granted the sign in access: {Organizations}", context.Connection.Name, blockedBy);
+        }
+
+        context.Memory.Set(blockedByKey, blockedBy);
+    }
+
+    /// <summary>
+    /// Whether an organization the user can push to keeps the sign in out. Asked for the user's own
+    /// membership, GitHub refuses with a 403 where the app is not approved, and answers otherwise,
+    /// with a 404 for a user's account or an organization the user is not in. It refuses the same way
+    /// for an organization that is nothing to do with the user, so the repository is asked too: its
+    /// permissions stay the user's own however the app is kept out, and say whether they can still push.
+    /// </summary>
+    static async Task<bool> Blocks(ProviderContext context, string organization, string repository, Cancel cancel)
+    {
+        try
+        {
+            await context.Http.GetText($"user/memberships/orgs/{Encode(organization)}", cancel);
+            return false;
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+        catch (AuthException exception) when (exception.Status == HttpStatusCode.Forbidden)
+        {
+            Log.Debug("{Organization} refused {Connection}: {Reason}", organization, context.Connection.Name, exception.Message);
+        }
+
+        var found = await GetOrNone(context, $"repos/{repository}", GitHubContext.Default.GitHubRepository, cancel);
+        return found is {Permissions.Push: true};
+    }
+
+    /// <summary>
+    /// Whether any of the pull requests is from a branch of the repository rather than of a fork.
+    /// </summary>
+    static bool FromItself(string repository, ImmutableArray<GitHubOpenPullRequest> pullRequests) =>
+        pullRequests.Any(_ => string.Equals(_.HeadRepository, repository, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The pull request as the last discovery found it, while the search says it has not been

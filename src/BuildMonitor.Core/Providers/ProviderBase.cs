@@ -53,6 +53,13 @@ abstract class ProviderBase : IProvider
         Task.FromResult(BuildAccess.Unknown);
 
     /// <summary>
+    /// Virtual rather than abstract, as <see cref="RunNext"/> is: only GitHub lets an organization
+    /// keep out an application its member has signed in with.
+    /// </summary>
+    public virtual ImmutableArray<string> BlockedBy(ProviderContext context) =>
+        [];
+
+    /// <summary>
     /// <see cref="Access"/> for a connection test, whose credential has just been proved to work:
     /// a check that fails leaves the answer unknown rather than failing the test.
     /// </summary>

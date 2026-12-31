@@ -1054,9 +1054,10 @@ static class ScreenBuilder
     static string StatusTooltip(SessionState state, DateTimeOffset now)
     {
         var lines = Problems(state, now, answered: true);
-        if (lines.Count == 0)
+        if (lines.Count == 0 ||
+            OnlyBlocked(state, lines) is not null)
         {
-            lines = Polls(state, now);
+            lines.AddRange(Polls(state, now));
         }
 
         if (lines.Count == 0)
@@ -1101,8 +1102,27 @@ static class ScreenBuilder
             .Select(_ => $"{_.Connection.Name} pull requests: {state.PullRequestPolls[_.Connection.Id].Error}"),
         .. state.Connections
             .Where(_ => state.CodeAlertPolls.GetValueOrDefault(_.Connection.Id)?.Error is not null)
-            .Select(_ => $"{_.Connection.Name} code scanning: {state.CodeAlertPolls[_.Connection.Id].Error}")
+            .Select(_ => $"{_.Connection.Name} code scanning: {state.CodeAlertPolls[_.Connection.Id].Error}"),
+        // Last: the connection works, and only the organization's builds are missing.
+        .. MonitorSession.Blocked(state).Select(_ => NoAccess(_, answered))
     ];
+
+    /// <summary>
+    /// The organizations keeping a connection's sign in out. The tooltip has room for what that hides
+    /// and for the two ways to be rid of the line, one of which is for an organization whose owner
+    /// will not approve it.
+    /// </summary>
+    static string NoAccess(ConnectionState connection, bool explain)
+    {
+        var organizations = string.Join(", ", connection.BlockedBy);
+        var line = $"{connection.Connection.Name}: no access to {organizations}";
+        if (!explain)
+        {
+            return line;
+        }
+
+        return $"{line}. The organisation has not let BuildMonitor in, so only the runs of your own open pull requests show. Grant access or ask an owner to, then Refresh, or exclude the organisation in Filters.";
+    }
 
     /// <summary>
     /// Every connection part way through a poll someone is waiting on. Only a refresh and a first
@@ -1217,6 +1237,11 @@ static class ScreenBuilder
                     ? new("Sign in", true, CommandKind.EditUnhealthyConnection, $"Open {name} to sign in again")
                     : new("Check connection", true, CommandKind.EditUnhealthyConnection, $"Open {name} to check its server and credential"));
         }
+        else if (MonitorSession.GrantUrl(state) is not null)
+        {
+            // Only where nothing needs the user more, as the footer names what is broken first.
+            buttons.Add(new("Grant access", true, CommandKind.GrantAccess, "Open the page that lets BuildMonitor into an organisation"));
+        }
 
         if (state.Undo is { } undo)
         {
@@ -1283,12 +1308,7 @@ static class ScreenBuilder
     static string Status(SessionState state, DateTimeOffset now, string picked)
     {
         var problems = Problems(state, now);
-        var message = state.Status.Length > 0 ? state.Status : Collecting(state);
-        if (message.Length == 0)
-        {
-            message = picked;
-        }
-
+        var message = Message(state, picked);
         if (message.Length > 0)
         {
             if (problems.Count == 0)
@@ -1299,14 +1319,52 @@ static class ScreenBuilder
             return $"{message} ({Plural(problems.Count, "problem")})";
         }
 
-        if (problems.Count > 0)
+        if (problems.Count == 0)
         {
-            return FirstOf(problems);
+            return PollText(state, now);
         }
 
+        if (OnlyBlocked(state, problems) is { } blocked)
+        {
+            return $"{FirstOf(problems)} · {PollText(state, now, blocked)}";
+        }
+
+        return FirstOf(problems);
+    }
+
+    /// <summary>
+    /// The connection the footer names where all that is wrong is an organization keeping a sign in
+    /// out, or null where anything is broken or nothing is wrong. Such a connection polls as it should,
+    /// and the organization's owner may take days to let it in, so the poll goes on being said beside
+    /// it: in place of it, a refresh showed nothing at all for as long as that took.
+    /// </summary>
+    static ConnectionState? OnlyBlocked(SessionState state, List<string> problems)
+    {
+        var blocked = MonitorSession.Blocked(state).ToList();
+        if (blocked.Count != problems.Count)
+        {
+            return null;
+        }
+
+        return blocked.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// How far the polls being waited on have got, or how long ago the last one was.
+    /// </summary>
+    /// <param name="named">A connection already named on the line, so not named again where it is the
+    /// only one polling.</param>
+    static string PollText(SessionState state, DateTimeOffset now, ConnectionState? named = null)
+    {
         // Ahead of the last poll's age, which a poll in flight is about to replace anyway, and
         // which says nothing about the wait the user is watching.
         var polls = Polls(state, now);
+        if (polls.Count == 1 &&
+            named is {Health: ConnectionHealth.Polling})
+        {
+            return named.Describe(now);
+        }
+
         if (polls.Count > 0)
         {
             return FirstOf(polls);
@@ -1328,6 +1386,40 @@ static class ScreenBuilder
         }
 
         return $"Polled {Progress.Age(now - polled)} ago";
+    }
+
+    /// <summary>
+    /// What stands in front of everything else the footer could say, or empty where nothing does.
+    /// </summary>
+    static string Message(SessionState state, string picked)
+    {
+        if (state.Status.Length > 0)
+        {
+            return state.Status;
+        }
+
+        if (Collecting(state) is {Length: > 0} collecting)
+        {
+            return collecting;
+        }
+
+        return picked;
+    }
+
+    /// <summary>
+    /// The page a click on the footer opens, while the line it shows is the one about an organization
+    /// keeping the sign in out. Null for every other line, which a click copies: opening the page from
+    /// under an error that was in front of it would lose the error and explain nothing.
+    /// </summary>
+    public static string? StatusUrl(SessionState state, DateTimeOffset now)
+    {
+        if (Message(state, Picked(state)).Length > 0 ||
+            OnlyBlocked(state, Problems(state, now)) is null)
+        {
+            return null;
+        }
+
+        return MonitorSession.GrantUrl(state);
     }
 
     /// <summary>
@@ -1660,11 +1752,17 @@ static class ScreenBuilder
 
     /// <summary>
     /// A connection's line on the connections page. One that can only watch says so, as its rows
-    /// offer no retry or cancel and nothing on the builds page says why.
+    /// offer no retry or cancel and nothing on the builds page says why, and so does one an
+    /// organization keeps out, which otherwise reads as ok with that organization's builds missing.
     /// </summary>
     static string ConnectionSummary(ProviderDescriptor descriptor, ConnectionState connection)
     {
         var summary = $"{descriptor.Name}, {HealthWord(connection.Health)}";
+        if (connection.BlockedBy.Length > 0)
+        {
+            summary = $"{summary}, no access to {string.Join(", ", connection.BlockedBy)}";
+        }
+
         if (connection.Access == BuildAccess.Watch)
         {
             return $"{summary}, watch only";
