@@ -121,7 +121,7 @@ public class ClipboardCopyTests
     static SessionHost Triaged(out PendingCopy copy)
     {
         var state = Fixtures.Triaging();
-        var build = state.Triaging.Single();
+        var build = state.Triaging.Single().Build;
         var host = new SessionHost(state);
         copy = host.Mutate(_ => MonitorSession.Triaged(_, build, prompt, "Copied a triage prompt")).Clipboard!;
         return host;

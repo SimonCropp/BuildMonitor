@@ -263,7 +263,7 @@ It covers every configured connection, whatever the CI service. What narrows it 
 
 Each build comes with its branch, run, commit, checkout and key, gathered under any pipeline it shares with others. That grouping is a hint, not a finding. Several repositories red on one shared workflow are a single fix, so the assistant is told to read the logs and group the failures by what those say before investigating anything, rather than open one investigation per row.
 
-The checkout is left as it was found. It is where the user works, and may be on another branch or hold uncommitted changes, so a build that ran on a different branch is reached through a `git worktree` rather than by switching, stashing or discarding anything.
+The checkout is where the user works, and may hold uncommitted changes. Where it does, the assistant is told to stop and say so, rather than stash, discard or switch the branch over them. Where it does not, the build's branch is checked out there.
 
 | Argument | What it does |
 |---|---|
@@ -282,6 +282,8 @@ Claude Code splits a command's arguments on whitespace and binds them in order, 
 The prompt does not download anything itself. It covers every failing build, so fetching artifacts up front would mean a download per row before the command answered, for builds the assistant then folds into one shared cause and never opens. It reads the logs first and calls [`download_build_artifacts`](#download_build_artifacts) for the builds whose logs point at a published file.
 
 The tray offers the same thing for one row: a **Triage** button on a failed build whose repository is checked out. It downloads that build's artifacts and log, then copies a prompt naming the checkout and each downloaded file, to paste into any assistant. Nothing needs to be connected to BuildMonitor for that prompt to be useful, since everything it refers to is already on disk.
+
+That prompt asks what is wrong, and for no source file to be changed. **Fix**, under Triage in the row's right click menu, collects the same files for a prompt that asks for the fix as well, as `fix` does above: made where the failure was reproduced, its tests run, and left uncommitted. It is in the menu alone, with no button or key. A run already being collected for one is not collected again for the other, so the menu has no Fix until that is done.
 
 Where an AI app that takes a prompt through a link is installed, the prompt is also opened in it, already typed and waiting for Enter: the Claude desktop app starts a new Claude Code session in the checkout, Claude Code opens in a terminal there, and Cursor opens its chat. Which one is the [Triage prompt](options.md#triage-prompt) option, and hovering the button names it. The prompt is copied either way, so a prompt too long for the app's link, or an app that would not open, leaves it on the clipboard, and the status line says which happened.
 

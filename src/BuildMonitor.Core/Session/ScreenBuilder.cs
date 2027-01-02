@@ -1455,22 +1455,24 @@ static class ScreenBuilder
     /// <summary>
     /// What the footer says while triages are collecting: the build where there is one, and a
     /// count where there are more, since the line beside the buttons has no room to name each.
+    /// Several are to fix only where every one of them is.
     /// </summary>
     static string Collecting(SessionState state)
     {
+        var purpose = state.Triaging.All(_ => _.Fix) ? "to fix" : "for triage";
         switch (state.Triaging)
         {
             case []:
                 return "";
-            case [var build]:
+            case [{ Build: var build }]:
             {
                 // Composed first: a run with no number would leave a gap that trimming the end of
                 // the whole sentence cannot reach.
                 var name = $"{build.PipelineName} {build.RunNumberLabel()}".TrimEnd();
-                return $"Collecting {name} for triage";
+                return $"Collecting {name} {purpose}";
             }
             default:
-                return $"Collecting {Plural(state.Triaging.Length, "build")} for triage";
+                return $"Collecting {Plural(state.Triaging.Length, "build")} {purpose}";
         }
     }
 

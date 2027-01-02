@@ -71,7 +71,7 @@ static class RealActions
             }),
             // Every way out of here ends the triage, through Triaged or TriageFailed, or the row's
             // chip would stay busy and refuse the click that could start it again.
-            Triage: build => _ = Task.Run(async () =>
+            Triage: (build, fix) => _ = Task.Run(async () =>
             {
                 var name = $"{build.PipelineName} {build.RunNumberLabel()}".TrimEnd();
                 try
@@ -88,20 +88,21 @@ static class RealActions
                     }
 
                     var files = await ArtifactCollector.Collect(artifacts, poller, build, Cancel.None);
-                    // fix is false: this text lands in whatever session the user pastes it into, and
-                    // authorising edits there is not this action's call to make.
-                    var prompt = TriagePrompt.One(dto, files, fix: false);
+                    // fix is what the user chose from the menu, never decided here: this text lands in
+                    // whatever session they paste it into, and authorising edits there is theirs to do.
+                    var prompt = TriagePrompt.One(dto, files, fix);
                     // Looked for again now rather than taken from the state: the download can take
                     // minutes, long enough for the app to have been installed or removed.
                     var installed = Assistants.Installed();
                     var assistant = Assistants.Resolve(host.State.Settings.TriageAssistant, installed);
-                    var (opened, lead) = PromptHandoff.Hand($"a triage prompt for {name}", prompt, dto.Directory ?? "", assistant, OpenAssistant);
+                    var (opened, lead) = PromptHandoff.Hand($"a {(fix ? "fix" : "triage")} prompt for {name}", prompt, dto.Directory ?? "", assistant, OpenAssistant);
                     host.Mutate(_ => MonitorSession.Triaged(MonitorSession.FoundAssistants(_, installed), build, prompt, Collected(lead, files), opened));
                 }
                 catch (Exception exception)
                 {
                     Log.Error(exception, "Collecting {Build} for triage failed", name);
-                    host.Mutate(_ => MonitorSession.TriageFailed(_, build, ActionFailure.Describe(_, build.ConnectionId, $"Triaging {name}", exception)));
+                    var what = fix ? $"Preparing a fix for {name}" : $"Triaging {name}";
+                    host.Mutate(_ => MonitorSession.TriageFailed(_, build, ActionFailure.Describe(_, build.ConnectionId, what, exception)));
                 }
             }),
             FindAssistants: () => _ = Task.Run(() =>

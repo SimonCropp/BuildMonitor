@@ -16,8 +16,9 @@ record MonitorActions(
     Action<Build> CopyLog,
     // Downloads a failed build's artifacts and writes its log beside them, then puts a prompt
     // naming the checkout and those files on the clipboard, through the state as CopyLog does, and
-    // opens it in the AI app the options pick, where one is found and the prompt fits its link.
-    Action<Build> Triage,
+    // opens it in the AI app the options pick, where one is found and the prompt fits its link. The
+    // flag is whether the prompt asks for the fix, rather than only for what is wrong.
+    Action<Build, bool> Triage,
     // Looks again for the AI apps a triage can open, off the loop's thread, and puts what it found
     // in the state, so the options list an app installed since the tray started.
     Action FindAssistants,
@@ -71,7 +72,7 @@ record MonitorActions(
         _ => throw new InvalidOperationException("Cancel"),
         _ => throw new InvalidOperationException("RunNext"),
         _ => throw new InvalidOperationException("CopyLog"),
-        _ => throw new InvalidOperationException("Triage"),
+        (_, _) => throw new InvalidOperationException("Triage"),
         () => throw new InvalidOperationException("FindAssistants"),
         () => throw new InvalidOperationException("FindGitHubDesktop"),
         _ => throw new InvalidOperationException("OpenAssistant"),

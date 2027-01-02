@@ -769,11 +769,21 @@ static class MonitorSession
             }
 
             // Named as the chip is while it collects, so the menu does not offer a second download
-            // of what the row already shows is on its way.
+            // of what the row already shows is on its way. The fix collects the same files, so it
+            // goes for as long as either is collecting. It is offered here alone, never as a chip:
+            // a build's row has room for one AI button, and that one's prompt asks for no change.
             if (build.LogCopyable() &&
                 LocalRepos.Find(state.LocalRepos, build) is not null)
             {
-                items.Add(new(IsTriaging(state, build) ? "Triaging" : "Triage", CommandKind.Triage));
+                if (IsTriaging(state, build))
+                {
+                    items.Add(new("Triaging", CommandKind.Triage));
+                }
+                else
+                {
+                    items.Add(new("Triage", CommandKind.Triage));
+                    items.Add(new("Fix", CommandKind.Fix));
+                }
             }
 
             if (build.Retryable())
@@ -1412,6 +1422,14 @@ static class MonitorSession
             {
                 // Named as the chip is, so the menu says which of the two prompts it opens.
                 items.Add(new(PullRequestPrompt.Label(pullRequest), CommandKind.Triage));
+                // Here alone rather than as a chip, as a failed build's is, and only for one of the
+                // user's own with something to fix: a review is of someone else's change, or of one
+                // with nothing wrong with it yet.
+                if (PullRequestPrompt.Triages(pullRequest))
+                {
+                    items.Add(new("Fix", CommandKind.Fix));
+                }
+
                 items.Add(new("Open directory", CommandKind.OpenRepoDirectory));
             }
             else if (GitHubDesktop.CloneLink(state, pullRequest) is not null)
@@ -3510,12 +3528,19 @@ static class MonitorSession
     // Triage
 
     /// <summary>
-    /// Whether a triage of this run is still collecting. By run rather than by row: a retry that
-    /// puts a new failure on the row gets a chip of its own to click, rather than the busy one of
-    /// the run before it, whose download may still be going.
+    /// Whether a triage of this run, or a fix, is still collecting. By run rather than by row: a
+    /// retry that puts a new failure on the row gets a chip of its own to click, rather than the
+    /// busy one of the run before it, whose download may still be going.
     /// </summary>
     public static bool IsTriaging(SessionState state, Build build) =>
-        state.Triaging.Any(_ => SameRun(_, build));
+        state.Triaging.Any(_ => SameRun(_.Build, build));
+
+    /// <summary>
+    /// Whether what is collecting for the run is a fix. Read before <see cref="EndTriage"/>, which
+    /// forgets which of the two it was.
+    /// </summary>
+    static bool IsFixing(SessionState state, Build build) =>
+        state.Triaging.Any(_ => _.Fix && SameRun(_.Build, build));
 
     /// <summary>
     /// The row's chip turns busy and the footer says what is being collected, until
@@ -3526,7 +3551,8 @@ static class MonitorSession
     /// was copied before, into an agent that then works on it as if it were the failure.
     /// </para>
     /// </summary>
-    public static SessionState StartTriage(SessionState state, Build build)
+    /// <param name="fix">Whether the prompt being collected for asks for the fix.</param>
+    public static SessionState StartTriage(SessionState state, Build build, bool fix = false)
     {
         if (IsTriaging(state, build))
         {
@@ -3535,7 +3561,7 @@ static class MonitorSession
 
         return state with
         {
-            Triaging = state.Triaging.Add(build),
+            Triaging = state.Triaging.Add(new(build, fix)),
             Clipboard = new("")
         };
     }
@@ -3563,12 +3589,13 @@ static class MonitorSession
         }
 
         var name = $"{build.PipelineName} {build.RunNumberLabel()}".TrimEnd();
+        var which = IsFixing(state, build) ? "Fix" : "Triage";
         return EndTriage(state, build) with
         {
             Clipboard = new(
                 prompt,
-                new("Ready to paste", $"The triage prompt for {name} is on the clipboard.", build.Key, NotificationKind.Info),
-                new("Triage prompt not copied", "Another app is holding the clipboard. Try again.", build.Key)),
+                new("Ready to paste", $"The {which.ToLowerInvariant()} prompt for {name} is on the clipboard.", build.Key, NotificationKind.Info),
+                new($"{which} prompt not copied", "Another app is holding the clipboard. Try again.", build.Key)),
             Status = status
         };
     }
@@ -3576,13 +3603,17 @@ static class MonitorSession
     /// <summary>
     /// Told to the tray as well as the footer: whoever clicked is likely waiting in another window
     /// for a prompt that is not coming, with the clipboard still holding what they copied before.
+    /// A fix is named as its prompt: "Fix failed" reads as a fix that was tried.
     /// </summary>
-    public static SessionState TriageFailed(SessionState state, Build build, string status) =>
-        EndTriage(state, build) with
+    public static SessionState TriageFailed(SessionState state, Build build, string status)
+    {
+        var title = IsFixing(state, build) ? "Fix prompt failed" : "Triage failed";
+        return EndTriage(state, build) with
         {
             Status = status,
-            Notification = new("Triage failed", status, build.Key)
+            Notification = new(title, status, build.Key)
         };
+    }
 
     /// <summary>
     /// The AI apps the desktop has a handler for now. The same state where nothing changed, which is
@@ -3620,7 +3651,7 @@ static class MonitorSession
     static SessionState EndTriage(SessionState state, Build build) =>
         state with
         {
-            Triaging = state.Triaging.RemoveAll(_ => SameRun(_, build))
+            Triaging = state.Triaging.RemoveAll(_ => SameRun(_.Build, build))
         };
 
     static bool SameRun(Build first, Build second) =>

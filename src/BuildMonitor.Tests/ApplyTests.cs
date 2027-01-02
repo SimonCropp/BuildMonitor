@@ -806,9 +806,55 @@ public class ApplyTests
         var menu = Apply(builds, new(RightClickedRow: FailedRow(builds)), actions);
         var index = menu.Menu!.Items.ToList().FindIndex(_ => _.Command == CommandKind.Triage);
         await Assert.That(menu.Menu.Items[index].Label).IsEqualTo("Triaging");
+        await Assert.That(menu.Menu.Items.Select(_ => _.Command)).DoesNotContain(CommandKind.Fix);
 
         Apply(menu, new(ClickedMenuItem: index), actions);
         await Assert.That(actions.Calls).IsEmpty();
+    }
+
+    [Test]
+    public async Task TheMenuOffersAFixBesideTheTriage()
+    {
+        var actions = new RecordingActions();
+        var builds = Fixtures.WithTriageableFailure();
+        var menu = Apply(builds, new(RightClickedRow: FailedRow(builds)), actions);
+        var labels = menu.Menu!.Items.Select(_ => _.Label).ToList();
+        var index = labels.IndexOf("Fix");
+        await Assert.That(index).IsEqualTo(labels.IndexOf("Triage") + 1);
+
+        var state = Apply(menu, new(ClickedMenuItem: index), actions);
+        await Assert.That(actions.Calls).IsEquivalentTo(["Fix gh/Verify/test.yml/feature/inline"]);
+        await Assert.That(ScreenBuilder.Status(state, Fixtures.Now)).IsEqualTo("Collecting test.yml #77 to fix");
+    }
+
+    /// <summary>
+    /// What is never asked of a build that did not fail, nor of one with no code here to change.
+    /// </summary>
+    [Test]
+    public async Task ThereIsNoFixWithoutBothAFailureAndACheckout()
+    {
+        var withCheckout = Fixtures.WithTriageableFailure();
+        var green = Apply(withCheckout, new(RightClickedRow: RunningRow(withCheckout)), new());
+        await Assert.That(green.Menu!.Items.Select(_ => _.Command)).DoesNotContain(CommandKind.Fix);
+
+        var noCheckout = Fixtures.WithLocalRepos();
+        var failed = Apply(noCheckout, new(RightClickedRow: FailedRow(noCheckout)), new());
+        await Assert.That(failed.Menu!.Items.Select(_ => _.Command)).DoesNotContain(CommandKind.Fix);
+    }
+
+    /// <summary>
+    /// A poll while the menu was up can have taken the checkout away, so the applier checks again,
+    /// as it does for the triage.
+    /// </summary>
+    [Test]
+    public async Task AStaleFixWithNoCheckoutDoesNothing()
+    {
+        var actions = new RecordingActions();
+        var builds = Fixtures.WithLocalRepos();
+        var selected = MonitorSession.SelectRow(builds, FailedRow(builds));
+        var state = InputApplier.Execute(selected, CommandKind.Fix, null, actions.Actions, null);
+        await Assert.That(actions.Calls).IsEmpty();
+        await Assert.That(state.Triaging).IsEmpty();
     }
 
     /// <summary>

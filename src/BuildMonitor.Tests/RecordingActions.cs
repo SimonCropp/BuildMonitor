@@ -47,7 +47,7 @@ class RecordingActions
             _ => Calls.Add($"Cancel {_.Key}"),
             _ => Calls.Add($"RunNext {_.Key}"),
             _ => Calls.Add($"CopyLog {_.Key}"),
-            _ => Calls.Add($"Triage {_.Key}"),
+            (build, fix) => Calls.Add($"{(fix ? "Fix" : "Triage")} {build.Key}"),
             () => Calls.Add("FindAssistants"),
             () => Calls.Add("FindGitHubDesktop"),
             _ =>
