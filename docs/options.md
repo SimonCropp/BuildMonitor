@@ -152,7 +152,7 @@ Where [GitHub Desktop](https://desktop.github.com) is installed, a row whose rep
 
 ### Triage prompt
 
-Where a row's [Triage](mcp.md#triaging-failures) button sends the prompt it builds, and the AI buttons of a [pull request](tray.md#pull-requests) and a [code scanning alert](tray.md#code-scanning) too. It is always copied to the clipboard; this picks an AI app to open it in as well, with the prompt typed and waiting for Enter:
+Where a row's [Triage](mcp.md#triaging-failures) button and its menu's Fix send the prompt they build, and those of a [pull request](tray.md#pull-requests) and a [code scanning alert](tray.md#code-scanning) too. It is always copied to the clipboard; this picks an AI app to open it in as well, with the prompt typed and waiting for Enter:
 
  * **First AI app found**, the default: the first of the apps below that is installed, looked for when the triage finishes, so an app installed later is picked up. With none, the prompt is only copied.
  * **Clipboard only**: never opens an app.

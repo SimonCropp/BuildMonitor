@@ -25,7 +25,7 @@ public class TriageTests
     public async Task ANewRunOnTheRowIsNotBusy()
     {
         var state = Fixtures.Triaging();
-        var collecting = state.Triaging.Single();
+        var collecting = state.Triaging.Single().Build;
         await Assert.That(MonitorSession.IsTriaging(state, collecting)).IsTrue();
         await Assert.That(MonitorSession.IsTriaging(
             state,
@@ -47,6 +47,39 @@ public class TriageTests
     }
 
     /// <summary>
+    /// The footer is the only thing that says which of the two was clicked until the prompt is
+    /// there, so a fix is never called a triage. Beside a triage, neither names them both.
+    /// </summary>
+    [Test]
+    public async Task TheFooterSaysAFixIsCollecting()
+    {
+        var state = Fixing();
+        await Assert.That(ScreenBuilder.Status(state, Fixtures.Now)).IsEqualTo("Collecting test.yml #77 to fix");
+
+        var other = state.Builds.First(_ => _.Status == BuildStatus.Running);
+        var fixes = MonitorSession.StartTriage(state, other, fix: true);
+        await Assert.That(ScreenBuilder.Status(fixes, Fixtures.Now)).IsEqualTo("Collecting 2 builds to fix");
+
+        var mixed = MonitorSession.StartTriage(state, other);
+        await Assert.That(ScreenBuilder.Status(mixed, Fixtures.Now)).IsEqualTo("Collecting 2 builds for triage");
+    }
+
+    [Test]
+    public async Task AFixIsAnnouncedAsOne()
+    {
+        var state = Fixing();
+        var build = state.Triaging.Single().Build;
+        var landed = MonitorSession.Triaged(state, build, "the prompt", "Copied a fix prompt for test.yml #77");
+        var copied = MonitorSession.Copied(landed, landed.Clipboard!);
+        await Assert.That(copied.Notification).IsEqualTo(new("Ready to paste", "The fix prompt for test.yml #77 is on the clipboard.", build.Key, NotificationKind.Info));
+        var refused = MonitorSession.CopyFailed(landed, landed.Clipboard!);
+        await Assert.That(refused.Notification!.Title).IsEqualTo("Fix prompt not copied");
+
+        var failed = MonitorSession.TriageFailed(state, build, "Preparing a fix for test.yml #77 failed: 502 Bad Gateway");
+        await Assert.That(failed.Notification!.Title).IsEqualTo("Fix prompt failed");
+    }
+
+    /// <summary>
     /// The message of whatever the user did since comes first, as it does over the standing
     /// problems, and the triage is back once the next click has cleared it.
     /// </summary>
@@ -65,7 +98,7 @@ public class TriageTests
     public async Task ThePromptIsAnnouncedOnlyOnceTheWindowTakesIt()
     {
         var state = Fixtures.Triaging();
-        var build = state.Triaging.Single();
+        var build = state.Triaging.Single().Build;
         var landed = MonitorSession.Triaged(state, build, "the prompt", "Copied a triage prompt for test.yml #77");
         await Assert.That(landed.Triaging).IsEmpty();
         await Assert.That(Chip(landed).Icon).IsEqualTo("triage");
@@ -84,7 +117,7 @@ public class TriageTests
     public async Task APromptOpenedInAnAppIsCopiedQuietly()
     {
         var state = Fixtures.Triaging();
-        var build = state.Triaging.Single();
+        var build = state.Triaging.Single().Build;
         const string status = "Opened a triage prompt for test.yml #77 in Claude: the log only, in /triage";
         var landed = MonitorSession.Triaged(state, build, "the prompt", status, Assistants.ById("claude"));
         await Assert.That(landed.Triaging).IsEmpty();
@@ -103,7 +136,7 @@ public class TriageTests
         };
         await Assert.That(Chip(state).Tooltip).IsEqualTo(Tooltips.Wrap("Collecting artifacts and log. Claude opens with the prompt when they are in."));
 
-        var idle = MonitorSession.Triaged(state, state.Triaging.Single(), "the prompt", "Opened", Assistants.ById("claude"));
+        var idle = MonitorSession.Triaged(state, state.Triaging.Single().Build, "the prompt", "Opened", Assistants.ById("claude"));
         await Assert.That(Chip(idle).Tooltip).IsEqualTo(Tooltips.Wrap("Download artifacts and log, and open a prompt in Claude\n/code/Verify"));
     }
 
@@ -121,7 +154,7 @@ public class TriageTests
                 TriageAssistant = Assistants.Clipboard
             }
         };
-        var idle = MonitorSession.Triaged(state, state.Triaging.Single(), "the prompt", "Copied");
+        var idle = MonitorSession.Triaged(state, state.Triaging.Single().Build, "the prompt", "Copied");
         await Assert.That(Chip(idle).Tooltip).IsEqualTo("Download artifacts and log, and copy a prompt\n/code/Verify");
     }
 
@@ -129,7 +162,7 @@ public class TriageTests
     public async Task APromptTheWindowWouldNotTakeIsAnnouncedAsNotCopied()
     {
         var state = Fixtures.Triaging();
-        var build = state.Triaging.Single();
+        var build = state.Triaging.Single().Build;
         var landed = MonitorSession.Triaged(state, build, "the prompt", "Copied a triage prompt for test.yml #77");
         var failed = MonitorSession.CopyFailed(landed, landed.Clipboard!);
         await Assert.That(failed.Status).IsEqualTo(MonitorSession.ClipboardBusy);
@@ -144,7 +177,7 @@ public class TriageTests
     public async Task ACopyThatOvertakesThePromptIsNotAnnouncedAsIt()
     {
         var state = Fixtures.Triaging();
-        var landed = MonitorSession.Triaged(state, state.Triaging.Single(), "the prompt", "Copied a triage prompt for test.yml #77");
+        var landed = MonitorSession.Triaged(state, state.Triaging.Single().Build, "the prompt", "Copied a triage prompt for test.yml #77");
         var overtaken = MonitorSession.Copy(landed, "the log", "Copied the log of test.yml #77");
         var copied = MonitorSession.Copied(overtaken, overtaken.Clipboard!);
         await Assert.That(copied.Notification).IsNull();
@@ -154,7 +187,7 @@ public class TriageTests
     public async Task AFailedTriageIsAnnounced()
     {
         var state = Fixtures.Triaging();
-        var build = state.Triaging.Single();
+        var build = state.Triaging.Single().Build;
         const string status = "Triaging test.yml #77 failed: 502 Bad Gateway";
         var failed = MonitorSession.TriageFailed(state, build, status);
         await Assert.That(failed.Triaging).IsEmpty();
@@ -185,6 +218,12 @@ public class TriageTests
     {
         var chip = Chip(Fixtures.Triaging(), Fixtures.Now.AddSeconds(seconds));
         await Assert.That(chip.Icon).IsEqualTo(icon);
+    }
+
+    static SessionState Fixing()
+    {
+        var state = Fixtures.WithTriageableFailure();
+        return MonitorSession.StartTriage(state, state.Builds.Single(_ => _.Status == BuildStatus.Failed), fix: true);
     }
 
     static RowChip Chip(SessionState state) =>

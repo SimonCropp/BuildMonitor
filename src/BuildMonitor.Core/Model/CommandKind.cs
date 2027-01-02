@@ -102,5 +102,8 @@ public enum CommandKind
     SelectAll,
     // Moves the selection a row and picks out every row from the anchor to it: Shift and an arrow.
     ExtendUp,
-    ExtendDown
+    ExtendDown,
+    // The prompt that asks for the change rather than for what is wrong: a failed build's, or one of
+    // the user's own pull requests that is held up. From the menu alone, with no key or chip.
+    Fix
 }

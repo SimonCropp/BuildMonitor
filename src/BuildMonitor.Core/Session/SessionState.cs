@@ -32,7 +32,7 @@ record SessionState(
     // The runs a triage is still collecting, as they were when it started, so the row's chip and
     // the footer can say so for as long as the download takes. Only the end of it puts anything on
     // the clipboard, and without this the next click cleared the one line saying it had not yet.
-    ImmutableArray<Build> Triaging,
+    ImmutableArray<TriageRun> Triaging,
     // Waiting for the loop to hand it to the tray. Null once shown.
     Notification? Notification = null,
     // Text waiting for the loop to put on the clipboard, which belongs to the window and so to the

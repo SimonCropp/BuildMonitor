@@ -76,7 +76,7 @@ public class ScreenTests
     public Task TriagePromptCopied()
     {
         var state = Fixtures.Triaging();
-        state = MonitorSession.Triaged(state, state.Triaging.Single(), "the prompt", "Copied a triage prompt for test.yml #77: 3 files in /artifacts/Verify-77-1a2b3c4d");
+        state = MonitorSession.Triaged(state, state.Triaging.Single().Build, "the prompt", "Copied a triage prompt for test.yml #77: 3 files in /artifacts/Verify-77-1a2b3c4d");
         return Verify(Fixtures.Render(MonitorSession.Copied(state, state.Clipboard!)));
     }
 

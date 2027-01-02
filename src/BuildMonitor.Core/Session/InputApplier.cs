@@ -480,7 +480,21 @@ static class InputApplier
                     return state;
                 }
 
-                return PromptPullRequest(state, pullRequest, directory, actions);
+                return PromptPullRequest(state, pullRequest, directory, fix: false, actions);
+            }
+            case CommandKind.Fix:
+            {
+                // By the rule that offered it as well as the checkout: a poll while the menu was up
+                // can have found nothing holding it up any more, and a fix of nothing sends an
+                // assistant to change code that is not broken.
+                if (pullRequest is null ||
+                    !PullRequestPrompt.Triages(pullRequest) ||
+                    PullRequestChips.Directory(state, pullRequest) is not { } directory)
+                {
+                    return state;
+                }
+
+                return PromptPullRequest(state, pullRequest, directory, fix: true, actions);
             }
             case CommandKind.ExcludeRepo:
                 if (pullRequest is null)
@@ -682,6 +696,7 @@ static class InputApplier
             case CommandKind.OpenBlocker:
             case CommandKind.CancelBlocker:
             case CommandKind.RunNext:
+            case CommandKind.Fix:
             case CommandKind.CloneRepo:
             case CommandKind.ToggleGroup:
             case CommandKind.EditConnection when target is null:
@@ -756,6 +771,7 @@ static class InputApplier
                 return Excluded(state, MonitorSession.ExcludePullRequestOrg(state, pullRequests), actions);
             case CommandKind.Triage:
                 return MonitorSession.SetStatus(state, "Select one pull request for its prompt");
+            case CommandKind.Fix:
             case CommandKind.CloneRepo:
             case CommandKind.ToggleGroup:
                 return state;
@@ -1072,7 +1088,14 @@ static class InputApplier
             case CommandKind.Triage:
                 if (MonitorSession.SelectedBuild(state) is { } triaged)
                 {
-                    return Triage(state, triaged, actions);
+                    return Triage(state, triaged, fix: false, actions);
+                }
+
+                return state;
+            case CommandKind.Fix:
+                if (MonitorSession.SelectedBuild(state) is { } fixing)
+                {
+                    return Triage(state, fixing, fix: true, actions);
                 }
 
                 return state;
@@ -1617,7 +1640,9 @@ static class InputApplier
     /// which is what outlives the next click clearing whatever the click set.
     /// </para>
     /// </summary>
-    static SessionState Triage(SessionState state, Build build, MonitorActions actions)
+    /// <param name="fix">Whether the prompt asks for the fix. Either way the same files are
+    /// collected, so a run already collecting for one is left to finish for the other too.</param>
+    static SessionState Triage(SessionState state, Build build, bool fix, MonitorActions actions)
     {
         if (!build.LogCopyable() ||
             LocalRepos.Find(state.LocalRepos, build) is null ||
@@ -1626,16 +1651,16 @@ static class InputApplier
             return state;
         }
 
-        actions.Triage(build);
-        return MonitorSession.StartTriage(state, build);
+        actions.Triage(build, fix);
+        return MonitorSession.StartTriage(state, build, fix);
     }
 
-    static SessionState PromptPullRequest(SessionState state, PullRequest pullRequest, string directory, MonitorActions actions)
+    static SessionState PromptPullRequest(SessionState state, PullRequest pullRequest, string directory, bool fix, MonitorActions actions)
     {
         var providerId = state.Connections
             .FirstOrDefault(_ => _.Connection.Id == pullRequest.ConnectionId)?
             .Connection.ProviderId ?? "";
-        return HandPrompt(state, PullRequestPrompt.Subject(pullRequest), PullRequestPrompt.Of(pullRequest, directory, providerId), directory, actions);
+        return HandPrompt(state, PullRequestPrompt.Subject(pullRequest, fix), PullRequestPrompt.Of(pullRequest, directory, providerId, fix), directory, actions);
     }
 
     /// <summary>
